@@ -551,7 +551,12 @@ function parseAgentResponse(rawText) {
 }
 
 export async function kirimPesanKeAgen(pesanUser, liveState, options = {}) {
-  const { provider = "gemini", postFn = null, accountKey = "" } = options || {};
+  const {
+    provider = "gemini",
+    postFn = null,
+    accountKey = "",
+    geminiServerConfigured = false
+  } = options || {};
   const normalizedKey = String(accountKey || "").trim();
   if (normalizedKey && activeSessionAccountKey && activeSessionAccountKey !== normalizedKey) {
     resetSesiAgen();
@@ -559,52 +564,89 @@ export async function kirimPesanKeAgen(pesanUser, liveState, options = {}) {
   if (normalizedKey) {
     activeSessionAccountKey = normalizedKey;
   }
+
+  const normalizedProvider =
+    provider === "external" ? "nvidia" : String(provider || "gemini").toLowerCase();
   const contextStr = buildLiveFinancialContext(liveState, pesanUser);
   const promptLengkap = `[KONTEKS DATA KEUANGAN LIVE]\n${contextStr}\n\n[PESAN PENGGUNA]\n${pesanUser}`;
 
-  // Route to External AI (DeepSeek / OpenRouter / Groq) securely via Google Apps Script proxy
-  if (provider === "external") {
+  const trimmedHistory = externalChatHistory.slice(-10);
+  const messagesPayload = [
+    ...trimmedHistory,
+    { role: "user", content: promptLengkap }
+  ];
+
+  // Route DeepSeek, NVIDIA, or server-key Gemini through Apps Script proxy
+  if (
+    normalizedProvider === "deepseek" ||
+    normalizedProvider === "nvidia" ||
+    (normalizedProvider === "gemini" && geminiServerConfigured && typeof postFn === "function")
+  ) {
     if (typeof postFn !== "function") {
       throw new Error("Koneksi backend Apps Script belum siap.");
     }
 
-    // Keep rolling window of last 10 clean turns (without repeating giant JSON context in old turns)
-    const trimmedHistory = externalChatHistory.slice(-10);
-    const messagesPayload = [
-      ...trimmedHistory,
-      { role: "user", content: promptLengkap }
-    ];
+    try {
+      const res = await postFn({
+        action: "aiChat",
+        provider: normalizedProvider,
+        systemPrompt: AGENT_SYSTEM_INSTRUCTION,
+        messages: messagesPayload,
+        temperature: 0.35
+      });
 
-    const res = await postFn({
-      action: "aiChat",
-      systemPrompt: AGENT_SYSTEM_INSTRUCTION,
-      messages: messagesPayload,
-      temperature: 0.35
-    });
+      const rawReply = res?.data?.text || "";
+      const parsed = parseAgentResponse(rawReply);
 
-    const rawReply = res?.data?.text || "";
-    const parsed = parseAgentResponse(rawReply);
+      externalChatHistory.push({ role: "user", content: pesanUser });
+      externalChatHistory.push({ role: "assistant", content: parsed.replyText });
 
-    externalChatHistory.push({ role: "user", content: pesanUser });
-    externalChatHistory.push({ role: "assistant", content: parsed.replyText });
-
-    return {
-      ...parsed,
-      usedModel: res?.data?.model || "deepseek-chat"
-    };
+      return {
+        ...parsed,
+        usedProvider: normalizedProvider,
+        usedModel:
+          res?.data?.model ||
+          (normalizedProvider === "deepseek"
+            ? "deepseek-chat"
+            : normalizedProvider === "nvidia"
+              ? "nvidia/nemotron-3-ultra-550b-a55b"
+              : AI_MODEL_NAME)
+      };
+    } catch (err) {
+      // If server-side Gemini key hits quota/unconfigured, gracefully fall back to Firebase AI below
+      if (normalizedProvider !== "gemini") {
+        throw err;
+      }
+      const errMsg = String(err?.message || "").toLowerCase();
+      const canFallbackFirebase =
+        isTransientError(err) ||
+        errMsg.includes("quota") ||
+        errMsg.includes("belum diatur");
+      if (!canFallbackFirebase) {
+        throw err;
+      }
+    }
   }
 
-  // Default: Firebase Gemini (with automatic primary -> fallback model retry)
+  // Firebase Gemini (with automatic primary -> fallback model retry)
   if (!chatSession) {
+    const firebaseHistory = trimmedHistory.map((m) => ({
+      role: m.role === "assistant" ? "model" : "user",
+      parts: [{ text: m.content }]
+    }));
     chatSession = usingFallbackChat
-      ? chatModelFallback.startChat()
-      : chatModelPrimary.startChat();
+      ? chatModelFallback.startChat({ history: firebaseHistory })
+      : chatModelPrimary.startChat({ history: firebaseHistory });
   }
 
   try {
     const result = await chatSession.sendMessage(promptLengkap);
+    const parsed = parseAgentResponse(result.response.text());
+    externalChatHistory.push({ role: "user", content: pesanUser });
+    externalChatHistory.push({ role: "assistant", content: parsed.replyText });
     return {
-      ...parseAgentResponse(result.response.text()),
+      ...parsed,
+      usedProvider: "gemini",
       usedModel: usingFallbackChat ? AI_FALLBACK_MODEL_NAME : AI_MODEL_NAME
     };
   } catch (err) {
@@ -618,8 +660,12 @@ export async function kirimPesanKeAgen(pesanUser, liveState, options = {}) {
       usingFallbackChat = true;
       chatSession = chatModelFallback.startChat({ history: prevHistory });
       const fallbackResult = await chatSession.sendMessage(promptLengkap);
+      const parsed = parseAgentResponse(fallbackResult.response.text());
+      externalChatHistory.push({ role: "user", content: pesanUser });
+      externalChatHistory.push({ role: "assistant", content: parsed.replyText });
       return {
-        ...parseAgentResponse(fallbackResult.response.text()),
+        ...parsed,
+        usedProvider: "gemini",
         usedModel: AI_FALLBACK_MODEL_NAME
       };
     }

@@ -1708,20 +1708,111 @@ function getAppSpreadsheet_() {
   throw new Error("Spreadsheet database tidak ditemukan. Isi Script Property SPREADSHEET_ID.");
 }
 
-// ==================== EXTERNAL AI PROXY (OPENROUTER / DEEPSEEK / GROQ) ====================
+// ==================== TRI-BRAIN AI CHAT PROXY (DEEPSEEK / NVIDIA / GEMINI) ====================
 function getAiConfigInternal_() {
   const props = PropertiesService.getScriptProperties();
-  const apiKey = String(props.getProperty("AI_API_KEY") || props.getProperty("DEEPSEEK_API_KEY") || "").trim();
-  const provider = String(props.getProperty("AI_PROVIDER") || "openrouter").trim().toLowerCase();
-  const apiUrl = String(props.getProperty("AI_API_URL") || "https://openrouter.ai/api/v1/chat/completions").trim();
-  const model = String(props.getProperty("AI_MODEL") || "nvidia/nemotron-3-ultra-550b-a55b:free").trim();
-  return { apiKey, provider, apiUrl, model };
+  const tdCfg = typeof tdGetConfigInternal_ === "function" ? tdGetConfigInternal_() : null;
+
+  const sharedAiKey = String(props.getProperty("AI_API_KEY") || "").trim();
+  const sharedProvider = String(props.getProperty("AI_PROVIDER") || "deepseek").trim().toLowerCase();
+  const sharedApiUrl = String(props.getProperty("AI_API_URL") || "").trim();
+  const sharedModel = String(props.getProperty("AI_MODEL") || "").trim();
+
+  const deepseekKey = tdCfg
+    ? tdCfg.deepseekKey
+    : String(
+        props.getProperty("TD_DEEPSEEK_API_KEY") ||
+          props.getProperty("DEEPSEEK_API_KEY") ||
+          (sharedProvider === "deepseek" ? sharedAiKey : "")
+      ).trim();
+  const deepseekApiUrl = tdCfg
+    ? tdCfg.deepseekApiUrl
+    : String(
+        props.getProperty("TD_DEEPSEEK_API_URL") ||
+          (sharedProvider === "deepseek" && sharedApiUrl ? sharedApiUrl : "") ||
+          "https://api.deepseek.com/chat/completions"
+      ).trim();
+  const deepseekModel = tdCfg
+    ? tdCfg.deepseekModel
+    : String(
+        props.getProperty("TD_DEEPSEEK_MODEL") ||
+          (sharedProvider === "deepseek" && sharedModel ? sharedModel : "") ||
+          "deepseek-chat"
+      ).trim();
+
+  const nvidiaKey = tdCfg
+    ? tdCfg.nvidiaKey
+    : String(
+        props.getProperty("TD_NVIDIA_API_KEY") ||
+          props.getProperty("TD_EXTERNAL_API_KEY") ||
+          (sharedProvider !== "deepseek" ? sharedAiKey : "")
+      ).trim();
+  const nvidiaApiUrl = tdCfg
+    ? tdCfg.nvidiaApiUrl
+    : String(
+        props.getProperty("TD_NVIDIA_API_URL") ||
+          props.getProperty("TD_EXTERNAL_API_URL") ||
+          (sharedProvider !== "deepseek" && sharedApiUrl ? sharedApiUrl : "") ||
+          "https://integrate.api.nvidia.com/v1/chat/completions"
+      ).trim();
+  const nvidiaModel = tdCfg
+    ? tdCfg.nvidiaModel
+    : String(
+        props.getProperty("TD_NVIDIA_MODEL") ||
+          props.getProperty("TD_EXTERNAL_MODEL") ||
+          (sharedProvider !== "deepseek" && sharedModel ? sharedModel : "") ||
+          "nvidia/nemotron-3-ultra-550b-a55b"
+      ).trim();
+
+  const geminiKey = tdCfg
+    ? tdCfg.geminiKey
+    : String(props.getProperty("GEMINI_API_KEY") || "").trim();
+  const geminiModel = tdCfg
+    ? tdCfg.geminiModel
+    : String(props.getProperty("GEMINI_DESK_MODEL") || "gemini-4-hydrogen")
+        .trim()
+        .replace(/^models\//i, "") || "gemini-4-hydrogen";
+
+  const activeProvider = deepseekKey
+    ? "deepseek"
+    : nvidiaKey
+      ? (sharedProvider === "openrouter" || sharedProvider === "groq" ? sharedProvider : "nvidia")
+      : geminiKey
+        ? "gemini"
+        : sharedProvider || "deepseek";
+
+  return {
+    apiKey: sharedAiKey || deepseekKey || nvidiaKey,
+    provider: activeProvider,
+    apiUrl:
+      sharedApiUrl ||
+      (activeProvider === "deepseek" ? deepseekApiUrl : nvidiaApiUrl),
+    model:
+      sharedModel ||
+      (activeProvider === "deepseek" ? deepseekModel : activeProvider === "gemini" ? geminiModel : nvidiaModel),
+    deepseekKey,
+    deepseekApiUrl,
+    deepseekModel,
+    nvidiaKey,
+    nvidiaApiUrl,
+    nvidiaModel,
+    geminiKey,
+    geminiModel
+  };
 }
 
 function getAiConfigPublic_() {
   const cfg = getAiConfigInternal_();
   return {
-    configured: Boolean(cfg.apiKey),
+    configured: Boolean(cfg.deepseekKey || cfg.nvidiaKey || cfg.geminiKey || cfg.apiKey),
+    deepseekConfigured: Boolean(cfg.deepseekKey),
+    nvidiaConfigured: Boolean(cfg.nvidiaKey),
+    geminiConfigured: Boolean(cfg.geminiKey),
+    deepseekApiUrl: cfg.deepseekApiUrl,
+    deepseekModel: cfg.deepseekModel,
+    nvidiaApiUrl: cfg.nvidiaApiUrl,
+    nvidiaModel: cfg.nvidiaModel,
+    geminiModel: cfg.geminiModel,
     provider: cfg.provider,
     apiUrl: cfg.apiUrl,
     model: cfg.model
@@ -1730,121 +1821,333 @@ function getAiConfigPublic_() {
 
 function saveAiConfig_(payload) {
   const props = PropertiesService.getScriptProperties();
-  const apiKey = String(payload.apiKey || "").trim();
-  const provider = String(payload.provider || "openrouter").trim().toLowerCase();
-  const apiUrl = String(payload.apiUrl || "https://openrouter.ai/api/v1/chat/completions").trim();
-  const model = String(payload.model || "nvidia/nemotron-3-ultra-550b-a55b:free").trim();
+  const p = payload || {};
 
-  if (payload.clearKey === true) {
-    props.deleteProperty("AI_API_KEY");
+  // Support unified 3-brain fields (shared with IDX Trading Desk) + legacy single-provider payload
+  if (p.clearDeepseekKey === true) {
+    props.deleteProperty("TD_DEEPSEEK_API_KEY");
     props.deleteProperty("DEEPSEEK_API_KEY");
-  } else if (apiKey) {
-    props.setProperty("AI_API_KEY", apiKey);
+  } else if (String(p.deepseekKey || "").trim()) {
+    props.setProperty("TD_DEEPSEEK_API_KEY", String(p.deepseekKey).trim());
+  }
+  if (String(p.deepseekApiUrl || "").trim()) {
+    props.setProperty("TD_DEEPSEEK_API_URL", String(p.deepseekApiUrl).trim());
+  }
+  if (String(p.deepseekModel || "").trim()) {
+    props.setProperty("TD_DEEPSEEK_MODEL", String(p.deepseekModel).trim());
   }
 
-  props.setProperty("AI_PROVIDER", provider);
-  props.setProperty("AI_API_URL", apiUrl);
-  props.setProperty("AI_MODEL", model);
+  if (p.clearNvidiaKey === true) {
+    props.deleteProperty("TD_NVIDIA_API_KEY");
+    props.deleteProperty("TD_EXTERNAL_API_KEY");
+  } else if (String(p.nvidiaKey || "").trim()) {
+    props.setProperty("TD_NVIDIA_API_KEY", String(p.nvidiaKey).trim());
+  }
+  if (String(p.nvidiaApiUrl || "").trim()) {
+    props.setProperty("TD_NVIDIA_API_URL", String(p.nvidiaApiUrl).trim());
+  }
+  if (String(p.nvidiaModel || "").trim()) {
+    props.setProperty("TD_NVIDIA_MODEL", String(p.nvidiaModel).trim());
+  }
+
+  if (p.clearGeminiKey === true) {
+    props.deleteProperty("GEMINI_API_KEY");
+  } else if (String(p.geminiKey || "").trim()) {
+    props.setProperty("GEMINI_API_KEY", String(p.geminiKey).trim());
+  }
+  if (String(p.geminiModel || "").trim()) {
+    props.setProperty(
+      "GEMINI_DESK_MODEL",
+      String(p.geminiModel).trim().replace(/^models\//i, "")
+    );
+  }
+
+  // Legacy single-provider compatibility
+  const legacyKey = String(p.apiKey || "").trim();
+  const legacyProvider = String(p.provider || "").trim().toLowerCase();
+  const legacyUrl = String(p.apiUrl || "").trim();
+  const legacyModel = String(p.model || "").trim();
+  if (p.clearKey === true) {
+    props.deleteProperty("AI_API_KEY");
+    props.deleteProperty("DEEPSEEK_API_KEY");
+  } else if (legacyKey) {
+    props.setProperty("AI_API_KEY", legacyKey);
+    if (legacyProvider === "deepseek") {
+      props.setProperty("TD_DEEPSEEK_API_KEY", legacyKey);
+    } else if (legacyProvider === "gemini") {
+      props.setProperty("GEMINI_API_KEY", legacyKey);
+    } else if (legacyProvider) {
+      props.setProperty("TD_NVIDIA_API_KEY", legacyKey);
+    }
+  }
+  if (legacyProvider) props.setProperty("AI_PROVIDER", legacyProvider);
+  if (legacyUrl) props.setProperty("AI_API_URL", legacyUrl);
+  if (legacyModel) props.setProperty("AI_MODEL", legacyModel);
+
+  const pub = getAiConfigPublic_();
+  const activeCount =
+    (pub.deepseekConfigured ? 1 : 0) +
+    (pub.nvidiaConfigured ? 1 : 0) +
+    (pub.geminiConfigured ? 1 : 0);
 
   return {
     status: "ok",
-    data: getAiConfigPublic_(),
-    message: payload.clearKey ? "API Key AI dihapus." : "Pengaturan AI (" + model + ") tersimpan aman di server."
+    data: pub,
+    message:
+      p.clearKey || p.clearDeepseekKey || p.clearNvidiaKey || p.clearGeminiKey
+        ? "Konfigurasi AI Chat diperbarui (" + activeCount + "/3 aktif)."
+        : "Pengaturan AI Chat (" + activeCount + "/3 engine aktif, sinkron dengan IDX Desk) tersimpan aman di server."
   };
 }
 
-function callExternalAiChat_(payload) {
-  const cfg = getAiConfigInternal_();
-  if (!cfg.apiKey) {
-    return {
-      status: "error",
-      code: "AI_NOT_CONFIGURED",
-      message: "API Key AI belum diatur. Klik ikon gear di header chat AI untuk memasukkan API key."
-    };
-  }
-
-  const systemPrompt = String(payload.systemPrompt || "");
-  const messagesIn = Array.isArray(payload.messages) ? payload.messages : [];
-  if (!messagesIn.length) {
-    return { status: "error", message: "Pesan AI kosong." };
-  }
-
+function callOpenAiCompatibleChat_(providerLabel, apiKey, apiUrl, modelName, systemPrompt, messagesIn, temperature) {
   const fullMessages = [];
   if (systemPrompt) {
     fullMessages.push({ role: "system", content: systemPrompt });
   }
-  messagesIn.forEach(m => {
+  messagesIn.forEach(function (m) {
     const role = m && m.role === "assistant" ? "assistant" : "user";
     const content = String((m && m.content) || "");
     if (content) fullMessages.push({ role: role, content: content });
   });
 
   const body = {
-    model: String(payload.model || cfg.model || "nvidia/nemotron-3-ultra-550b-a55b:free"),
+    model: modelName,
     messages: fullMessages,
-    temperature: typeof payload.temperature === "number" ? payload.temperature : 0.4,
     stream: false
   };
+  if (!/reasoner/i.test(String(modelName || ""))) {
+    body.temperature = typeof temperature === "number" ? temperature : 0.4;
+  }
 
   const headers = {
-    "Authorization": "Bearer " + cfg.apiKey,
+    "Authorization": "Bearer " + apiKey,
     "Content-Type": "application/json"
   };
-
-  if (cfg.apiUrl.indexOf("openrouter.ai") !== -1) {
+  if (String(apiUrl || "").indexOf("openrouter.ai") !== -1) {
     headers["HTTP-Referer"] = "https://personalfinance-2980b.web.app";
     headers["X-Title"] = "Personal Finance";
   }
 
+  const res = UrlFetchApp.fetch(apiUrl, {
+    method: "post",
+    headers: headers,
+    payload: JSON.stringify(body),
+    muteHttpExceptions: true
+  });
+
+  const code = res.getResponseCode();
+  const txt = res.getContentText();
+  let json = null;
   try {
-    const res = UrlFetchApp.fetch(cfg.apiUrl, {
+    json = JSON.parse(txt);
+  } catch (_) {}
+
+  if (code < 200 || code >= 300) {
+    const errMsg =
+      (json && json.error && (json.error.message || json.error)) ||
+      ("HTTP " + code + ": " + txt.slice(0, 180));
+    return {
+      status: "error",
+      code: code === 429 ? "AI_QUOTA_EXCEEDED" : "AI_UPSTREAM_ERROR",
+      message: "Error dari " + providerLabel + " (" + code + "): " + errMsg
+    };
+  }
+
+  const reply =
+    json &&
+    json.choices &&
+    json.choices[0] &&
+    json.choices[0].message &&
+    json.choices[0].message.content
+      ? String(json.choices[0].message.content)
+      : "";
+
+  if (!reply) {
+    return { status: "error", message: "Respon kosong dari server " + providerLabel + "." };
+  }
+
+  return {
+    status: "ok",
+    data: {
+      text: reply,
+      provider: providerLabel.toLowerCase(),
+      model: (json && json.model) || modelName
+    }
+  };
+}
+
+function callGeminiNativeChat_(geminiKey, primaryModel, systemPrompt, messagesIn, temperature) {
+  const models =
+    typeof tdBuildGeminiModelList_ === "function"
+      ? tdBuildGeminiModelList_(primaryModel)
+      : [
+          String(primaryModel || "gemini-4-hydrogen").trim().replace(/^models\//i, ""),
+          "gemini-3.8-flash",
+          "gemini-3.5-flash-lite"
+        ].filter(Boolean);
+
+  const contents = [];
+  messagesIn.forEach(function (m) {
+    const role = m && m.role === "assistant" ? "model" : "user";
+    const text = String((m && m.content) || "");
+    if (text) contents.push({ role: role, parts: [{ text: text }] });
+  });
+
+  let lastErrMsg = "Gemini gagal dihubungi.";
+  let sawQuota = false;
+
+  for (let i = 0; i < models.length; i++) {
+    const cleanModel = models[i];
+    const url =
+      "https://generativelanguage.googleapis.com/v1beta/models/" +
+      encodeURIComponent(cleanModel) +
+      ":generateContent";
+    const body = {
+      contents: contents,
+      generationConfig: {
+        temperature: typeof temperature === "number" ? temperature : 0.4
+      }
+    };
+    if (systemPrompt) {
+      body.systemInstruction = { parts: [{ text: systemPrompt }] };
+    }
+
+    const res = UrlFetchApp.fetch(url, {
       method: "post",
-      headers: headers,
+      contentType: "application/json",
+      headers: { "x-goog-api-key": geminiKey },
       payload: JSON.stringify(body),
       muteHttpExceptions: true
     });
 
     const code = res.getResponseCode();
-    const txt = res.getContentText();
-    let json = null;
-    try {
-      json = JSON.parse(txt);
-    } catch (_) {}
+    const rawTxt = res.getContentText();
+    if (code >= 200 && code < 300) {
+      let parsed = null;
+      try {
+        parsed = JSON.parse(rawTxt);
+      } catch (_) {}
+      const parts =
+        parsed &&
+        parsed.candidates &&
+        parsed.candidates[0] &&
+        parsed.candidates[0].content &&
+        parsed.candidates[0].content.parts
+          ? parsed.candidates[0].content.parts
+          : [];
+      const answerParts = parts.filter(function (p) { return p && !p.thought && p.text; });
+      const textOut = (answerParts.length ? answerParts : parts)
+        .map(function (p) { return p && p.text ? p.text : ""; })
+        .join("")
+        .trim();
+      if (textOut) {
+        return {
+          status: "ok",
+          data: {
+            text: textOut,
+            provider: "gemini",
+            model: cleanModel
+          }
+        };
+      }
+      lastErrMsg = "Respon kosong dari Gemini (" + cleanModel + ").";
+      continue;
+    }
 
-    if (code < 200 || code >= 300) {
-      const errMsg = (json && json.error && (json.error.message || json.error)) || ("HTTP " + code + ": " + txt.slice(0, 180));
+    lastErrMsg =
+      typeof tdParseHttpErrorMessage_ === "function"
+        ? tdParseHttpErrorMessage_(rawTxt, code)
+        : "HTTP " + code + ": " + rawTxt.slice(0, 180);
+    const isQuota =
+      typeof tdIsQuotaError_ === "function"
+        ? tdIsQuotaError_(lastErrMsg, code)
+        : code === 429 || /quota|rate\s*limit|resource_exhausted/i.test(lastErrMsg);
+    if (isQuota) sawQuota = true;
+
+    if (!(isQuota || code === 404 || code === 500 || code === 503)) {
+      break;
+    }
+  }
+
+  return {
+    status: "error",
+    code: sawQuota ? "AI_QUOTA_EXCEEDED" : "AI_UPSTREAM_ERROR",
+    message: "Error dari Gemini: " + lastErrMsg
+  };
+}
+
+function callExternalAiChat_(payload) {
+  const cfg = getAiConfigInternal_();
+  const p = payload || {};
+  const systemPrompt = String(p.systemPrompt || "");
+  const messagesIn = Array.isArray(p.messages) ? p.messages : [];
+  if (!messagesIn.length) {
+    return { status: "error", message: "Pesan AI kosong." };
+  }
+
+  const reqProvider = String(p.provider || cfg.provider || "deepseek").trim().toLowerCase();
+  const temperature = typeof p.temperature === "number" ? p.temperature : 0.4;
+
+  try {
+    if (reqProvider === "gemini") {
+      if (!cfg.geminiKey) {
+        return {
+          status: "error",
+          code: "AI_NOT_CONFIGURED",
+          message: "API Key Gemini belum diatur di Apps Script."
+        };
+      }
+      return callGeminiNativeChat_(
+        cfg.geminiKey,
+        p.model || cfg.geminiModel,
+        systemPrompt,
+        messagesIn,
+        temperature
+      );
+    }
+
+    if (reqProvider === "deepseek") {
+      if (!cfg.deepseekKey) {
+        return {
+          status: "error",
+          code: "AI_NOT_CONFIGURED",
+          message: "API Key DeepSeek belum diatur. Klik ikon gear di header chat AI untuk memasukkan key."
+        };
+      }
+      return callOpenAiCompatibleChat_(
+        "DeepSeek",
+        cfg.deepseekKey,
+        cfg.deepseekApiUrl,
+        p.model || cfg.deepseekModel || "deepseek-chat",
+        systemPrompt,
+        messagesIn,
+        temperature
+      );
+    }
+
+    // "nvidia" or legacy "external" / "openrouter" / "groq"
+    const nvKey = cfg.nvidiaKey || cfg.apiKey;
+    if (!nvKey) {
       return {
         status: "error",
-        code: "AI_UPSTREAM_ERROR",
-        message: "Error dari " + cfg.provider + " (" + code + "): " + errMsg
+        code: "AI_NOT_CONFIGURED",
+        message: "API Key NVIDIA / OpenRouter belum diatur. Klik ikon gear di header chat AI untuk memasukkan key."
       };
     }
-
-    const reply =
-      json &&
-      json.choices &&
-      json.choices[0] &&
-      json.choices[0].message &&
-      json.choices[0].message.content
-        ? String(json.choices[0].message.content)
-        : "";
-
-    if (!reply) {
-      return { status: "error", message: "Respon kosong dari server AI." };
-    }
-
-    return {
-      status: "ok",
-      data: {
-        text: reply,
-        provider: cfg.provider,
-        model: (json && json.model) || body.model
-      }
-    };
+    return callOpenAiCompatibleChat_(
+      "NVIDIA",
+      nvKey,
+      cfg.nvidiaApiUrl || cfg.apiUrl || "https://integrate.api.nvidia.com/v1/chat/completions",
+      p.model || cfg.nvidiaModel || cfg.model || "nvidia/nemotron-3-ultra-550b-a55b",
+      systemPrompt,
+      messagesIn,
+      temperature
+    );
   } catch (err) {
     return {
       status: "error",
-      message: "Gagal menghubungi server AI: " + err.message
+      message: "Gagal menghubungi server AI: " + (err && err.message ? err.message : String(err))
     };
   }
 }

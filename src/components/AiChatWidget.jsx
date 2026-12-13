@@ -12,7 +12,7 @@ import {
   Trash2
 } from "lucide-react";
 import { kirimPesanKeAgen, resetSesiAgen } from "../services/aiAgent";
-import { EXTERNAL_AI_PRESETS, STORAGE_KEYS } from "../config";
+import { AI_CHAT_MODEL_OPTIONS, EXTERNAL_AI_PRESETS, STORAGE_KEYS } from "../config";
 import { formatRp, formatDateShort, getCategoryName } from "../utils/formatters";
 import { getAllocationMeta } from "../utils/liveCashEngine";
 
@@ -331,41 +331,73 @@ export default function AiChatWidget({
   const [input, setInput] = useState("");
   const [loading, setLoading] = useState(false);
 
-  // Selected engine: "external" (DeepSeek/OpenRouter/Groq) vs "gemini"
+  // Selected engine: "deepseek" | "nvidia" | "gemini"
+  function resolveDefaultEngine(cfg) {
+    if (cfg?.deepseekConfigured) return "deepseek";
+    if (cfg?.nvidiaConfigured) return "nvidia";
+    return "gemini";
+  }
+
   const [engine, setEngine] = useState(() => {
     const saved = localStorage.getItem(STORAGE_KEYS.AI_PROVIDER);
-    if (saved === "external" || saved === "gemini") return saved;
-    return aiConfig?.configured ? "external" : "gemini";
+    if (saved === "deepseek" || saved === "nvidia" || saved === "gemini") return saved;
+    if (saved === "external") {
+      return aiConfig?.provider === "deepseek" ? "deepseek" : "nvidia";
+    }
+    return resolveDefaultEngine(aiConfig);
   });
 
-  // Auto-switch to DeepSeek/External if configured on backend and user hasn't explicitly chosen Gemini
+  // Auto-select DeepSeek or NVIDIA if configured on backend and user hasn't explicitly chosen yet
   useEffect(() => {
     const saved = localStorage.getItem(STORAGE_KEYS.AI_PROVIDER);
-    if (!saved && aiConfig?.configured) {
-      setEngine("external");
+    if (!saved && (aiConfig?.deepseekConfigured || aiConfig?.nvidiaConfigured)) {
+      setEngine(resolveDefaultEngine(aiConfig));
     }
-  }, [aiConfig?.configured]);
+  }, [aiConfig?.deepseekConfigured, aiConfig?.nvidiaConfigured]);
 
-  // Settings form state
-  const [cfgProvider, setCfgProvider] = useState(aiConfig?.provider || "openrouter");
-  const [cfgApiUrl, setCfgApiUrl] = useState(
-    aiConfig?.apiUrl || EXTERNAL_AI_PRESETS.openrouter.apiUrl
+  // 3-Brain Settings drawer state (shared with IDX Trading Desk Script Properties)
+  const [cfgTab, setCfgTab] = useState("deepseek");
+  const [cfgDeepseekKey, setCfgDeepseekKey] = useState("");
+  const [cfgDeepseekUrl, setCfgDeepseekUrl] = useState(
+    aiConfig?.deepseekApiUrl || EXTERNAL_AI_PRESETS.deepseek.apiUrl
   );
-  const [cfgModel, setCfgModel] = useState(aiConfig?.model || EXTERNAL_AI_PRESETS.openrouter.model);
-  const [cfgApiKey, setCfgApiKey] = useState("");
+  const [cfgDeepseekModel, setCfgDeepseekModel] = useState(
+    aiConfig?.deepseekModel || EXTERNAL_AI_PRESETS.deepseek.model
+  );
+
+  const [cfgNvidiaKey, setCfgNvidiaKey] = useState("");
+  const [cfgNvidiaUrl, setCfgNvidiaUrl] = useState(
+    aiConfig?.nvidiaApiUrl || EXTERNAL_AI_PRESETS.nvidia.apiUrl
+  );
+  const [cfgNvidiaModel, setCfgNvidiaModel] = useState(
+    aiConfig?.nvidiaModel || EXTERNAL_AI_PRESETS.nvidia.model
+  );
+
+  const [cfgGeminiKey, setCfgGeminiKey] = useState("");
+  const [cfgGeminiModel, setCfgGeminiModel] = useState(
+    aiConfig?.geminiModel || "gemini-4-hydrogen"
+  );
   const [savingCfg, setSavingCfg] = useState(false);
 
   useEffect(() => {
-    if (aiConfig?.provider) setCfgProvider(aiConfig.provider);
-    if (aiConfig?.apiUrl) setCfgApiUrl(aiConfig.apiUrl);
-    if (aiConfig?.model) setCfgModel(aiConfig.model);
-  }, [aiConfig?.provider, aiConfig?.apiUrl, aiConfig?.model]);
+    if (aiConfig?.deepseekApiUrl) setCfgDeepseekUrl(aiConfig.deepseekApiUrl);
+    if (aiConfig?.deepseekModel) setCfgDeepseekModel(aiConfig.deepseekModel);
+    if (aiConfig?.nvidiaApiUrl) setCfgNvidiaUrl(aiConfig.nvidiaApiUrl);
+    if (aiConfig?.nvidiaModel) setCfgNvidiaModel(aiConfig.nvidiaModel);
+    if (aiConfig?.geminiModel) setCfgGeminiModel(aiConfig.geminiModel);
+  }, [
+    aiConfig?.deepseekApiUrl,
+    aiConfig?.deepseekModel,
+    aiConfig?.nvidiaApiUrl,
+    aiConfig?.nvidiaModel,
+    aiConfig?.geminiModel
+  ]);
 
   const [messages, setMessages] = useState([
     {
       id: "welcome",
       role: "ai",
-      text: "Terhubung ke data live (akses transaksi 1 bulan penuh + cari riwayat lama). Bisa analisis, catat baru, edit, atau hapus transaksi.",
+      text: "Terhubung ke data live (akses transaksi 1 bulan penuh + cari riwayat lama). Pilih mesin DeepSeek, NVIDIA, atau Gemini sesuai kebutuhan.",
       action: null,
       actionStatus: null
     }
@@ -381,7 +413,7 @@ export default function AiChatWidget({
         {
           id: `welcome-${Date.now()}`,
           role: "ai",
-          text: "Terhubung ke data live (akses transaksi 1 bulan penuh + cari riwayat lama). Bisa analisis, catat baru, edit, atau hapus transaksi.",
+          text: "Terhubung ke data live (akses transaksi 1 bulan penuh + cari riwayat lama). Pilih mesin DeepSeek, NVIDIA, atau Gemini sesuai kebutuhan.",
           action: null,
           actionStatus: null
         }
@@ -404,21 +436,26 @@ export default function AiChatWidget({
     return () => window.removeEventListener("keydown", onKeyDown);
   }, [open, onSetOpen]);
 
+  function isEngineReady(eng) {
+    if (eng === "deepseek") return Boolean(aiConfig?.deepseekConfigured);
+    if (eng === "nvidia") return Boolean(aiConfig?.nvidiaConfigured);
+    return true; // Gemini can use server key or Firebase AI fallback
+  }
+
   function handleSelectEngine(nextEngine) {
     setEngine(nextEngine);
     localStorage.setItem(STORAGE_KEYS.AI_PROVIDER, nextEngine);
-    if (nextEngine === "external" && !aiConfig?.configured) {
+    if (!isEngineReady(nextEngine)) {
+      setCfgTab(nextEngine);
       setSettingsOpen(true);
     }
   }
 
-  function handleSelectPreset(presetKey) {
-    setCfgProvider(presetKey);
-    const p = EXTERNAL_AI_PRESETS[presetKey];
-    if (p) {
-      setCfgApiUrl(p.apiUrl);
-      setCfgModel(p.model);
-    }
+  function handleToggleSettings() {
+    setSettingsOpen((prev) => {
+      if (!prev) setCfgTab(engine);
+      return !prev;
+    });
   }
 
   async function handleSaveSettings(e) {
@@ -427,14 +464,18 @@ export default function AiChatWidget({
     setSavingCfg(true);
     try {
       await onSaveAiConfig({
-        provider: cfgProvider,
-        apiUrl: cfgApiUrl.trim(),
-        model: cfgModel.trim(),
-        apiKey: cfgApiKey.trim()
+        deepseekKey: cfgDeepseekKey.trim(),
+        deepseekApiUrl: cfgDeepseekUrl.trim(),
+        deepseekModel: cfgDeepseekModel.trim() || "deepseek-chat",
+        nvidiaKey: cfgNvidiaKey.trim(),
+        nvidiaApiUrl: cfgNvidiaUrl.trim(),
+        nvidiaModel: cfgNvidiaModel.trim() || "nvidia/nemotron-3-ultra-550b-a55b",
+        geminiKey: cfgGeminiKey.trim(),
+        geminiModel: cfgGeminiModel.trim() || "gemini-4-hydrogen"
       });
-      setCfgApiKey("");
-      setEngine("external");
-      localStorage.setItem(STORAGE_KEYS.AI_PROVIDER, "external");
+      setCfgDeepseekKey("");
+      setCfgNvidiaKey("");
+      setCfgGeminiKey("");
       setSettingsOpen(false);
     } finally {
       setSavingCfg(false);
@@ -445,14 +486,16 @@ export default function AiChatWidget({
     const trimmed = String(promptText || "").trim();
     if (!trimmed || loading) return;
 
-    if (engine === "external" && !aiConfig?.configured) {
+    if (!isEngineReady(engine)) {
+      setCfgTab(engine);
       setSettingsOpen(true);
+      const label = engine === "deepseek" ? "DeepSeek" : "NVIDIA";
       setMessages((prev) => [
         ...prev,
         {
           id: `cfg-${Date.now()}`,
           role: "ai",
-          text: "Masukkan API Key DeepSeek (atau OpenRouter/Groq) dulu di panel pengaturan di atas, atau klik **Gemini** untuk memakai model cadangan.",
+          text: `API Key **${label}** belum diisi. Tempel key di panel pengaturan di atas (otomatis sinkron dengan IDX Trading Desk), atau pilih engine lain yang aktif.`,
           action: null,
           actionStatus: null
         }
@@ -465,17 +508,29 @@ export default function AiChatWidget({
     setLoading(true);
 
     try {
-      const { replyText, action } = await kirimPesanKeAgen(trimmed, liveState, {
-        provider: engine,
-        postFn,
-        accountKey
-      });
+      const { replyText, action, usedProvider, usedModel } = await kirimPesanKeAgen(
+        trimmed,
+        liveState,
+        {
+          provider: engine,
+          postFn,
+          accountKey,
+          geminiServerConfigured: Boolean(aiConfig?.geminiConfigured)
+        }
+      );
+      const provLabel =
+        usedProvider === "deepseek"
+          ? "DeepSeek"
+          : usedProvider === "nvidia"
+            ? "NVIDIA"
+            : "Gemini";
       setMessages((prev) => [
         ...prev,
         {
           id: `a-${Date.now()}`,
           role: "ai",
           text: replyText,
+          engineTag: `${provLabel}${usedModel ? ` · ${usedModel}` : ""}`,
           action,
           actionStatus: action ? "pending" : null
         }
@@ -527,16 +582,18 @@ export default function AiChatWidget({
     );
   }
 
-  const externalLabel =
-    EXTERNAL_AI_PRESETS[aiConfig?.provider]?.label ||
-    (aiConfig?.provider ? aiConfig.provider.toUpperCase() : "DeepSeek");
-
   const activeSubtitle =
-    engine === "external"
-      ? aiConfig?.configured
-        ? aiConfig.model || "deepseek-chat"
-        : "Belum diatur"
-      : "Gemini";
+    engine === "deepseek"
+      ? aiConfig?.deepseekConfigured
+        ? aiConfig.deepseekModel || "deepseek-chat"
+        : "Key belum diisi"
+      : engine === "nvidia"
+        ? aiConfig?.nvidiaConfigured
+          ? aiConfig.nvidiaModel || "nvidia/nemotron-3-ultra-550b-a55b"
+          : "Key belum diisi"
+        : aiConfig?.geminiConfigured
+          ? aiConfig.geminiModel || "gemini-4-hydrogen"
+          : "Gemini (Firebase AI)";
 
   return (
     <div className="ai-widget-anchor">
@@ -557,8 +614,8 @@ export default function AiChatWidget({
               <button
                 type="button"
                 className={`icon-btn ${settingsOpen ? "icon-btn-active" : ""}`}
-                onClick={() => setSettingsOpen((s) => !s)}
-                title="Pengaturan Model AI (OpenRouter / DeepSeek / Groq)"
+                onClick={handleToggleSettings}
+                title="Pengaturan Tri-Brain AI (DeepSeek / NVIDIA / Gemini)"
                 aria-label="Pengaturan Model AI"
               >
                 <Settings size={14} />
@@ -597,18 +654,29 @@ export default function AiChatWidget({
             <div className="ai-engine-switch" role="group" aria-label="Pilih Mesin AI">
               <button
                 type="button"
-                className={`ai-eng-btn ${engine === "external" ? "active" : ""}`}
-                onClick={() => handleSelectEngine("external")}
-                title={`Pakai ${externalLabel}`}
+                className={`ai-eng-btn ${engine === "deepseek" ? "active" : ""}`}
+                onClick={() => handleSelectEngine("deepseek")}
+                title={`Pakai DeepSeek (${aiConfig?.deepseekModel || "deepseek-chat"})`}
               >
-                {externalLabel}
+                <span className={`ai-eng-dot ${aiConfig?.deepseekConfigured ? "ready" : ""}`} />
+                DeepSeek
+              </button>
+              <button
+                type="button"
+                className={`ai-eng-btn ${engine === "nvidia" ? "active" : ""}`}
+                onClick={() => handleSelectEngine("nvidia")}
+                title={`Pakai NVIDIA (${aiConfig?.nvidiaModel || "nemotron"})`}
+              >
+                <span className={`ai-eng-dot ${aiConfig?.nvidiaConfigured ? "ready" : ""}`} />
+                NVIDIA
               </button>
               <button
                 type="button"
                 className={`ai-eng-btn ${engine === "gemini" ? "active" : ""}`}
                 onClick={() => handleSelectEngine("gemini")}
-                title="Pakai Gemini"
+                title={`Pakai Gemini (${aiConfig?.geminiModel || "gemini-4-hydrogen"})`}
               >
+                <span className={`ai-eng-dot ${aiConfig?.geminiConfigured ? "ready" : "fallback"}`} />
                 Gemini
               </button>
             </div>
@@ -620,50 +688,155 @@ export default function AiChatWidget({
           {settingsOpen && (
             <form onSubmit={handleSaveSettings} className="ai-settings-drawer">
               <div className="ai-preset-row">
-                {Object.entries(EXTERNAL_AI_PRESETS).map(([key, info]) => (
+                {[
+                  { id: "deepseek", label: "DeepSeek", ready: aiConfig?.deepseekConfigured },
+                  { id: "nvidia", label: "NVIDIA", ready: aiConfig?.nvidiaConfigured },
+                  { id: "gemini", label: "Gemini", ready: aiConfig?.geminiConfigured }
+                ].map((tab) => (
                   <button
-                    key={key}
+                    key={tab.id}
                     type="button"
-                    className={`ai-preset-chip ${cfgProvider === key ? "active" : ""}`}
-                    onClick={() => handleSelectPreset(key)}
+                    className={`ai-preset-chip ${cfgTab === tab.id ? "active" : ""}`}
+                    onClick={() => setCfgTab(tab.id)}
                   >
-                    {info.label}
+                    <span className={`ai-eng-dot ${tab.ready ? "ready" : ""}`} />
+                    {tab.label}
                   </button>
                 ))}
               </div>
 
-              <div className="ai-settings-fields">
-                <input
-                  type="password"
-                  value={cfgApiKey}
-                  onChange={(e) => setCfgApiKey(e.target.value)}
-                  placeholder={
-                    aiConfig?.configured
-                      ? "API Key tersimpan (kosongkan jika tidak ganti)"
-                      : "Tempel API Key (sk-...)"
-                  }
-                  autoComplete="off"
-                />
-                <div className="ai-settings-two">
+              {cfgTab === "deepseek" && (
+                <div className="ai-settings-fields">
+                  <input
+                    type="password"
+                    value={cfgDeepseekKey}
+                    onChange={(e) => setCfgDeepseekKey(e.target.value)}
+                    placeholder={
+                      aiConfig?.deepseekConfigured
+                        ? "Key DeepSeek tersimpan (kosongkan jika tidak ganti)"
+                        : "Tempel API Key DeepSeek (sk-...)"
+                    }
+                    autoComplete="off"
+                  />
+                  <div className="ai-preset-row">
+                    {AI_CHAT_MODEL_OPTIONS.deepseek.map((m) => (
+                      <button
+                        key={m.id}
+                        type="button"
+                        className={`ai-mini-chip ${cfgDeepseekModel === m.id ? "active" : ""}`}
+                        onClick={() => setCfgDeepseekModel(m.id)}
+                      >
+                        {m.label}
+                      </button>
+                    ))}
+                  </div>
+                  <div className="ai-settings-two">
+                    <input
+                      type="text"
+                      value={cfgDeepseekModel}
+                      onChange={(e) => setCfgDeepseekModel(e.target.value)}
+                      placeholder="deepseek-chat"
+                      required
+                    />
+                    <input
+                      type="url"
+                      value={cfgDeepseekUrl}
+                      onChange={(e) => setCfgDeepseekUrl(e.target.value)}
+                      placeholder="Endpoint URL"
+                      required
+                    />
+                  </div>
+                </div>
+              )}
+
+              {cfgTab === "nvidia" && (
+                <div className="ai-settings-fields">
+                  <input
+                    type="password"
+                    value={cfgNvidiaKey}
+                    onChange={(e) => setCfgNvidiaKey(e.target.value)}
+                    placeholder={
+                      aiConfig?.nvidiaConfigured
+                        ? "Key NVIDIA tersimpan (kosongkan jika tidak ganti)"
+                        : "Tempel API Key NVIDIA NIM (nvapi-...)"
+                    }
+                    autoComplete="off"
+                  />
+                  <div className="ai-preset-row">
+                    {AI_CHAT_MODEL_OPTIONS.nvidia.map((m) => (
+                      <button
+                        key={m.id}
+                        type="button"
+                        className={`ai-mini-chip ${cfgNvidiaModel === m.id ? "active" : ""}`}
+                        onClick={() => {
+                          setCfgNvidiaModel(m.id);
+                          if (m.id.includes(":free")) {
+                            setCfgNvidiaUrl(EXTERNAL_AI_PRESETS.openrouter.apiUrl);
+                          } else {
+                            setCfgNvidiaUrl(EXTERNAL_AI_PRESETS.nvidia.apiUrl);
+                          }
+                        }}
+                      >
+                        {m.label}
+                      </button>
+                    ))}
+                  </div>
+                  <div className="ai-settings-two">
+                    <input
+                      type="text"
+                      value={cfgNvidiaModel}
+                      onChange={(e) => setCfgNvidiaModel(e.target.value)}
+                      placeholder="nvidia/nemotron-3-ultra-550b-a55b"
+                      required
+                    />
+                    <input
+                      type="url"
+                      value={cfgNvidiaUrl}
+                      onChange={(e) => setCfgNvidiaUrl(e.target.value)}
+                      placeholder="Endpoint URL"
+                      required
+                    />
+                  </div>
+                </div>
+              )}
+
+              {cfgTab === "gemini" && (
+                <div className="ai-settings-fields">
+                  <input
+                    type="password"
+                    value={cfgGeminiKey}
+                    onChange={(e) => setCfgGeminiKey(e.target.value)}
+                    placeholder={
+                      aiConfig?.geminiConfigured
+                        ? "Key Gemini tersimpan (kosongkan jika tidak ganti)"
+                        : "Tempel API Key Gemini (AIza... — opsional, ada Firebase AI)"
+                    }
+                    autoComplete="off"
+                  />
+                  <div className="ai-preset-row">
+                    {AI_CHAT_MODEL_OPTIONS.gemini.map((m) => (
+                      <button
+                        key={m.id}
+                        type="button"
+                        className={`ai-mini-chip ${cfgGeminiModel === m.id ? "active" : ""}`}
+                        onClick={() => setCfgGeminiModel(m.id)}
+                      >
+                        {m.label}
+                      </button>
+                    ))}
+                  </div>
                   <input
                     type="text"
-                    value={cfgModel}
-                    onChange={(e) => setCfgModel(e.target.value)}
-                    placeholder="Model (deepseek-chat)"
-                    required
-                  />
-                  <input
-                    type="url"
-                    value={cfgApiUrl}
-                    onChange={(e) => setCfgApiUrl(e.target.value)}
-                    placeholder="Endpoint URL"
+                    value={cfgGeminiModel}
+                    onChange={(e) => setCfgGeminiModel(e.target.value)}
+                    placeholder="gemini-4-hydrogen"
                     required
                   />
                 </div>
-              </div>
+              )}
 
               <div className="ai-settings-foot">
-                <span className="muted">Disimpan aman di Apps Script (bukan browser).</span>
+                <span className="muted">Sinkron otomatis dengan key IDX Trading Desk di Apps Script.</span>
                 <button type="submit" disabled={savingCfg} className="btn btn-primary btn-sm">
                   <Check size={13} />
                   <span>{savingCfg ? "..." : "Simpan"}</span>
@@ -694,6 +867,9 @@ export default function AiChatWidget({
           <div className="ai-messages">
             {messages.map((m) => (
               <div key={m.id} className={`ai-bubble-wrap ${m.role}`}>
+                {m.role === "ai" && m.engineTag && (
+                  <div className="ai-bubble-engine">{m.engineTag}</div>
+                )}
                 <div className={`ai-bubble ${m.role}`}>
                   <FormattedMessage text={m.text} />
                 </div>

@@ -2676,6 +2676,9 @@ textarea:focus {
 }
 
 .ai-eng-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.28rem;
   background: transparent;
   border: none;
   border-radius: 999px;
@@ -2683,7 +2686,7 @@ textarea:focus {
   font-family: inherit;
   font-size: 0.68rem;
   font-weight: 600;
-  padding: 0.18rem 0.52rem;
+  padding: 0.18rem 0.5rem;
   cursor: pointer;
   transition: all 0.14s ease;
 }
@@ -2691,6 +2694,27 @@ textarea:focus {
 .ai-eng-btn.active {
   background: var(--primary-bg);
   color: var(--primary-fg);
+}
+
+.ai-eng-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--text-dim, rgba(255, 255, 255, 0.22));
+  flex-shrink: 0;
+}
+
+.ai-eng-dot.ready {
+  background: var(--success, #22c55e);
+}
+
+.ai-eng-dot.fallback {
+  background: #f59e0b;
+}
+
+.ai-eng-btn.active .ai-eng-dot.ready,
+.ai-preset-chip.active .ai-eng-dot.ready {
+  box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.2);
 }
 
 .ai-settings-drawer {
@@ -2710,6 +2734,9 @@ textarea:focus {
 }
 
 .ai-preset-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.28rem;
   background: transparent;
   border: 1px solid var(--border);
   border-radius: 999px;
@@ -2726,6 +2753,32 @@ textarea:focus {
   background: var(--primary-bg);
   color: var(--primary-fg);
   border-color: var(--primary-bg);
+}
+
+.ai-mini-chip {
+  background: transparent;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  color: var(--text-muted);
+  font-family: inherit;
+  font-size: 0.65rem;
+  font-weight: 500;
+  padding: 0.14rem 0.42rem;
+  cursor: pointer;
+  transition: all 0.14s ease;
+}
+
+.ai-mini-chip.active {
+  border-color: var(--border-strong);
+  color: var(--text);
+  background: var(--bg-subtle);
+}
+
+.ai-bubble-engine {
+  font-size: 0.64rem;
+  color: var(--text-muted);
+  margin: 0 0 0.2rem 0.25rem;
+  font-weight: 600;
 }
 
 .ai-settings-fields {

@@ -11,21 +11,45 @@ export const AI_MODEL_NAME = "gemini-4-hydrogen";
 export const AI_FALLBACK_MODEL_NAME = "gemini-3.8-flash";
 
 export const EXTERNAL_AI_PRESETS = {
+  deepseek: {
+    label: "DeepSeek",
+    apiUrl: "https://api.deepseek.com/chat/completions",
+    model: "deepseek-chat"
+  },
+  nvidia: {
+    label: "NVIDIA NIM",
+    apiUrl: "https://integrate.api.nvidia.com/v1/chat/completions",
+    model: "nvidia/nemotron-3-ultra-550b-a55b"
+  },
   openrouter: {
     label: "OpenRouter",
     apiUrl: "https://openrouter.ai/api/v1/chat/completions",
     model: "nvidia/nemotron-3-ultra-550b-a55b:free"
-  },
-  deepseek: {
-    label: "DeepSeek",
-    apiUrl: "https://api.deepseek.com/chat/completions",
-    model: "deepseek-flash"
   },
   groq: {
     label: "Groq",
     apiUrl: "https://api.groq.com/openai/v1/chat/completions",
     model: "openai/gpt-oss-120b"
   }
+};
+
+export const AI_CHAT_MODEL_OPTIONS = {
+  deepseek: [
+    { id: "deepseek-chat", label: "deepseek-chat (V3 Cepat)" },
+    { id: "deepseek-reasoner", label: "deepseek-reasoner (R1)" }
+  ],
+  nvidia: [
+    { id: "nvidia/nemotron-3-ultra-550b-a55b", label: "Nemotron 3 Ultra (NIM)" },
+    { id: "nvidia/nemotron-3-super-120b-a12b", label: "Nemotron 3 Super (NIM)" },
+    { id: "nvidia/llama-3.3-nemotron-super-49b-v1.5", label: "Llama 3.3 Nemotron 49B" },
+    { id: "nvidia/nemotron-3-ultra-550b-a55b:free", label: "Nemotron 3 Ultra (OpenRouter)" }
+  ],
+  gemini: [
+    { id: "gemini-4-hydrogen", label: "gemini-4-hydrogen (Default)" },
+    { id: "gemini-3.8-flash", label: "gemini-3.8-flash (Free Tier)" },
+    { id: "gemini-3.5-flash-lite", label: "gemini-3.5-flash-lite (Cepat)" },
+    { id: "gemini-4-neon", label: "gemini-4-neon (Reasoning)" }
+  ]
 };
 
 export const DEFAULT_SHEETS_CONFIG = {

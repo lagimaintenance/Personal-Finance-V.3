@@ -70,7 +70,20 @@ export default function App() {
   const [cashTransfers, setCashTransfers] = useState([]);
   const [monthlyBudgets, setMonthlyBudgets] = useState([]);
   const [budgetConfig, setBudgetConfig] = useState({ ...DEFAULT_BUDGET_CONFIG });
-  const [aiConfig, setAiConfig] = useState({ configured: false, provider: "deepseek", model: "deepseek-chat", apiUrl: "https://api.deepseek.com/chat/completions" });
+  const [aiConfig, setAiConfig] = useState({
+    configured: false,
+    deepseekConfigured: false,
+    nvidiaConfigured: false,
+    geminiConfigured: false,
+    deepseekApiUrl: "https://api.deepseek.com/chat/completions",
+    deepseekModel: "deepseek-chat",
+    nvidiaApiUrl: "https://integrate.api.nvidia.com/v1/chat/completions",
+    nvidiaModel: "nvidia/nemotron-3-ultra-550b-a55b",
+    geminiModel: "gemini-4-hydrogen",
+    provider: "deepseek",
+    model: "deepseek-chat",
+    apiUrl: "https://api.deepseek.com/chat/completions"
+  });
   const [stockPortfolio, setStockPortfolio] = useState([]);
   const [mutualFunds, setMutualFunds] = useState([]);
   const [stockTransactions, setStockTransactions] = useState([]);
@@ -565,7 +578,20 @@ export default function App() {
 
   async function handleSaveAiConfig(cfg) {
     if (demoMode) {
-      setAiConfig((prev) => ({ ...prev, ...cfg, configured: Boolean(cfg?.apiKey || prev?.configured) }));
+      setAiConfig((prev) => ({
+        ...prev,
+        ...cfg,
+        deepseekConfigured: Boolean(cfg?.deepseekKey || prev?.deepseekConfigured),
+        nvidiaConfigured: Boolean(cfg?.nvidiaKey || prev?.nvidiaConfigured),
+        geminiConfigured: Boolean(cfg?.geminiKey || prev?.geminiConfigured),
+        configured: Boolean(
+          cfg?.deepseekKey ||
+            cfg?.nvidiaKey ||
+            cfg?.geminiKey ||
+            cfg?.apiKey ||
+            prev?.configured
+        )
+      }));
       showToast("Pengaturan AI diperbarui (Mode Demo).", "success");
       return;
     }

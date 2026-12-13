@@ -138,7 +138,20 @@ export function buildDemoDataset(referenceDate = new Date()) {
     mutualFunds,
     stockTransactions: [],
     stockbitCashflow: [],
-    aiConfig: { configured: false, provider: "deepseek", model: "deepseek-chat", apiUrl: "" },
+    aiConfig: {
+      configured: false,
+      deepseekConfigured: false,
+      nvidiaConfigured: false,
+      geminiConfigured: false,
+      deepseekApiUrl: "https://api.deepseek.com/chat/completions",
+      deepseekModel: "deepseek-chat",
+      nvidiaApiUrl: "https://integrate.api.nvidia.com/v1/chat/completions",
+      nvidiaModel: "nvidia/nemotron-3-ultra-550b-a55b",
+      geminiModel: "gemini-4-hydrogen",
+      provider: "deepseek",
+      model: "deepseek-chat",
+      apiUrl: "https://api.deepseek.com/chat/completions"
+    },
     contextSession: null,
     settings: { demoMode: true }
   };
