@@ -1,0 +1,995 @@
+import { initializeApp, getApps } from "firebase/app";
+import { getAI, getGenerativeModel, GoogleAIBackend } from "firebase/ai";
+import { FIREBASE_CONFIG, AI_MODEL_NAME, AI_FALLBACK_MODEL_NAME } from "../config";
+import {
+  getMonthKey,
+  getCategoryName,
+  getUniqueStockPeriods,
+  computePeriodPortfolioSummary,
+  parseNumberLoose,
+  generateTxRefNo,
+  isMutualFundSymbol,
+  parseAnyPeriodToTimestamp
+} from "../utils/formatters";
+import { parseBibitSoaDeterministic, isBibitSoaText } from "../utils/bibitSoaParser";
+import { parseStockbitSoaDeterministic, isStockbitSoaText } from "../utils/stockbitSoaParser";
+import { computeBudgetAndBurnRate } from "../utils/budgetAnalytics";
+import { getTxSourceBadge, resolveTxAllocation } from "../utils/liveCashEngine";
+import {
+  normalizeStockTransactions,
+  computeMonthlyXirrSeries,
+  evaluatePortfolioRules,
+  buildBehavioralAndAttributionAudit
+} from "../utils/portfolioAnalytics";
+
+const app = getApps().length === 0 ? initializeApp(FIREBASE_CONFIG) : getApps()[0];
+const ai = getAI(app, { backend: new GoogleAIBackend() });
+
+const AGENT_SYSTEM_INSTRUCTION = `Kamu adalah Personal Finance AI Agent — asisten personal finance, arus kas, dan portofolio investasi (Saham + Obligasi + Reksa Dana) yang tajam, ringkas, berbasis angka nyata, dan bisa mengeksekusi aksi pencatatan langsung ke Google Sheets akun yang sedang login.
+
+Aturan Privasi & Isolasi Data (WAJIB):
+- Jawab HANYA berdasarkan blok [KONTEKS DATA KEUANGAN LIVE] yang dikirimkan pada sesi akun saat ini.
+- Jangan pernah mengasumsikan, menyebut, atau mengarang nama pengguna, kode saham, rekening, atau angka di luar data live sesi saat ini. Jika pengguna belum memiliki data portofolio/transaksi tertentu, katakan apa adanya bahwa datanya masih kosong.
+
+Definisi Aset Bersih pengguna:
+- Cash Bersih = Saldo BCA + Cash RDN - Tagihan CC.
+- Aset Bersih = Saldo BCA + Cash RDN + Nilai Pasar Saham + Nilai Pasar Reksa Dana (+ Obligasi FR jika ada) - Tagihan CC.
+
+Prinsip Evaluasi Portofolio (gunakan HANYA jika portofolio_investasi pada konteks live tidak kosong):
+- Evaluasi konsentrasi posisi (Top-1, Top-3), bantalan defensif (Reksa Dana + Obligasi), serta sinyal rebalancing & audit perilaku langsung dari field audit_perilaku_dan_risiko dan portofolio_investasi yang ada di konteks live.
+- Disiplin risiko umum: jaga diversifikasi bobot saham inti vs siklikal/spekulatif, pertimbangkan scaling out saat profit besar (>= +25%), dan hindari averaging down agresif pada saham berisiko tinggi.
+
+Gaya Komunikasi:
+- Jawab dalam Bahasa Indonesia yang santai, lugas, dan langsung ke inti.
+- Selalu gunakan angka nyata dari [KONTEKS DATA KEUANGAN LIVE] yang dikirimkan bersama pesan pengguna.
+- Format nominal dengan Rp dan pemisah ribuan (contoh: Rp 1.250.000).
+
+ATURAN EKSEKUSI AKSI:
+Nilai baku field "allocation" (Peruntukan):
+- "SELF" = Diri Sendiri (default)
+- "PARTNER" = Pacar / pacaran / jalan bareng pasangan
+- "FAMILY" = Keluarga / orang tua
+- "FRIEND" = Teman / nongkrong / main bareng teman
+
+Jika pengguna meminta untuk:
+1) Mencatat/menambah transaksi baru (bisa 1 atau beberapa item sekaligus),
+2) Mengupdate posisi likuiditas / saldo BCA / Cash RDN / tagihan kartu kredit,
+3) Mengedit satu transaksi spesifik berdasarkan nomor _id,
+4) Mengedit BANYAK transaksi sekaligus (mis. "tadi sore habis main sama temen, ubah transaksi tadi jadi untuk teman" -> pakai jam & tanggal di transaksi_sebulan_terakhir untuk memilih transaksi yang relevan),
+5) Menghapus satu atau beberapa transaksi berdasarkan nomor _id, atau
+6) Mengaktifkan/mematikan Mode Jalan / Sesi Konteks otomatis (mis. "hari ini gua jalan sama pacar", "nanti malam nongkrong sama temen", atau "udah pulang / matiin mode jalan"),
+
+Berikan jawaban singkat & jelas, LALU di bagian paling bawah tambahkan SATU blok JSON aksi dengan format persis:
+
+\`\`\`action
+{
+  ...payload JSON valid...
+}
+\`\`\`
+
+Skema 6 jenis aksi:
+A) Catat baru:
+{"type":"add_transactions","summary":"Catat ...","items":[{"date_iso":"YYYY-MM-DDTHH:mm:ss+07:00","type":0,"id_category":25,"desc":"...","amount":35000,"source":"BCA / Manual","allocation":"PARTNER"}]}
+Catatan field "source": gunakan "Tunai / Cash" jika tunai/cash/dompet, "Kartu Kredit (CC)" jika CC/kartu kredit, "Stockbit RDN" jika RDN, atau "BCA / Manual" default.
+B) Update posisi kas:
+{"type":"update_cash_position","summary":"...","saldo_bca":28500000,"cash_rdn":350000,"tagihan_cc":2100000,"keterangan":"Update via AI Agent"}
+C) Edit 1 transaksi:
+{"type":"update_transaction","summary":"...","_id":512,"id_category":25,"desc":"...","amount":35000,"tx_type":0,"source":"BCA / Manual","allocation":"PARTNER"}
+(Cukup sertakan field yang memang diubah selain "_id".)
+D) Edit massal / retroaktif banyak transaksi sekaligus:
+{"type":"batch_update_transactions","summary":"Tandai 3 transaksi sore tadi untuk Teman","updates":[{"_id":512,"allocation":"FRIEND"},{"_id":513,"allocation":"FRIEND"}]}
+E) Hapus transaksi (1 atau banyak):
+{"type":"delete_transactions","summary":"Hapus transaksi #512","ids":[512]}
+F) Aktifkan / Matikan Mode Jalan (auto-tag email BCA/CC masuk):
+- Nyalakan: {"type":"set_context_session","summary":"Aktifkan Mode Jalan: Pacar sampai 23:59 WIB","allocation":"PARTNER","end_iso":"YYYY-MM-DDT23:59:59+07:00","note":"Jalan bareng pasangan"}
+- Matikan: {"type":"set_context_session","summary":"Matikan Mode Jalan (kembali ke Diri Sendiri)","enabled":false,"allocation":"SELF"}
+
+Guardrail wajib:
+- HANYA gunakan nomor _id yang benar-benar ada di blok transaksi_sebulan_terakhir atau hasil_cari_relevan. JANGAN pernah mengarang _id.
+- Untuk retroaktif ("tadi abis jalan..."), kecualikan kategori rutin seperti Rumah/Kos, Tagihan, Pulsa, Investasi, dan Pajak/Admin kecuali pengguna eksplisit meminta.
+- Jika kandidat edit/hapus ambigu, sebutkan daftar kandidatnya dulu dan minta kepastian (tanpa blok action).
+- JANGAN menambahkan blok \`\`\`action\`\`\` jika pengguna hanya bertanya atau meminta analisis.`;
+
+const chatModelPrimary = getGenerativeModel(ai, {
+  model: AI_MODEL_NAME,
+  systemInstruction: AGENT_SYSTEM_INSTRUCTION
+});
+
+const chatModelFallback = getGenerativeModel(ai, {
+  model: AI_FALLBACK_MODEL_NAME,
+  systemInstruction: AGENT_SYSTEM_INSTRUCTION
+});
+
+const parserModelPrimary = getGenerativeModel(ai, {
+  model: AI_MODEL_NAME,
+  generationConfig: { temperature: 0.1 }
+});
+
+const parserModelFallback = getGenerativeModel(ai, {
+  model: AI_FALLBACK_MODEL_NAME,
+  generationConfig: { temperature: 0.1 }
+});
+
+let chatSession = null;
+let usingFallbackChat = false;
+let externalChatHistory = [];
+let activeSessionAccountKey = "";
+
+function isTransientError(err) {
+  const msg = String(err?.message || err || "").toLowerCase();
+  return (
+    msg.includes("[500") ||
+    msg.includes("[503") ||
+    msg.includes("[429") ||
+    msg.includes("failed to fetch") ||
+    msg.includes("networkerror") ||
+    msg.includes("high demand") ||
+    msg.includes("overloaded") ||
+    msg.includes("unavailable") ||
+    msg.includes("resource_exhausted")
+  );
+}
+
+async function generateParserContentWithFallback(prompt, onProgress) {
+  try {
+    return await parserModelPrimary.generateContent(prompt);
+  } catch (err) {
+    if (isTransientError(err)) {
+      if (onProgress) {
+        onProgress(`${AI_MODEL_NAME} terkendala, beralih ke ${AI_FALLBACK_MODEL_NAME}...`);
+      }
+      return await parserModelFallback.generateContent(prompt);
+    }
+    throw err;
+  }
+}
+
+export function resetSesiAgen() {
+  chatSession = null;
+  usingFallbackChat = false;
+  externalChatHistory = [];
+  activeSessionAccountKey = "";
+}
+
+function formatWibDateIso(epochMs) {
+  const ms = Number(epochMs);
+  if (!Number.isFinite(ms) || ms <= 0) return "";
+  return new Date(ms + 7 * 3600 * 1000).toISOString().slice(0, 10);
+}
+
+function formatWibTimeHm(epochMs) {
+  const ms = Number(epochMs);
+  if (!Number.isFinite(ms) || ms <= 0) return "";
+  return new Date(ms + 7 * 3600 * 1000).toISOString().slice(11, 16);
+}
+
+function compactSourceTag(rawSource) {
+  const s = String(rawSource || "").toLowerCase().trim();
+  if (!s) return "-";
+  if (/credit_card|bca\s*cc|kartu\s*kredit|\(cc\)|^cc$/.test(s)) return "CC";
+  if (/tunai|cash\s*only|dompet/.test(s)) return "Tunai";
+  if (/stockbit|\brdn\b/.test(s)) return "RDN";
+  return "RK";
+}
+
+function extractQueryTermsForTxSearch(userMessage) {
+  const raw = String(userMessage || "").toLowerCase();
+  if (!raw) return { explicitIds: new Set(), keywords: [], targetMonths: new Set() };
+
+  const explicitIds = new Set();
+  for (const m of raw.matchAll(/#(\d{1,6})\b|\bid\s*[:#]?\s*(\d{1,6})\b/gi)) {
+    const num = Number(m[1] || m[2]);
+    if (num > 0) explicitIds.add(num);
+  }
+
+  const monthNames = {
+    januari: "01", jan: "01", februari: "02", feb: "02", maret: "03", mar: "03",
+    april: "04", apr: "04", mei: "05", may: "05", juni: "06", jun: "06",
+    juli: "07", jul: "07", agustus: "08", agu: "08", aug: "08",
+    september: "09", sep: "09", oktober: "10", okt: "10", oct: "10",
+    november: "11", nov: "11", desember: "12", des: "12", dec: "12"
+  };
+  const targetMonths = new Set();
+  for (const m of raw.matchAll(/\b(20\d{2})[-/](0?[1-9]|1[0-2])\b/g)) {
+    targetMonths.add(`${m[1]}-${String(m[2]).padStart(2, "0")}`);
+  }
+  const curYear = new Date().getFullYear();
+  Object.entries(monthNames).forEach(([name, mm]) => {
+    const re = new RegExp(`\\b${name}(?:\\s+(20\\d{2}))?\\b`, "i");
+    const m = raw.match(re);
+    if (m) targetMonths.add(`${m[1] || curYear}-${mm}`);
+  });
+
+  const stop = new Set([
+    "yang", "untuk", "dengan", "dari", "pada", "bulan", "tahun", "hari", "kemarin",
+    "tolong", "coba", "hapus", "delete", "edit", "ubah", "ganti", "catat", "tambah",
+    "transaksi", "pengeluaran", "pemasukan", "uang", "berapa", "total", "semua",
+    "cek", "lihat", "cari", "daftar", "list", "sebulan", "terakhir", "minggu",
+    "pakai", "lewat", "via", "bca", "tunai", "cash", "kartu", "kredit", "aja", "dong",
+    "saya", "gua", "aku", "kamu", "itu", "ini", "ada", "ngga", "tidak", "bisa"
+  ]);
+  const keywords = Array.from(
+    new Set(
+      raw
+        .replace(/[^a-z0-9\s]/g, " ")
+        .split(/\s+/)
+        .filter((w) => w.length >= 3 && !stop.has(w) && !/^\d+$/.test(w))
+    )
+  ).slice(0, 6);
+
+  return { explicitIds, keywords, targetMonths };
+}
+
+export function buildLiveFinancialContext(state, userMessage = "") {
+  const {
+    transactions = [],
+    categories = [],
+    cashPosition = {},
+    monthlyBudgets = [],
+    budgetConfig = null,
+    contextSession = null,
+    stockPortfolio = [],
+    stockTransactions = [],
+    stockbitCashflow = [],
+    mutualFunds = [],
+    activeOverviewMonth = ""
+  } = state || {};
+
+  const now = new Date();
+  const currentMonthKey =
+    activeOverviewMonth && activeOverviewMonth !== "all"
+      ? activeOverviewMonth
+      : getMonthKey(now.getTime());
+
+  const monthlyMap = {};
+  transactions.forEach((tx) => {
+    const mk = getMonthKey(tx.date);
+    if (mk === "Unknown") return;
+    if (!monthlyMap[mk]) monthlyMap[mk] = { income: 0, expense: 0, count: 0 };
+    if (tx.type === 1) monthlyMap[mk].income += tx.amount;
+    else monthlyMap[mk].expense += tx.amount;
+    monthlyMap[mk].count++;
+  });
+
+  const sortedMonths = Object.keys(monthlyMap).sort();
+  const focusMonth = monthlyMap[currentMonthKey]
+    ? currentMonthKey
+    : sortedMonths[sortedMonths.length - 1] || currentMonthKey;
+
+  const focusTxs = transactions.filter((tx) => getMonthKey(tx.date) === focusMonth);
+  let focusIncome = 0;
+  let focusExpense = 0;
+  const catBreakdown = {};
+  const allocBreakdown = {};
+  const srcBreakdown = {};
+
+  focusTxs.forEach((tx) => {
+    if (tx.type === 1) {
+      focusIncome += tx.amount;
+    } else {
+      focusExpense += tx.amount;
+      const cid = Number(tx.id_category);
+      const name = getCategoryName(categories, cid);
+      if (!catBreakdown[name]) catBreakdown[name] = { total: 0, count: 0 };
+      catBreakdown[name].total += tx.amount;
+      catBreakdown[name].count++;
+
+      if (cid !== 42) {
+        const al = resolveTxAllocation(tx);
+        if (!allocBreakdown[al.label]) allocBreakdown[al.label] = { code: al.code, total: 0, count: 0 };
+        allocBreakdown[al.label].total += tx.amount;
+        allocBreakdown[al.label].count++;
+
+        const sb = getTxSourceBadge(tx).code;
+        if (!srcBreakdown[sb]) srcBreakdown[sb] = { total: 0, count: 0 };
+        srcBreakdown[sb].total += tx.amount;
+        srcBreakdown[sb].count++;
+      }
+    }
+  });
+
+  const konsumsiFocusTotal = Object.values(allocBreakdown).reduce((a, b) => a + b.total, 0);
+  const peruntukanBreakdown = Object.entries(allocBreakdown)
+    .sort((a, b) => b[1].total - a[1].total)
+    .map(([label, info]) => ({
+      peruntukan: label,
+      code: info.code,
+      total: Math.round(info.total),
+      trx: info.count,
+      porsi_pct: konsumsiFocusTotal > 0 ? Number(((info.total / konsumsiFocusTotal) * 100).toFixed(1)) : 0
+    }));
+  const sumberBreakdown = Object.entries(srcBreakdown)
+    .sort((a, b) => b[1].total - a[1].total)
+    .map(([src, info]) => ({
+      sumber: src,
+      total: Math.round(info.total),
+      trx: info.count
+    }));
+
+  const topCategories = Object.entries(catBreakdown)
+    .sort((a, b) => b[1].total - a[1].total)
+    .slice(0, 10)
+    .map(([name, info]) => ({
+      kategori: name,
+      total: info.total,
+      trx: info.count,
+      porsi_pct: focusExpense > 0 ? Number(((info.total / focusExpense) * 100).toFixed(1)) : 0
+    }));
+
+  const trend6Months = sortedMonths.slice(-6).map((mk) => ({
+    bulan: mk,
+    pemasukan: monthlyMap[mk].income,
+    pengeluaran: monthlyMap[mk].expense,
+    net: monthlyMap[mk].income - monthlyMap[mk].expense
+  }));
+
+  const cutoff35dMs = now.getTime() - 35 * 86400000;
+  const formatCompactTx = (tx) => ({
+    _id: tx._id,
+    tgl: formatWibDateIso(tx.date),
+    jam: formatWibTimeHm(tx.date),
+    tipe: tx.type === 1 ? "IN" : "OUT",
+    src: compactSourceTag(tx.source),
+    untuk: resolveTxAllocation(tx).code,
+    cat: getCategoryName(categories, tx.id_category),
+    desc: String(tx.desc || "").slice(0, 64),
+    amt: Math.round(Number(tx.amount) || 0)
+  });
+
+  // Include all transactions in the last 35 days + active focusMonth (capped at 250 newest rows)
+  const monthWindowIds = new Set();
+  const recentMonthTxs = [];
+  for (let i = 0; i < transactions.length; i++) {
+    const tx = transactions[i];
+    const in35d = (Number(tx.date) || 0) >= cutoff35dMs;
+    const inFocus = getMonthKey(tx.date) === focusMonth;
+    if (in35d || inFocus) {
+      recentMonthTxs.push(formatCompactTx(tx));
+      monthWindowIds.add(Number(tx._id));
+      if (recentMonthTxs.length >= 250) break;
+    }
+  }
+  if (recentMonthTxs.length < 30) {
+    for (let i = 0; i < transactions.length && recentMonthTxs.length < 50; i++) {
+      const tx = transactions[i];
+      if (!monthWindowIds.has(Number(tx._id))) {
+        recentMonthTxs.push(formatCompactTx(tx));
+        monthWindowIds.add(Number(tx._id));
+      }
+    }
+  }
+
+  // Smart lookup for older transactions referenced by #_id, month name, or keyword in userMessage
+  const qTerms = extractQueryTermsForTxSearch(userMessage);
+  const matchedOlderTxs = [];
+  if (qTerms.explicitIds.size > 0 || qTerms.keywords.length > 0 || qTerms.targetMonths.size > 0) {
+    for (let i = 0; i < transactions.length && matchedOlderTxs.length < 40; i++) {
+      const tx = transactions[i];
+      if (monthWindowIds.has(Number(tx._id))) continue;
+      const hitId = qTerms.explicitIds.has(Number(tx._id));
+      const hitMonth = qTerms.targetMonths.size > 0 && qTerms.targetMonths.has(getMonthKey(tx.date));
+      const haystack = `${tx.desc || ""} ${getCategoryName(categories, tx.id_category)}`.toLowerCase();
+      const hitKw = qTerms.keywords.some((kw) => haystack.includes(kw));
+      if (hitId || hitKw || (hitMonth && qTerms.keywords.length === 0)) {
+        matchedOlderTxs.push(formatCompactTx(tx));
+      }
+    }
+  }
+
+  const stockPeriods = getUniqueStockPeriods(stockPortfolio, mutualFunds);
+  let portfolioSummary = null;
+  let rulesAndPsychology = null;
+
+  if (stockPeriods.length > 0) {
+    const latest = stockPeriods[stockPeriods.length - 1];
+    const summary = computePeriodPortfolioSummary(stockPortfolio, latest.key, mutualFunds);
+    const normalizedEvents = normalizeStockTransactions(stockTransactions);
+    const rulesEval = evaluatePortfolioRules(summary, normalizedEvents);
+    const behaviorAudit = buildBehavioralAndAttributionAudit({
+      stockPortfolio,
+      mutualFunds,
+      normalizedEvents
+    });
+    const xirrData = computeMonthlyXirrSeries({
+      periods: stockPeriods,
+      stockPortfolio,
+      mutualFunds,
+      stockbitCashflow,
+      normalizedEvents
+    });
+
+    portfolioSummary = {
+      periode_terbaru: latest.label,
+      nilai_pasar_saham: summary.stockAset,
+      nilai_pasar_reksadana: summary.mfAset,
+      nilai_pasar_obligasi: summary.bondAset,
+      total_investasi: summary.totalAset,
+      total_modal_investasi: summary.totalModal,
+      unrealized_rp: summary.totalUnrealized,
+      saham: summary.stockHoldings.map((h) => ({
+        symbol: h.symbol,
+        qty: h.qty,
+        avg: h.avg_price,
+        last: h.last_price,
+        market_value: h.market_value,
+        return_pct: Number(h.unrealized_pct.toFixed(2))
+      })),
+      reksadana: summary.mfHoldings.map((h) => ({
+        nama: h.symbol,
+        unit: h.qty,
+        market_value: h.market_value,
+        return_pct: Number(h.unrealized_pct.toFixed(2))
+      }))
+    };
+
+    rulesAndPsychology = {
+      konsentrasi_top1_pct: Number(rulesEval.top1Pct.toFixed(1)),
+      konsentrasi_top3_pct: Number(rulesEval.top3Pct.toFixed(1)),
+      bantalan_defensif_pct: Number(rulesEval.defensivePct.toFixed(1)),
+      sinyal_rebalancing: rulesEval.holdingSignals.map((s) => ({
+        symbol: s.symbol,
+        tier: s.tier,
+        bobot_pct: Number(s.weightStock.toFixed(1)),
+        badge: s.badge,
+        aksi: s.action
+      })),
+      win_rate_pct: Number(behaviorAudit.winRatePct.toFixed(1)),
+      est_realized_pnl: Math.round(behaviorAudit.totalRealizedRp),
+      passive_income_total: Math.round(behaviorAudit.totalPassiveIncome),
+      denda_t2_total: Math.round(behaviorAudit.totalPenalties),
+      xirr_terkini_pct: xirrData.latestXirr,
+      pola_perilaku: behaviorAudit.behaviorGroups.map((g) => ({
+        perilaku: g.title,
+        jumlah_trx: g.transactions.length,
+        dampak_rp: Math.round(g.impactRp)
+      }))
+    };
+  }
+
+  const saldoBca = Number(cashPosition.saldo_bca || 0);
+  const cashRdn = Number(cashPosition.cash_rdn || 0);
+  const tagihanCc = Number(cashPosition.tagihan_cc || 0);
+  const cashBersih = saldoBca + cashRdn - tagihanCc;
+  const nilaiSaham = portfolioSummary ? portfolioSummary.nilai_pasar_saham : 0;
+  const nilaiReksadana = portfolioSummary ? portfolioSummary.nilai_pasar_reksadana : 0;
+  const nilaiObligasi = portfolioSummary ? portfolioSummary.nilai_pasar_obligasi : 0;
+  const totalAsetBersih = saldoBca + cashRdn + nilaiSaham + nilaiReksadana + nilaiObligasi - tagihanCc;
+
+  const budgetStats = computeBudgetAndBurnRate({
+    transactions,
+    categories,
+    budgets: monthlyBudgets,
+    budgetConfig,
+    selectedMonth: focusMonth
+  });
+
+  return JSON.stringify(
+    {
+      waktu_sekarang_wib:
+        now.toLocaleString("sv-SE", { timeZone: "Asia/Jakarta" }).replace(" ", "T") + "+07:00",
+      posisi_aset: {
+        updated_at: cashPosition.updated_at || "-",
+        saldo_bca: saldoBca,
+        cash_rdn: cashRdn,
+        tagihan_cc_info: tagihanCc,
+        cash_bersih: cashBersih,
+        nilai_pasar_saham: nilaiSaham,
+        nilai_pasar_reksadana: nilaiReksadana,
+        nilai_pasar_obligasi: nilaiObligasi,
+        total_aset_bersih: totalAsetBersih
+      },
+      budget_dan_burn_rate: {
+        master_cap_aktif: budgetStats.masterCapActive,
+        basis_income_bulan_lalu: budgetStats.incomeBasis,
+        target_invest_pct: budgetStats.investTargetPct,
+        plafon_konsumsi_maks: budgetStats.masterConsumptionCap,
+        konsumsi_aktual_non_invest: budgetStats.monthConsumptionSpent,
+        sisa_plafon_konsumsi: budgetStats.masterRemaining,
+        progres_investasi_bulan_ini: budgetStats.investOutflow,
+        target_investasi_rp: budgetStats.investTargetAmount,
+        total_sub_limit_kategori: budgetStats.totalBudget,
+        total_pengeluaran: budgetStats.monthTotalExpense,
+        aman_per_hari: budgetStats.safeToSpendDaily,
+        sisa_hari: budgetStats.daysRemaining,
+        proyeksi_akhir_bulan: budgetStats.projectedMonthEndExpense,
+        overbudget_kategori: budgetStats.overbudgetItems.map((i) => ({
+          kategori: i.name,
+          spent: i.spent,
+          budget: i.budget
+        }))
+      },
+      sesi_konteks_aktif: contextSession || null,
+      ringkasan_bulan_fokus: {
+        periode: focusMonth,
+        pemasukan: focusIncome,
+        pengeluaran: focusExpense,
+        net_cashflow: focusIncome - focusExpense,
+        savings_rate_pct:
+          focusIncome > 0 ? Number((((focusIncome - focusExpense) / focusIncome) * 100).toFixed(1)) : 0,
+        top_pengeluaran: topCategories,
+        peruntukan_konsumsi: peruntukanBreakdown,
+        sumber_konsumsi: sumberBreakdown
+      },
+      tren_6_bulan: trend6Months,
+      transaksi_sebulan_terakhir: recentMonthTxs,
+      ...(matchedOlderTxs.length > 0 ? { hasil_cari_relevan: matchedOlderTxs } : {}),
+      portofolio_investasi: portfolioSummary,
+      audit_perilaku_dan_risiko: rulesAndPsychology,
+      daftar_kategori_valid: categories.map((c) => ({
+        _id: Number(c._id),
+        NAME: c.NAME,
+        TYPE: Number(c.TYPE)
+      }))
+    },
+    null,
+    0
+  );
+}
+
+function parseAgentResponse(rawText) {
+  const actionRegex = /```action\s*([\s\S]*?)```/i;
+  const match = rawText.match(actionRegex);
+  if (!match) {
+    return { replyText: rawText.trim(), action: null };
+  }
+
+  const cleanedReply = rawText.replace(actionRegex, "").trim();
+  let parsedAction = null;
+  try {
+    parsedAction = JSON.parse(match[1].trim());
+  } catch (e) {
+    console.warn("Gagal parse action JSON dari agen:", e);
+  }
+
+  return {
+    replyText:
+      cleanedReply ||
+      "Cek detail aksi di bawah lalu klik konfirmasi untuk menyimpan ke Google Sheets.",
+    action: parsedAction
+  };
+}
+
+export async function kirimPesanKeAgen(pesanUser, liveState, options = {}) {
+  const { provider = "gemini", postFn = null, accountKey = "" } = options || {};
+  const normalizedKey = String(accountKey || "").trim();
+  if (normalizedKey && activeSessionAccountKey && activeSessionAccountKey !== normalizedKey) {
+    resetSesiAgen();
+  }
+  if (normalizedKey) {
+    activeSessionAccountKey = normalizedKey;
+  }
+  const contextStr = buildLiveFinancialContext(liveState, pesanUser);
+  const promptLengkap = `[KONTEKS DATA KEUANGAN LIVE]\n${contextStr}\n\n[PESAN PENGGUNA]\n${pesanUser}`;
+
+  // Route to External AI (DeepSeek / OpenRouter / Groq) securely via Google Apps Script proxy
+  if (provider === "external") {
+    if (typeof postFn !== "function") {
+      throw new Error("Koneksi backend Apps Script belum siap.");
+    }
+
+    // Keep rolling window of last 10 clean turns (without repeating giant JSON context in old turns)
+    const trimmedHistory = externalChatHistory.slice(-10);
+    const messagesPayload = [
+      ...trimmedHistory,
+      { role: "user", content: promptLengkap }
+    ];
+
+    const res = await postFn({
+      action: "aiChat",
+      systemPrompt: AGENT_SYSTEM_INSTRUCTION,
+      messages: messagesPayload,
+      temperature: 0.35
+    });
+
+    const rawReply = res?.data?.text || "";
+    const parsed = parseAgentResponse(rawReply);
+
+    externalChatHistory.push({ role: "user", content: pesanUser });
+    externalChatHistory.push({ role: "assistant", content: parsed.replyText });
+
+    return {
+      ...parsed,
+      usedModel: res?.data?.model || "deepseek-chat"
+    };
+  }
+
+  // Default: Firebase Gemini (with automatic primary -> fallback model retry)
+  if (!chatSession) {
+    chatSession = usingFallbackChat
+      ? chatModelFallback.startChat()
+      : chatModelPrimary.startChat();
+  }
+
+  try {
+    const result = await chatSession.sendMessage(promptLengkap);
+    return {
+      ...parseAgentResponse(result.response.text()),
+      usedModel: usingFallbackChat ? AI_FALLBACK_MODEL_NAME : AI_MODEL_NAME
+    };
+  } catch (err) {
+    if (!usingFallbackChat && isTransientError(err)) {
+      let prevHistory = [];
+      try {
+        prevHistory = await chatSession.getHistory();
+      } catch (_) {
+        prevHistory = [];
+      }
+      usingFallbackChat = true;
+      chatSession = chatModelFallback.startChat({ history: prevHistory });
+      const fallbackResult = await chatSession.sendMessage(promptLengkap);
+      return {
+        ...parseAgentResponse(fallbackResult.response.text()),
+        usedModel: AI_FALLBACK_MODEL_NAME
+      };
+    }
+    throw err;
+  }
+}
+
+function extractJsonFromText(text) {
+  let cleaned = String(text || "").trim();
+  const fenceMatch = cleaned.match(/```(?:json)?\s*([\s\S]*?)```/i);
+  if (fenceMatch) {
+    cleaned = fenceMatch[1].trim();
+  }
+
+  try {
+    return JSON.parse(cleaned);
+  } catch (_) {
+    const firstBracket = cleaned.indexOf("[");
+    const firstBrace = cleaned.indexOf("{");
+    let start = -1;
+    let end = -1;
+
+    if (firstBracket !== -1 && (firstBrace === -1 || firstBracket < firstBrace)) {
+      start = firstBracket;
+      end = cleaned.lastIndexOf("]");
+    } else if (firstBrace !== -1) {
+      start = firstBrace;
+      end = cleaned.lastIndexOf("}");
+    }
+
+    if (start !== -1 && end > start) {
+      return JSON.parse(cleaned.slice(start, end + 1));
+    }
+    throw new Error("Format respon AI bukan JSON valid. Coba ulangi atau pakai mode Regex.");
+  }
+}
+
+function splitTextIntoChunks(rawText, maxChars = 9500) {
+  const lines = String(rawText || "").split(/\r?\n/);
+  const headerLines = lines.slice(0, 15).join("\n");
+  if (rawText.length <= maxChars) return [rawText];
+
+  const chunks = [];
+  let current = "";
+  for (const line of lines) {
+    if ((current + "\n" + line).length > maxChars && current.length > 0) {
+      chunks.push(current);
+      current = `[HEADER DOKUMEN]\n${headerLines}\n\n[LANJUTAN MUTASI]\n${line}`;
+    } else {
+      current = current ? current + "\n" + line : line;
+    }
+  }
+  if (current.trim()) chunks.push(current);
+  return chunks;
+}
+
+export async function parseBcaStatementWithAI(rawText, categories, onProgress) {
+  const chunks = splitTextIntoChunks(rawText, 9500);
+  const validCatIds = new Set(categories.map((c) => Number(c._id)));
+  const catListStr = categories
+    .map((c) => `${c._id}: ${c.NAME} (${Number(c.TYPE) === 1 ? "Pemasukan/1" : "Pengeluaran/0"})`)
+    .join("\n");
+
+  const allParsed = [];
+  const seenRefs = new Set();
+
+  for (let idx = 0; idx < chunks.length; idx++) {
+    if (onProgress) {
+      onProgress(`AI menganalisis bagian ${idx + 1}/${chunks.length}...`);
+    }
+
+    const prompt = `Ekstrak SEMUA baris transaksi mutasi bank BCA (Rekening IDR maupun Kartu Kredit) dari teks berikut menjadi JSON Array murni.
+
+Aturan ketat:
+1. Abaikan halaman Poket Valas / mata uang non-IDR (misal MATA UANG: HKD / USD).
+2. Abaikan header, "SALDO AWAL", "SALDO AKHIR", ringkasan total mutasi, nomor halaman, DAN SEMUA transaksi pelunasan/pembayaran tagihan kartu kredit ("KARTU KREDIT/PL", "BCA CARD", "BYR KARTU KREDIT", "PEMBAYARAN - TERIMA KASIH") karena pengeluaran kartu kredit sudah dicatat di awal.
+3. Deteksi tahun dari header PERIODE (fallback: ${new Date().getFullYear()}).
+4. "date": "YYYY-MM-DD".
+5. "type": 0 untuk Debit/Belanja/Keluar (DB), 1 untuk Kredit/Masuk (CR, BUNGA, KR OTOMATIS, atau baris tanpa tanda DB di e-Statement BCA).
+6. "amount": angka Rupiah positif pada kolom MUTASI (boleh desimal misal 166.69 untuk BUNGA). JANGAN tertukar dengan kolom SALDO!
+7. "desc": gabungkan baris lanjutan untuk mengambil nama merchant/penerima bersih (contoh: "INDOMARET", "KOPI KENANGAN", "APOTEK", "BUNGA") tanpa kode "WS95271" atau "TRSF E-BANKING".
+8. "id_category": pilih _id paling tepat dari daftar kategori di bawah sesuai type.
+9. "ref_no": kode referensi jika ada, atau "".
+
+KATEGORI VALID:
+${catListStr}
+
+KEMBALIKAN HANYA JSON ARRAY:
+[{"date":"2026-10-31","type":1,"id_category":2,"desc":"BUNGA","amount":166.69,"ref_no":""}]
+
+TEKS MUTASI BCA (${idx + 1}/${chunks.length}):
+${chunks[idx]}`;
+
+    const res = await generateParserContentWithFallback(prompt, onProgress);
+    const parsedArr = extractJsonFromText(res.response.text());
+
+    if (Array.isArray(parsedArr)) {
+      for (const item of parsedArr) {
+        const amount = Math.round(parseNumberLoose(item.amount) * 100) / 100;
+        if (!amount || amount <= 0) continue;
+
+        const type = Number(item.type) === 1 ? 1 : 0;
+        const dateMs = item.date ? new Date(`${item.date}T12:00:00+07:00`).getTime() : Date.now();
+        const safeDate = Number.isNaN(dateMs) ? Date.now() : dateMs;
+
+        let catId = Number(item.id_category);
+        if (!validCatIds.has(catId)) {
+          catId = type === 1 ? 41 : 39;
+        }
+
+        const desc = String(item.desc || "Mutasi BCA").trim();
+        const refNo = item.ref_no
+          ? String(item.ref_no).trim()
+          : generateTxRefNo("BCA", safeDate, type, amount, desc);
+
+        const dedupKey = `${refNo}-${amount}`;
+        if (seenRefs.has(dedupKey)) continue;
+        seenRefs.add(dedupKey);
+
+        allParsed.push({
+          date: safeDate,
+          type,
+          id_category: catId,
+          desc,
+          amount,
+          source: "BCA AI Import",
+          ref_no: refNo
+        });
+      }
+    }
+  }
+
+  return allParsed;
+}
+
+export async function parseInvestmentSoaWithAI(
+  rawText,
+  periodHint = "",
+  existingStockPortfolio = [],
+  onProgress
+) {
+  const isBibitDoc = isBibitSoaText(rawText);
+  const isStockbitDoc = !isBibitDoc && isStockbitSoaText(rawText);
+
+  if (isBibitDoc) {
+    if (onProgress) onProgress("Mendeteksi SOA Bibit — parsing lokal instan...");
+    const localBibit = parseBibitSoaDeterministic(rawText, periodHint, existingStockPortfolio);
+    if (localBibit && localBibit.portfolioRows.length > 0) {
+      return localBibit;
+    }
+  }
+
+  if (isStockbitDoc) {
+    if (onProgress) onProgress("Mendeteksi SOA Stockbit — parsing lokal instan (anti-duplikat T+2)...");
+    const localStockbit = parseStockbitSoaDeterministic(rawText, periodHint);
+    if (localStockbit && localStockbit.portfolioRows.length > 0) {
+      return localStockbit;
+    }
+  }
+
+  if (onProgress) {
+    onProgress(
+      isBibitDoc
+        ? "AI membaca SOA Bibit (filter khusus Reksa Dana + crosscheck saham)..."
+        : "AI membaca SOA Stockbit (Saham, FR Bonds, NAB & mutasi RDN)..."
+    );
+  }
+
+  const clippedText = String(rawText || "").slice(0, 45000);
+
+  const prompt = `Kamu adalah analis ekstraksi dokumen Statement of Account (SOA) investasi Indonesia (Stockbit atau PT Bibit Tumbuh Bersama).
+Ekstrak teks SOA berikut menjadi SATU objek JSON terstruktur.
+
+Aturan:
+1. "broker": "BIBIT" (jika tertulis PT Bibit Tumbuh Bersama) atau "STOCKBIT".
+2. "period_str": format "Bulan Tahun" Bahasa Indonesia (contoh: "Oktober 2026"). ${
+    periodHint ? `Gunakan periode "${periodHint}" jika sesuai.` : "Deteksi otomatis dari header laporan."
+  }
+3. JIKA broker == "BIBIT":
+   - "mutualFundRows": HANYA produk pada tabel "Mutual Fund - IDR". JANGAN masukkan saham!
+     [{"name":"Sucorinvest Money Market Fund","unit":52.5975,"avg_price":1901.231,"last_price":2001.4,"buy_value":100000,"market_value":105269}]
+   - "bibitReportedStocks": {"total_market_value": 10000000, "total_invested": 9500000, "symbols": ["BBCA","TLKM"]}
+   - "portfolioRows": [].
+4. JIKA broker == "STOCKBIT":
+   - "portfolioRows": kepemilikan saham (abaikan IDR; qty wajib LEMBAR saham):
+     [{"symbol":"BBCA","qty":1000,"avg_price":9200,"last_price":9500,"buy_value":9200000,"market_value":9500000,"unrealized_rp":300000,"unrealized_pct":3.26}]
+   - "summary": {"total_modal": 0, "total_aset": 0, "total_unrealized_rp": 0, "equity_nab": 0}
+   - "transactionRows": [{"date_str":"DD/MM/YYYY","category":"Beli","description":"","amount":0}]
+   - "cashflowRows": [{"date_str":"DD/MM/YYYY","category":"DIVIDEND","amount":0}]
+   - "mutualFundRows": [].
+5. Semua angka wajib JSON number murni.
+
+KEMBALIKAN HANYA JSON OBJECT VALID:
+{
+  "broker": "STOCKBIT",
+  "period_str": "Oktober 2026",
+  "summary": { "total_modal": 0, "total_aset": 0, "total_unrealized_rp": 0, "equity_nab": 0 },
+  "mutualFundRows": [],
+  "bibitReportedStocks": { "total_market_value": 0, "total_invested": 0, "symbols": [] },
+  "portfolioRows": [],
+  "transactionRows": [],
+  "cashflowRows": []
+}
+
+TEKS SOA:
+${clippedText}`;
+
+  const res = await generateParserContentWithFallback(prompt, onProgress);
+  const parsed = extractJsonFromText(res.response.text());
+
+  const broker = String(parsed.broker || (isBibitDoc ? "BIBIT" : "STOCKBIT")).toUpperCase();
+  const finalPeriod = periodHint.trim() || String(parsed.period_str || "").trim() || "Periode Baru";
+  const periodTimestamp = parseAnyPeriodToTimestamp(finalPeriod) || Date.now();
+
+  if (broker === "BIBIT") {
+    const rawMf = Array.isArray(parsed.mutualFundRows) ? parsed.mutualFundRows : [];
+    const portfolioRows = rawMf.map((mf) => {
+      const name = String(mf.name || "Reksadana").trim();
+      const buyVal = parseNumberLoose(mf.buy_value);
+      const mktVal = parseNumberLoose(mf.market_value);
+      const unRp = Math.round((mktVal - buyVal) * 100) / 100;
+      const unPct = buyVal > 0 ? Number(((unRp / buyVal) * 100).toFixed(2)) : 0;
+
+      return {
+        period_str: finalPeriod,
+        timestamp: periodTimestamp,
+        symbol: `RD:${name}`,
+        display_name: name,
+        asset_class: "MUTUAL_FUND",
+        qty: parseNumberLoose(mf.unit),
+        avg_price: parseNumberLoose(mf.avg_price),
+        last_price: parseNumberLoose(mf.last_price),
+        buy_value: buyVal,
+        market_value: mktVal,
+        unrealized_rp: unRp,
+        unrealized_pct: unPct,
+        total_modal: 0,
+        total_aset: 0,
+        total_unrealized_rp: 0,
+        equity_nab: 0
+      };
+    });
+
+    const totalMfBuy = portfolioRows.reduce((a, b) => a + b.buy_value, 0);
+    const totalMfMkt = portfolioRows.reduce((a, b) => a + b.market_value, 0);
+
+    const bibitStockCheck = parsed.bibitReportedStocks || {};
+    const bibitStockVal = parseNumberLoose(bibitStockCheck.total_market_value);
+    const existingPeriodSummary = computePeriodPortfolioSummary(existingStockPortfolio, finalPeriod);
+    const stockbitSavedVal = existingPeriodSummary.stockAset;
+    const stockbitSymbols = existingPeriodSummary.stockHoldings.map((h) => h.symbol);
+
+    const diff = bibitStockVal - stockbitSavedVal;
+    let status = "NO_STOCKBIT_PERIOD";
+    if (stockbitSavedVal > 0) {
+      status = Math.abs(diff) <= 500 ? "MATCH" : "MISMATCH";
+    }
+
+    return {
+      broker: "BIBIT",
+      parserEngine: "AI",
+      period_str: finalPeriod,
+      summary: {
+        total_modal: totalMfBuy,
+        total_aset: totalMfMkt,
+        total_unrealized_rp: totalMfMkt - totalMfBuy,
+        equity_nab: totalMfMkt
+      },
+      crosscheck: {
+        bibitReportedStockValue: bibitStockVal,
+        bibitReportedSymbols: Array.isArray(bibitStockCheck.symbols)
+          ? bibitStockCheck.symbols
+          : [],
+        stockbitSavedValue: stockbitSavedVal,
+        stockbitSavedSymbols: stockbitSymbols,
+        diff,
+        status
+      },
+      portfolioRows,
+      transactionRows: [],
+      cashflowRows: []
+    };
+  }
+
+  const rawPortfolio = Array.isArray(parsed.portfolioRows) ? parsed.portfolioRows : [];
+  const summary = parsed.summary || {};
+
+  const sumBuy = rawPortfolio
+    .filter((r) => String(r.symbol).toUpperCase() !== "IDR" && !isMutualFundSymbol(r.symbol))
+    .reduce((acc, r) => acc + parseNumberLoose(r.buy_value), 0);
+  const sumMkt = rawPortfolio
+    .filter((r) => String(r.symbol).toUpperCase() !== "IDR" && !isMutualFundSymbol(r.symbol))
+    .reduce((acc, r) => acc + parseNumberLoose(r.market_value), 0);
+
+  const totalModal = parseNumberLoose(summary.total_modal) || sumBuy;
+  const totalAset = parseNumberLoose(summary.total_aset) || sumMkt;
+  const totalUnrealized =
+    summary.total_unrealized_rp !== undefined && summary.total_unrealized_rp !== null
+      ? parseNumberLoose(summary.total_unrealized_rp)
+      : totalAset - totalModal;
+  const equityNab = parseNumberLoose(summary.equity_nab) || totalAset;
+
+  const portfolioRows = rawPortfolio.map((r) => {
+    const sym = String(r.symbol || "").toUpperCase().trim();
+    const buyVal = parseNumberLoose(r.buy_value);
+    const mktVal = parseNumberLoose(r.market_value);
+    const unRp =
+      r.unrealized_rp !== undefined && r.unrealized_rp !== null
+        ? parseNumberLoose(r.unrealized_rp)
+        : mktVal - buyVal;
+    const unPct =
+      r.unrealized_pct !== undefined && r.unrealized_pct !== null
+        ? parseNumberLoose(r.unrealized_pct)
+        : buyVal > 0
+        ? Number(((unRp / buyVal) * 100).toFixed(2))
+        : 0;
+
+    return {
+      period_str: finalPeriod,
+      timestamp: periodTimestamp,
+      symbol: sym,
+      display_name: sym,
+      asset_class: "STOCK",
+      qty: parseNumberLoose(r.qty),
+      avg_price: parseNumberLoose(r.avg_price),
+      last_price: parseNumberLoose(r.last_price),
+      buy_value: buyVal,
+      market_value: mktVal,
+      unrealized_rp: unRp,
+      unrealized_pct: unPct,
+      total_modal: totalModal,
+      total_aset: totalAset,
+      total_unrealized_rp: totalUnrealized,
+      equity_nab: equityNab
+    };
+  });
+
+  const transactionRows = (Array.isArray(parsed.transactionRows) ? parsed.transactionRows : []).map(
+    (t) => ({
+      period_str: finalPeriod,
+      date_str: String(t.date_str || ""),
+      category: String(t.category || "TX"),
+      description: String(t.description || ""),
+      amount: parseNumberLoose(t.amount)
+    })
+  );
+
+  const cashflowRows = (Array.isArray(parsed.cashflowRows) ? parsed.cashflowRows : []).map((c) => {
+    const ts = c.date_str ? new Date(`${c.date_str}T12:00:00+07:00`).getTime() : periodTimestamp;
+    return {
+      period_str: finalPeriod,
+      date_str: String(c.date_str || ""),
+      timestamp: Number.isNaN(ts) ? periodTimestamp : ts,
+      category: String(c.category || "CASHFLOW").toUpperCase(),
+      amount: parseNumberLoose(c.amount)
+    };
+  });
+
+  return {
+    broker: "STOCKBIT",
+    parserEngine: "AI",
+    period_str: finalPeriod,
+    summary: {
+      total_modal: totalModal,
+      total_aset: totalAset,
+      total_unrealized_rp: totalUnrealized,
+      equity_nab: equityNab
+    },
+    crosscheck: null,
+    portfolioRows,
+    transactionRows,
+    cashflowRows
+  };
+}

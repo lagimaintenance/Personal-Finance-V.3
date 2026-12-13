@@ -1,0 +1,554 @@
+/**
+ * Anchor-Based Dynamic Live Cash & RDN Engine + Source Classifier (v2.16)
+ *
+ * Menghitung Saldo BCA, Cash RDN Stockbit, dan Tagihan Kartu Kredit BCA secara real-time
+ * dari titik Anchor per rekening + seluruh transaksi & mutasi setelah waktu Anchor.
+ */
+
+export function getMonthEndMsFromYm(ym) {
+  const m = String(ym || "").match(/^(20\d{2})-(\d{2})$/);
+  if (!m) return 0;
+  const y = parseInt(m[1], 10);
+  const mo = parseInt(m[2], 10);
+  const lastDay = new Date(y, mo, 0).getDate();
+  return new Date(
+    `${y}-${String(mo).padStart(2, "0")}-${String(lastDay).padStart(2, "0")}T23:59:59+07:00`
+  ).getTime();
+}
+
+export function getEndOfPreviousMonthMs(refDate = new Date()) {
+  const d = refDate instanceof Date ? refDate : new Date();
+  const prev = new Date(d.getFullYear(), d.getMonth(), 0);
+  const y = prev.getFullYear();
+  const mo = String(prev.getMonth() + 1).padStart(2, "0");
+  const dd = String(prev.getDate()).padStart(2, "0");
+  return new Date(`${y}-${mo}-${dd}T23:59:59+07:00`).getTime();
+}
+
+export function formatAnchorShortLabel(ms) {
+  const n = Number(ms);
+  if (!Number.isFinite(n) || n <= 0) return "-";
+  return new Date(n).toLocaleDateString("id-ID", {
+    day: "2-digit",
+    month: "short",
+    year: "numeric"
+  });
+}
+
+export function toLocalDateTimeValueFromMs(ms) {
+  const d = ms ? new Date(Number(ms)) : new Date();
+  if (Number.isNaN(d.getTime())) return "";
+  const pad = (v) => String(v).padStart(2, "0");
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(
+    d.getHours()
+  )}:${pad(d.getMinutes())}`;
+}
+
+export function isCreditCardTx(tx) {
+  if (!tx) return false;
+  const src = String(tx.source || "").toLowerCase().trim();
+  const ref = String(tx.ref_no || "").toUpperCase().trim();
+  if (src === "cc" || /credit_card|bca\s*cc|kartu\s*kredit|\(cc\)/i.test(src)) return true;
+  if (/^CC[_-]/.test(ref)) return true;
+  return false;
+}
+
+export function isCashOnlyTx(tx) {
+  if (!tx) return false;
+  const src = String(tx.source || "").toLowerCase().trim();
+  return /\btunai\b|\bcash\s*only\b|\bdompet\b/.test(src);
+}
+
+/**
+ * Klasifikasi ringkas sumber transaksi untuk badge di daftar transaksi (desktop & mobile)
+ * sekaligus filter & edit sumber inline.
+ * Returns { code: "CC"|"RK"|"RDN"|"TUNAI"|"OTHER", label: "CC"|"RK"|"RDN"|"Tunai"|"—", title: string, variant: string }
+ */
+export function getTxSourceBadge(tx) {
+  const rawSrc = String(tx?.source || "").trim();
+  const srcLower = rawSrc.toLowerCase();
+  const refUpper = String(tx?.ref_no || "").toUpperCase().trim();
+
+  if (isCreditCardTx(tx)) {
+    let detail = rawSrc || "Kartu Kredit BCA";
+    if (srcLower === "credit_card") detail = "Kartu Kredit BCA (Auto-sync Email)";
+    else if (srcLower === "bca cc import") detail = "Kartu Kredit BCA (Import PDF)";
+    return { code: "CC", label: "CC", title: detail, variant: "cc" };
+  }
+
+  if (
+    /stockbit|\brdn\b/i.test(srcLower) ||
+    /^(SB_WD_|DIV_)/.test(refUpper)
+  ) {
+    return { code: "RDN", label: "RDN", title: rawSrc || "RDN Stockbit", variant: "rdn" };
+  }
+
+  if (isCashOnlyTx(tx)) {
+    return { code: "TUNAI", label: "Tunai", title: rawSrc || "Tunai / Dompet", variant: "cash" };
+  }
+
+  if (
+    srcLower === "rk" ||
+    srcLower === "normal" ||
+    /bca|mybca|rekening|manual|ai\s*chat|bibit\s*redemption/i.test(srcLower) ||
+    /^(BCA-|MYBCA_|BIBIT_SELL_)/.test(refUpper) ||
+    /^\d{6,}/.test(refUpper)
+  ) {
+    let detail = rawSrc || "Rekening BCA";
+    if (srcLower === "normal") detail = "Rekening BCA (Auto-sync myBCA)";
+    else if (srcLower === "bca import") detail = "Rekening Koran BCA (Import PDF)";
+    else if (srcLower === "bca / manual" || srcLower === "manual web") detail = "Rekening BCA (Manual Web)";
+    else if (srcLower === "ai chat") detail = "Rekening BCA (AI Assistant)";
+    else if (srcLower === "bibit redemption") detail = "Rekening BCA (Pencairan Bibit)";
+    return { code: "RK", label: "RK", title: detail, variant: "rk" };
+  }
+
+  if (rawSrc) {
+    return { code: "OTHER", label: rawSrc.slice(0, 6), title: rawSrc, variant: "other" };
+  }
+
+  return { code: "OTHER", label: "—", title: "Data lama / tanpa tag sumber", variant: "other" };
+}
+
+export function sourceCodeToCanonicalValue(code) {
+  const c = String(code || "").toUpperCase();
+  if (c === "CC") return "Kartu Kredit (CC)";
+  if (c === "TUNAI") return "Tunai / Cash";
+  if (c === "RDN") return "Stockbit RDN";
+  return "BCA / Manual";
+}
+
+export function isDepositRdnTx(tx, accountSettings = null) {
+  if (!tx) return false;
+  if (Number(tx.type) !== 0) return false;
+  if (isCreditCardTx(tx) || isCashOnlyTx(tx)) return false;
+  const d = String(tx.desc || "").toLowerCase();
+  if (!d) return false;
+  if (/^biaya\s+transfer|^biaya\s+bi-fast|^biaya\s+adm/i.test(d)) return false;
+  if (/\bbibit\b|\bbareksa\b|\breksa\s*dana\b/i.test(d)) return false;
+  const rdnAcc = String(accountSettings?.rdn_account_no || "").replace(/\D/g, "");
+  if (rdnAcc && d.replace(/[\s-]/g, "").includes(rdnAcc)) return true;
+  return /deposit\s+rdn|\brdn\b|\bstockbit\b|rekening\s+dana\s+nasabah/i.test(d);
+}
+
+export function isWithdrawRdnTx(tx, accountSettings = null) {
+  if (!tx) return false;
+  if (Number(tx.type) !== 1) return false;
+  const d = String(tx.desc || "").toLowerCase();
+  const rdnAcc = String(accountSettings?.rdn_account_no || "").replace(/\D/g, "");
+  if (rdnAcc && d.replace(/[\s-]/g, "").includes(rdnAcc)) return true;
+  return /withdraw\s+rdn|tarik\s+dana\s+rdn|pencairan\s+rdn/i.test(d);
+}
+
+export function parseStockTxDateInfo(rawDateStr) {
+  if (typeof rawDateStr === "number" && Number.isFinite(rawDateStr) && rawDateStr > 100000000000) {
+    return { ms: rawDateStr, hasTime: true };
+  }
+  const s = String(rawDateStr || "").trim();
+  if (!s) return { ms: 0, hasTime: false };
+  const dmyTime = s.match(/^(\d{1,2})[\/-](\d{1,2})[\/-](\d{4})\s+(\d{1,2}):(\d{2})/);
+  if (dmyTime) {
+    const ms = new Date(
+      `${dmyTime[3]}-${String(dmyTime[2]).padStart(2, "0")}-${String(dmyTime[1]).padStart(2, "0")}T${String(dmyTime[4]).padStart(2, "0")}:${String(dmyTime[5]).padStart(2, "0")}:00+07:00`
+    ).getTime();
+    return { ms: Number.isFinite(ms) ? ms : 0, hasTime: true };
+  }
+  const dmy = s.match(/^(\d{1,2})[\/-](\d{1,2})[\/-](\d{4})$/);
+  if (dmy) {
+    const ms = new Date(
+      `${dmy[3]}-${String(dmy[2]).padStart(2, "0")}-${String(dmy[1]).padStart(2, "0")}T12:00:00+07:00`
+    ).getTime();
+    return { ms: Number.isFinite(ms) ? ms : 0, hasTime: false };
+  }
+  const iso = s.match(/^(\d{4})-(\d{1,2})-(\d{1,2})(?:[T\s](\d{1,2}):(\d{2}))?/);
+  if (iso) {
+    const hasT = Boolean(iso[4] && iso[5]);
+    const hh = hasT ? String(iso[4]).padStart(2, "0") : "12";
+    const mi = hasT ? String(iso[5]).padStart(2, "0") : "00";
+    const ms = new Date(
+      `${iso[1]}-${String(iso[2]).padStart(2, "0")}-${String(iso[3]).padStart(2, "0")}T${hh}:${mi}:00+07:00`
+    ).getTime();
+    return { ms: Number.isFinite(ms) ? ms : 0, hasTime: hasT };
+  }
+  const parsed = Date.parse(s);
+  return { ms: Number.isFinite(parsed) ? parsed : 0, hasTime: false };
+}
+
+export function parseStockTxDateMs(rawDateStr) {
+  return parseStockTxDateInfo(rawDateStr).ms;
+}
+
+function toWibYmd(ms) {
+  const n = Number(ms);
+  if (!Number.isFinite(n) || n <= 0) return "";
+  const d = new Date(n + 7 * 3600 * 1000);
+  const y = d.getUTCFullYear();
+  const m = String(d.getUTCMonth() + 1).padStart(2, "0");
+  const day = String(d.getUTCDate()).padStart(2, "0");
+  return `${y}-${m}-${day}`;
+}
+
+function toWibHour(ms) {
+  const n = Number(ms);
+  if (!Number.isFinite(n) || n <= 0) return 0;
+  return new Date(n + 7 * 3600 * 1000).getUTCHours();
+}
+
+export function shouldIncludeStockTxAfterAnchor(rawDateStr, anchorMs) {
+  const info = parseStockTxDateInfo(rawDateStr);
+  if (info.ms <= 0 || !anchorMs || anchorMs <= 0) return false;
+  if (info.hasTime) return info.ms > anchorMs;
+  const txDay = toWibYmd(info.ms);
+  const anchorDay = toWibYmd(anchorMs);
+  if (!txDay || !anchorDay) return info.ms > anchorMs;
+  if (txDay > anchorDay) return true;
+  if (txDay < anchorDay) return false;
+  return toWibHour(anchorMs) < 12;
+}
+
+function toWibDayKey(ms) {
+  const n = Number(ms);
+  if (!Number.isFinite(n) || n <= 0) return "";
+  return String(Math.floor((n + 7 * 3600 * 1000) / 86400000));
+}
+
+export function normalizeCashAnchors(rawAnchors) {
+  const out = { BCA: null, RDN: null, CC: null };
+  if (!rawAnchors) return out;
+  const list = Array.isArray(rawAnchors)
+    ? rawAnchors
+    : Object.entries(rawAnchors).map(([acc, v]) => (v ? { account: acc, ...v } : null));
+
+  list.forEach((item) => {
+    if (!item) return;
+    const acc = String(item.account || "").toUpperCase().trim();
+    if (acc !== "BCA" && acc !== "RDN" && acc !== "CC") return;
+    const dateMs = Number(item.anchor_date_ms) || 0;
+    if (dateMs <= 0) return;
+    out[acc] = {
+      account: acc,
+      anchor_date_ms: dateMs,
+      anchor_date_str: String(item.anchor_date_str || formatAnchorShortLabel(dateMs)),
+      anchor_amount: Math.round(Number(item.anchor_amount) || 0),
+      note: String(item.note || ""),
+      updated_at: String(item.updated_at || "")
+    };
+  });
+  return out;
+}
+
+export function computeLiveCashState({
+  cashAnchors = null,
+  cashPosition = {},
+  transactions = [],
+  stockTransactions = [],
+  cashTransfers = [],
+  accountSettings = null
+}) {
+  const anchors = normalizeCashAnchors(cashAnchors);
+  const transfers = (cashTransfers || [])
+    .map((cf) => ({
+      date_ms: Number(cf.date_ms) || 0,
+      date_str: String(cf.date_str || ""),
+      kind: String(cf.kind || "").toUpperCase().trim(),
+      amount: Math.round(Number(cf.amount) || 0),
+      desc: String(cf.desc || ""),
+      ref_no: String(cf.ref_no || ""),
+      source: String(cf.source || "")
+    }))
+    .filter((cf) => cf.date_ms > 0 && cf.amount > 0);
+
+  // 1. SALDO BCA LIVE
+  let saldoBca = Math.round(Number(cashPosition.saldo_bca) || 0);
+  const bcaBreakdown = {
+    anchored: false,
+    anchorAmount: saldoBca,
+    anchorDateMs: 0,
+    anchorDateStr: "-",
+    inflow: 0,
+    outflow: 0,
+    ccPaid: 0,
+    delta: 0,
+    txCount: 0,
+    liveAmount: saldoBca
+  };
+
+  if (anchors.BCA) {
+    const a = anchors.BCA;
+    let inflow = 0;
+    let outflow = 0;
+    let ccPaid = 0;
+    let txCount = 0;
+
+    (transactions || []).forEach((tx) => {
+      const dt = Number(tx.date) || 0;
+      if (dt <= a.anchor_date_ms) return;
+      if (isCreditCardTx(tx) || isCashOnlyTx(tx)) return;
+      const amt = Number(tx.amount) || 0;
+      if (amt <= 0) return;
+      if (Number(tx.type) === 1) inflow += amt;
+      else outflow += amt;
+      txCount++;
+    });
+
+    transfers.forEach((cf) => {
+      if (cf.kind !== "CC_PAYMENT") return;
+      if (cf.date_ms <= a.anchor_date_ms) return;
+      ccPaid += cf.amount;
+      txCount++;
+    });
+
+    const delta = Math.round(inflow - outflow - ccPaid);
+    saldoBca = Math.round(a.anchor_amount + delta);
+
+    bcaBreakdown.anchored = true;
+    bcaBreakdown.anchorAmount = a.anchor_amount;
+    bcaBreakdown.anchorDateMs = a.anchor_date_ms;
+    bcaBreakdown.anchorDateStr = a.anchor_date_str;
+    bcaBreakdown.inflow = Math.round(inflow);
+    bcaBreakdown.outflow = Math.round(outflow);
+    bcaBreakdown.ccPaid = Math.round(ccPaid);
+    bcaBreakdown.delta = delta;
+    bcaBreakdown.txCount = txCount;
+    bcaBreakdown.liveAmount = saldoBca;
+  }
+
+  // 2. CASH RDN STOCKBIT LIVE
+  let cashRdn = Math.round(Number(cashPosition.cash_rdn) || 0);
+  const rdnBreakdown = {
+    anchored: false,
+    anchorAmount: cashRdn,
+    anchorDateMs: 0,
+    anchorDateStr: "-",
+    depositTotal: 0,
+    buyTotal: 0,
+    sellTotal: 0,
+    dividendTotal: 0,
+    bibitRdnTotal: 0,
+    withdrawTotal: 0,
+    delta: 0,
+    eventCount: 0,
+    liveAmount: cashRdn
+  };
+
+  if (anchors.RDN) {
+    const a = anchors.RDN;
+    let depositTotal = 0;
+    let buyTotal = 0;
+    let sellTotal = 0;
+    let dividendTotal = 0;
+    let bibitRdnTotal = 0;
+    let withdrawTotal = 0;
+    let eventCount = 0;
+    const stockWdSigs = new Set();
+
+    (transactions || []).forEach((tx) => {
+      const dt = Number(tx.date) || 0;
+      if (dt <= a.anchor_date_ms) return;
+      if (isDepositRdnTx(tx, accountSettings)) {
+        const amt = Number(tx.amount) || 0;
+        if (amt > 0) {
+          depositTotal += amt;
+          eventCount++;
+        }
+      }
+    });
+
+    (stockTransactions || []).forEach((st) => {
+      if (!shouldIncludeStockTxAfterAnchor(st.date_str, a.anchor_date_ms)) return;
+      const dt = parseStockTxDateMs(st.date_str);
+      const cat = String(st.category || "").trim();
+      const desc = String(st.description || "").trim();
+      const amt = Number(st.amount) || 0;
+      if (amt <= 0) return;
+
+      if (/^(Beli|BUY|Beli\s+IPO|Beli\s+Obligasi|Denda\s+T\+2)$/i.test(cat)) {
+        buyTotal += amt;
+        eventCount++;
+      } else if (/^(Jual|SELL|Refund\s+IPO|Redeem\s+Obligasi)$/i.test(cat)) {
+        sellTotal += amt;
+        eventCount++;
+      } else if (/^(Dividen|Kupon\s+Obligasi)$/i.test(cat)) {
+        dividendTotal += amt;
+        eventCount++;
+      } else if (/^Beli\s+Reksa\s+Dana$/i.test(cat) && /\bvia\s+rdn\b/i.test(desc)) {
+        bibitRdnTotal += amt;
+        eventCount++;
+      } else if (/^Jual\s+Reksa\s+Dana$/i.test(cat) && /(?:->|ke)\s*rdn\b/i.test(desc)) {
+        sellTotal += amt;
+        eventCount++;
+      } else if (/^(Tarik\s+Dana|Withdraw)$/i.test(cat) || /\bWithdraw\s+RDN\b/i.test(desc)) {
+        withdrawTotal += amt;
+        eventCount++;
+        stockWdSigs.add(`${toWibDayKey(dt)}|${Math.round(amt)}`);
+      }
+    });
+
+    (transactions || []).forEach((tx) => {
+      const dt = Number(tx.date) || 0;
+      if (dt <= a.anchor_date_ms) return;
+      if (!isWithdrawRdnTx(tx, accountSettings)) return;
+      const amt = Math.round(Number(tx.amount) || 0);
+      if (amt <= 0) return;
+      const dayNum = Number(toWibDayKey(dt));
+      const alreadyCounted =
+        stockWdSigs.has(`${dayNum}|${amt}`) ||
+        stockWdSigs.has(`${dayNum - 1}|${amt}`) ||
+        stockWdSigs.has(`${dayNum + 1}|${amt}`);
+      if (!alreadyCounted) {
+        withdrawTotal += amt;
+        eventCount++;
+      }
+    });
+
+    const delta = Math.round(
+      depositTotal + sellTotal + dividendTotal - buyTotal - bibitRdnTotal - withdrawTotal
+    );
+    cashRdn = Math.max(0, Math.round(a.anchor_amount + delta));
+
+    rdnBreakdown.anchored = true;
+    rdnBreakdown.anchorAmount = a.anchor_amount;
+    rdnBreakdown.anchorDateMs = a.anchor_date_ms;
+    rdnBreakdown.anchorDateStr = a.anchor_date_str;
+    rdnBreakdown.depositTotal = Math.round(depositTotal);
+    rdnBreakdown.buyTotal = Math.round(buyTotal);
+    rdnBreakdown.sellTotal = Math.round(sellTotal);
+    rdnBreakdown.dividendTotal = Math.round(dividendTotal);
+    rdnBreakdown.bibitRdnTotal = Math.round(bibitRdnTotal);
+    rdnBreakdown.withdrawTotal = Math.round(withdrawTotal);
+    rdnBreakdown.delta = delta;
+    rdnBreakdown.eventCount = eventCount;
+    rdnBreakdown.liveAmount = cashRdn;
+  }
+
+  // 3. TAGIHAN CC BCA LIVE
+  let tagihanCc = Math.round(Number(cashPosition.tagihan_cc) || 0);
+  const ccBreakdown = {
+    anchored: false,
+    anchorAmount: tagihanCc,
+    anchorDateMs: 0,
+    anchorDateStr: "-",
+    spendTotal: 0,
+    refundTotal: 0,
+    paidTotal: 0,
+    delta: 0,
+    txCount: 0,
+    liveAmount: tagihanCc
+  };
+
+  if (anchors.CC) {
+    const a = anchors.CC;
+    let spendTotal = 0;
+    let refundTotal = 0;
+    let paidTotal = 0;
+    let txCount = 0;
+
+    (transactions || []).forEach((tx) => {
+      const dt = Number(tx.date) || 0;
+      if (dt <= a.anchor_date_ms) return;
+      if (!isCreditCardTx(tx)) return;
+      const amt = Number(tx.amount) || 0;
+      if (amt <= 0) return;
+      if (Number(tx.type) === 0) spendTotal += amt;
+      else refundTotal += amt;
+      txCount++;
+    });
+
+    transfers.forEach((cf) => {
+      if (cf.kind !== "CC_PAYMENT") return;
+      if (cf.date_ms <= a.anchor_date_ms) return;
+      paidTotal += cf.amount;
+      txCount++;
+    });
+
+    const delta = Math.round(spendTotal - refundTotal - paidTotal);
+    tagihanCc = Math.max(0, Math.round(a.anchor_amount + delta));
+
+    ccBreakdown.anchored = true;
+    ccBreakdown.anchorAmount = a.anchor_amount;
+    ccBreakdown.anchorDateMs = a.anchor_date_ms;
+    ccBreakdown.anchorDateStr = a.anchor_date_str;
+    ccBreakdown.spendTotal = Math.round(spendTotal);
+    ccBreakdown.refundTotal = Math.round(refundTotal);
+    ccBreakdown.paidTotal = Math.round(paidTotal);
+    ccBreakdown.delta = delta;
+    ccBreakdown.txCount = txCount;
+    ccBreakdown.liveAmount = tagihanCc;
+  }
+
+  const anyAnchored = bcaBreakdown.anchored || rdnBreakdown.anchored || ccBreakdown.anchored;
+  const aktualCash = saldoBca + cashRdn - tagihanCc;
+
+  return {
+    anyAnchored,
+    anchors,
+    breakdown: {
+      BCA: bcaBreakdown,
+      RDN: rdnBreakdown,
+      CC: ccBreakdown
+    },
+    effectiveCashPosition: {
+      ...cashPosition,
+      saldo_bca: saldoBca,
+      cash_rdn: cashRdn,
+      tagihan_cc: tagihanCc,
+      aktual_cash: aktualCash
+    }
+  };
+}
+
+
+// ==================== PERUNTUKAN / ALLOCATION ENGINE (v2.19) ====================
+export const ALLOCATION_OPTIONS = [
+  { code: "SELF", label: "Diri Sendiri", short: "Sendiri", variant: "self" },
+  { code: "PARTNER", label: "Pacar", short: "Pacar", variant: "partner" },
+  { code: "FAMILY", label: "Keluarga", short: "Keluarga", variant: "family" },
+  { code: "FRIEND", label: "Teman", short: "Teman", variant: "friend" }
+];
+
+const ALLOC_BY_CODE = ALLOCATION_OPTIONS.reduce((acc, item) => {
+  acc[item.code] = item;
+  return acc;
+}, {});
+
+export function normalizeAllocationCode(raw) {
+  const s = String(raw || "").toUpperCase().trim();
+  if (!s) return "";
+  if (s === "SELF" || s === "DIRI SENDIRI" || s === "SENDIRI" || s === "PRIBADI") return "SELF";
+  if (s === "PARTNER" || s === "PACAR" || s === "PACARAN" || s === "GF" || s === "BF" || s === "PASANGAN") {
+    return "PARTNER";
+  }
+  if (s === "FAMILY" || s === "KELUARGA" || s === "ORTU" || s === "ORANG TUA") return "FAMILY";
+  if (s === "FRIEND" || s === "TEMAN" || s === "TEMEN" || s === "SAHABAT" || s === "NONGKRONG") {
+    return "FRIEND";
+  }
+  return "";
+}
+
+export function getAllocationMeta(code) {
+  const norm = normalizeAllocationCode(code) || "SELF";
+  return ALLOC_BY_CODE[norm] || ALLOC_BY_CODE.SELF;
+}
+
+/**
+ * Resolves the canonical allocation (Diri Sendiri / Pacar / Keluarga / Teman) for any transaction.
+ * - Priority 1: Explicit `tx.allocation` stored in sheet column 11.
+ * - Priority 2: Legacy description cues (e.g. "berrybenka gf", "nonton pacar") -> PARTNER.
+ * - Priority 3: Category #14 ("Keluarga") -> FAMILY.
+ * - Default: SELF (zero migration needed for historical rows).
+ */
+export function resolveTxAllocation(tx) {
+  if (!tx) return { ...ALLOC_BY_CODE.SELF, inferred: true };
+  const explicit = normalizeAllocationCode(tx.allocation);
+  if (explicit) {
+    return { ...ALLOC_BY_CODE[explicit], inferred: false };
+  }
+  const desc = String(tx.desc || "");
+  if (/\bgf\b|\bpacar\b|\bpacaran\b/i.test(desc)) {
+    return { ...ALLOC_BY_CODE.PARTNER, inferred: true };
+  }
+  if (Number(tx.id_category) === 14) {
+    return { ...ALLOC_BY_CODE.FAMILY, inferred: true };
+  }
+  return { ...ALLOC_BY_CODE.SELF, inferred: true };
+}

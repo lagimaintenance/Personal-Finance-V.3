@@ -1,0 +1,765 @@
+import React, { useState, useRef, useEffect } from "react";
+import {
+  Sparkles,
+  Send,
+  RotateCcw,
+  X,
+  Check,
+  Loader2,
+  Maximize2,
+  Minimize2,
+  Settings,
+  Trash2
+} from "lucide-react";
+import { kirimPesanKeAgen, resetSesiAgen } from "../services/aiAgent";
+import { EXTERNAL_AI_PRESETS, STORAGE_KEYS } from "../config";
+import { formatRp, formatDateShort, getCategoryName } from "../utils/formatters";
+import { getAllocationMeta } from "../utils/liveCashEngine";
+
+const QUICK_PROMPTS = [
+  "Hari ini aku jalan sama pacar",
+  "Evaluasi pengeluaran pacaran bulan ini",
+  "Audit pengeluaran sebulan terakhir",
+  "Catat makan 35rb pakai tunai",
+  "Evaluasi aset bersih & rebalancing saham"
+];
+
+function FormattedMessage({ text }) {
+  const lines = String(text || "").split("\n");
+  return (
+    <div className="ai-msg-content">
+      {lines.map((line, i) => {
+        const trimmed = line.trim();
+        if (!trimmed) return <div key={i} className="ai-spacer" />;
+
+        const isBullet = /^[-*•]\s+/.test(trimmed);
+        const content = isBullet ? trimmed.replace(/^[-*•]\s+/, "") : line;
+        const parts = content.split(/(\*\*[^*]+\*\*)/g);
+
+        const rendered = parts.map((part, idx) => {
+          if (part.startsWith("**") && part.endsWith("**")) {
+            return <strong key={idx}>{part.slice(2, -2)}</strong>;
+          }
+          return <React.Fragment key={idx}>{part}</React.Fragment>;
+        });
+
+        if (isBullet) {
+          return (
+            <div key={i} className="ai-bullet-line">
+              <span className="ai-bullet-dot">•</span>
+              <span>{rendered}</span>
+            </div>
+          );
+        }
+        return (
+          <div key={i} className="ai-text-line">
+            {rendered}
+          </div>
+        );
+      })}
+    </div>
+  );
+}
+
+function ActionConfirmationCard({ action, status, categories, transactions = [], onConfirm, onCancel }) {
+  const [executing, setExecuting] = useState(false);
+
+  async function handleConfirm() {
+    setExecuting(true);
+    try {
+      await onConfirm(action);
+    } finally {
+      setExecuting(false);
+    }
+  }
+
+  const previewBca = Number(action.saldo_bca) || 0;
+  const previewRdn = Number(action.cash_rdn) || 0;
+  const previewCc = Number(action.tagihan_cc) || 0;
+
+  const isDeleteAction =
+    action.type === "delete_transactions" || action.type === "delete_transaction";
+  const deleteIds = isDeleteAction
+    ? Array.from(
+        new Set(
+          (Array.isArray(action.ids) ? action.ids : action._id !== undefined ? [action._id] : [])
+            .map((id) => Number(id))
+            .filter((id) => Number.isFinite(id) && id > 0)
+        )
+      )
+    : [];
+  const deleteTargets = deleteIds.map((id) => ({
+    id,
+    tx: (transactions || []).find((t) => Number(t._id) === id) || null
+  }));
+  const validDeleteCount = deleteTargets.filter((d) => Boolean(d.tx)).length;
+
+  return (
+    <div className={`ai-action-card status-${status} ${isDeleteAction ? "ai-action-danger" : ""}`}>
+      <div className="ai-action-header">
+        <span className={`mono-badge ${isDeleteAction ? "rule-danger" : ""}`}>
+          {isDeleteAction ? "HAPUS" : "AKSI"}
+        </span>
+        <span className="ai-action-title">{action.summary || action.type}</span>
+      </div>
+
+      <div className="ai-action-body">
+        {action.type === "add_transactions" && Array.isArray(action.items) && (
+          <div className="ai-action-list">
+            {action.items.map((it, idx) => (
+              <div key={idx} className="ai-action-item">
+                <div className="ai-action-item-top">
+                  <span className={`sign-badge ${Number(it.type) === 1 ? "sign-in" : "sign-out"}`}>
+                    {Number(it.type) === 1 ? "+" : "−"}
+                  </span>
+                  <span className="ai-action-cat">
+                    {getCategoryName(categories, it.id_category)}
+                  </span>
+                  <strong
+                    className={`num-cell ${
+                      Number(it.type) === 1 ? "text-success" : "text-danger"
+                    }`}
+                  >
+                    {formatRp(it.amount)}
+                  </strong>
+                </div>
+                <div className="muted">
+                  {it.desc}
+                  {it.source ? ` · ${it.source}` : ""}
+                  {it.allocation && it.allocation !== "SELF"
+                    ? ` · ${getAllocationMeta(it.allocation).label}`
+                    : ""}
+                </div>
+              </div>
+            ))}
+          </div>
+        )}
+
+        {action.type === "update_cash_position" && (
+          <div className="ai-action-kv">
+            <div>
+              <span>Saldo BCA:</span>
+              <strong className="num-cell">{formatRp(previewBca)}</strong>
+            </div>
+            {action.cash_rdn !== undefined && (
+              <div>
+                <span>Cash RDN:</span>
+                <strong className="num-cell">{formatRp(previewRdn)}</strong>
+              </div>
+            )}
+            <div>
+              <span>Tagihan CC:</span>
+              <strong className="num-cell">{formatRp(previewCc)}</strong>
+            </div>
+            <div className="ai-action-net">
+              <span>Cash Bersih:</span>
+              <strong className="num-cell">{formatRp(previewBca + previewRdn - previewCc)}</strong>
+            </div>
+          </div>
+        )}
+
+        {action.type === "update_transaction" && (
+          <div className="ai-action-kv">
+            <div>
+              <span>Target:</span>
+              <strong>#{action._id}</strong>
+            </div>
+            {action.id_category !== undefined && (
+              <div>
+                <span>Kategori:</span>
+                <strong>{getCategoryName(categories, action.id_category)}</strong>
+              </div>
+            )}
+            {action.desc !== undefined && (
+              <div>
+                <span>Deskripsi:</span>
+                <strong>{action.desc}</strong>
+              </div>
+            )}
+            {action.amount !== undefined && (
+              <div>
+                <span>Nominal:</span>
+                <strong className="num-cell">{formatRp(action.amount)}</strong>
+              </div>
+            )}
+            {action.source !== undefined && (
+              <div>
+                <span>Sumber:</span>
+                <strong>{action.source}</strong>
+              </div>
+            )}
+            {action.allocation !== undefined && (
+              <div>
+                <span>Peruntukan:</span>
+                <strong>{getAllocationMeta(action.allocation).label}</strong>
+              </div>
+            )}
+          </div>
+        )}
+
+        {action.type === "batch_update_transactions" && Array.isArray(action.updates) && (
+          <div className="ai-action-list">
+            {action.updates.map((u, idx) => {
+              const tx = (transactions || []).find((t) => Number(t._id) === Number(u._id));
+              return (
+                <div key={`${u._id}-${idx}`} className="ai-action-item">
+                  <div className="ai-action-item-top">
+                    <span className="muted num-cell">#{u._id}</span>
+                    <span className="ai-action-cat">
+                      {tx ? `${formatDateShort(tx.date)} · ${tx.desc}` : "Transaksi tidak ditemukan"}
+                    </span>
+                    {tx && <strong className="num-cell">{formatRp(tx.amount)}</strong>}
+                  </div>
+                  <div className="muted">
+                    {u.allocation ? `→ ${getAllocationMeta(u.allocation).label}` : ""}
+                    {u.id_category ? ` · ${getCategoryName(categories, u.id_category)}` : ""}
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        )}
+
+        {action.type === "set_context_session" && (
+          <div className="ai-action-kv">
+            <div>
+              <span>Mode Jalan:</span>
+              <strong>
+                {action.enabled === false || String(action.allocation || "").toUpperCase() === "SELF"
+                  ? "Nonaktifkan (Kembali ke Diri Sendiri)"
+                  : `Aktifkan → ${getAllocationMeta(action.allocation || "PARTNER").label}`}
+              </strong>
+            </div>
+            {action.enabled !== false && String(action.allocation || "").toUpperCase() !== "SELF" && (
+              <div>
+                <span>Otomatis Tag:</span>
+                <strong>Email myBCA &amp; CC sampai 23:59 WIB</strong>
+              </div>
+            )}
+            {action.note && (
+              <div>
+                <span>Catatan:</span>
+                <strong>{action.note}</strong>
+              </div>
+            )}
+          </div>
+        )}
+
+        {isDeleteAction && (
+          <div className="ai-action-list">
+            {deleteTargets.map(({ id, tx }) => (
+              <div key={id} className="ai-action-item">
+                {tx ? (
+                  <>
+                    <div className="ai-action-item-top">
+                      <span className="muted num-cell">#{id}</span>
+                      <span className="ai-action-cat">
+                        {formatDateShort(tx.date)} · {getCategoryName(categories, tx.id_category)}
+                      </span>
+                      <strong
+                        className={`num-cell ${
+                          Number(tx.type) === 1 ? "text-success" : "text-danger"
+                        }`}
+                      >
+                        {Number(tx.type) === 1 ? "+" : "−"}
+                        {formatRp(tx.amount)}
+                      </strong>
+                    </div>
+                    <div className="muted">{tx.desc}</div>
+                  </>
+                ) : (
+                  <div className="muted">
+                    #{id} — Transaksi tidak ditemukan / sudah dihapus.
+                  </div>
+                )}
+              </div>
+            ))}
+          </div>
+        )}
+      </div>
+
+      {status === "pending" && (
+        <div className="ai-action-footer">
+          <button
+            className={`btn btn-sm ${isDeleteAction ? "btn-danger-solid" : "btn-primary"}`}
+            disabled={executing || (isDeleteAction && validDeleteCount === 0)}
+            onClick={handleConfirm}
+          >
+            {isDeleteAction ? <Trash2 size={13} /> : <Check size={13} />}
+            <span>
+              {executing
+                ? "..."
+                : isDeleteAction
+                ? `Hapus (${validDeleteCount})`
+                : "Konfirmasi"}
+            </span>
+          </button>
+          <button
+            className="btn btn-ghost btn-sm"
+            disabled={executing}
+            onClick={onCancel}
+          >
+            <span>Batal</span>
+          </button>
+        </div>
+      )}
+
+      {status === "done" && (
+        <div className="ai-action-result text-success">
+          {isDeleteAction ? "Berhasil dihapus dari Sheet." : "Tersimpan ke Sheet."}
+        </div>
+      )}
+      {status === "cancelled" && <div className="ai-action-result muted">Dibatalkan.</div>}
+    </div>
+  );
+}
+
+export default function AiChatWidget({
+  open,
+  onSetOpen,
+  accountKey = "",
+  liveState,
+  aiConfig = {},
+  postFn,
+  onSaveAiConfig,
+  contextSession = null,
+  onClearContextSession,
+  onExecuteAction
+}) {
+  const [expanded, setExpanded] = useState(false);
+  const [settingsOpen, setSettingsOpen] = useState(false);
+  const [input, setInput] = useState("");
+  const [loading, setLoading] = useState(false);
+
+  // Selected engine: "external" (DeepSeek/OpenRouter/Groq) vs "gemini"
+  const [engine, setEngine] = useState(() => {
+    const saved = localStorage.getItem(STORAGE_KEYS.AI_PROVIDER);
+    if (saved === "external" || saved === "gemini") return saved;
+    return aiConfig?.configured ? "external" : "gemini";
+  });
+
+  // Auto-switch to DeepSeek/External if configured on backend and user hasn't explicitly chosen Gemini
+  useEffect(() => {
+    const saved = localStorage.getItem(STORAGE_KEYS.AI_PROVIDER);
+    if (!saved && aiConfig?.configured) {
+      setEngine("external");
+    }
+  }, [aiConfig?.configured]);
+
+  // Settings form state
+  const [cfgProvider, setCfgProvider] = useState(aiConfig?.provider || "openrouter");
+  const [cfgApiUrl, setCfgApiUrl] = useState(
+    aiConfig?.apiUrl || EXTERNAL_AI_PRESETS.openrouter.apiUrl
+  );
+  const [cfgModel, setCfgModel] = useState(aiConfig?.model || EXTERNAL_AI_PRESETS.openrouter.model);
+  const [cfgApiKey, setCfgApiKey] = useState("");
+  const [savingCfg, setSavingCfg] = useState(false);
+
+  useEffect(() => {
+    if (aiConfig?.provider) setCfgProvider(aiConfig.provider);
+    if (aiConfig?.apiUrl) setCfgApiUrl(aiConfig.apiUrl);
+    if (aiConfig?.model) setCfgModel(aiConfig.model);
+  }, [aiConfig?.provider, aiConfig?.apiUrl, aiConfig?.model]);
+
+  const [messages, setMessages] = useState([
+    {
+      id: "welcome",
+      role: "ai",
+      text: "Terhubung ke data live (akses transaksi 1 bulan penuh + cari riwayat lama). Bisa analisis, catat baru, edit, atau hapus transaksi.",
+      action: null,
+      actionStatus: null
+    }
+  ]);
+
+  const prevAccountRef = useRef(accountKey);
+  useEffect(() => {
+    if (prevAccountRef.current !== accountKey) {
+      prevAccountRef.current = accountKey;
+      resetSesiAgen();
+      setSettingsOpen(false);
+      setMessages([
+        {
+          id: `welcome-${Date.now()}`,
+          role: "ai",
+          text: "Terhubung ke data live (akses transaksi 1 bulan penuh + cari riwayat lama). Bisa analisis, catat baru, edit, atau hapus transaksi.",
+          action: null,
+          actionStatus: null
+        }
+      ]);
+    }
+  }, [accountKey]);
+
+  const endRef = useRef(null);
+
+  useEffect(() => {
+    endRef.current?.scrollIntoView({ behavior: "smooth" });
+  }, [messages, open, loading]);
+
+  useEffect(() => {
+    if (!open) return;
+    function onKeyDown(e) {
+      if (e.key === "Escape") onSetOpen(false);
+    }
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [open, onSetOpen]);
+
+  function handleSelectEngine(nextEngine) {
+    setEngine(nextEngine);
+    localStorage.setItem(STORAGE_KEYS.AI_PROVIDER, nextEngine);
+    if (nextEngine === "external" && !aiConfig?.configured) {
+      setSettingsOpen(true);
+    }
+  }
+
+  function handleSelectPreset(presetKey) {
+    setCfgProvider(presetKey);
+    const p = EXTERNAL_AI_PRESETS[presetKey];
+    if (p) {
+      setCfgApiUrl(p.apiUrl);
+      setCfgModel(p.model);
+    }
+  }
+
+  async function handleSaveSettings(e) {
+    e.preventDefault();
+    if (!onSaveAiConfig) return;
+    setSavingCfg(true);
+    try {
+      await onSaveAiConfig({
+        provider: cfgProvider,
+        apiUrl: cfgApiUrl.trim(),
+        model: cfgModel.trim(),
+        apiKey: cfgApiKey.trim()
+      });
+      setCfgApiKey("");
+      setEngine("external");
+      localStorage.setItem(STORAGE_KEYS.AI_PROVIDER, "external");
+      setSettingsOpen(false);
+    } finally {
+      setSavingCfg(false);
+    }
+  }
+
+  async function sendText(promptText) {
+    const trimmed = String(promptText || "").trim();
+    if (!trimmed || loading) return;
+
+    if (engine === "external" && !aiConfig?.configured) {
+      setSettingsOpen(true);
+      setMessages((prev) => [
+        ...prev,
+        {
+          id: `cfg-${Date.now()}`,
+          role: "ai",
+          text: "Masukkan API Key DeepSeek (atau OpenRouter/Groq) dulu di panel pengaturan di atas, atau klik **Gemini** untuk memakai model cadangan.",
+          action: null,
+          actionStatus: null
+        }
+      ]);
+      return;
+    }
+
+    setMessages((prev) => [...prev, { id: `u-${Date.now()}`, role: "user", text: trimmed }]);
+    setInput("");
+    setLoading(true);
+
+    try {
+      const { replyText, action } = await kirimPesanKeAgen(trimmed, liveState, {
+        provider: engine,
+        postFn,
+        accountKey
+      });
+      setMessages((prev) => [
+        ...prev,
+        {
+          id: `a-${Date.now()}`,
+          role: "ai",
+          text: replyText,
+          action,
+          actionStatus: action ? "pending" : null
+        }
+      ]);
+    } catch (err) {
+      setMessages((prev) => [
+        ...prev,
+        {
+          id: `e-${Date.now()}`,
+          role: "ai",
+          text: `Gagal memanggil AI: ${err?.message || "Periksa koneksi."}`,
+          action: null,
+          actionStatus: null
+        }
+      ]);
+    } finally {
+      setLoading(false);
+    }
+  }
+
+  function handleFormSubmit(e) {
+    e.preventDefault();
+    sendText(input);
+  }
+
+  function handleReset() {
+    resetSesiAgen();
+    setMessages([
+      {
+        id: `reset-${Date.now()}`,
+        role: "ai",
+        text: "Sesi di-reset.",
+        action: null,
+        actionStatus: null
+      }
+    ]);
+  }
+
+  async function handleConfirmAction(msgId, action) {
+    await onExecuteAction(action);
+    setMessages((prev) =>
+      prev.map((m) => (m.id === msgId ? { ...m, actionStatus: "done" } : m))
+    );
+  }
+
+  function handleCancelAction(msgId) {
+    setMessages((prev) =>
+      prev.map((m) => (m.id === msgId ? { ...m, actionStatus: "cancelled" } : m))
+    );
+  }
+
+  const externalLabel =
+    EXTERNAL_AI_PRESETS[aiConfig?.provider]?.label ||
+    (aiConfig?.provider ? aiConfig.provider.toUpperCase() : "DeepSeek");
+
+  const activeSubtitle =
+    engine === "external"
+      ? aiConfig?.configured
+        ? aiConfig.model || "deepseek-chat"
+        : "Belum diatur"
+      : "Gemini";
+
+  return (
+    <div className="ai-widget-anchor">
+      {open ? (
+        <div className={`ai-panel ${expanded ? "ai-panel-expanded" : ""}`}>
+          <div className="ai-panel-header">
+            <div className="ai-header-brand">
+              <Sparkles size={14} className="ai-brand-icon" />
+              <div className="ai-brand-text">
+                <div className="ai-title">AI Assistant</div>
+                <div className="ai-subtitle" title={activeSubtitle}>
+                  {activeSubtitle}
+                </div>
+              </div>
+            </div>
+
+            <div className="ai-header-actions">
+              <button
+                type="button"
+                className={`icon-btn ${settingsOpen ? "icon-btn-active" : ""}`}
+                onClick={() => setSettingsOpen((s) => !s)}
+                title="Pengaturan Model AI (OpenRouter / DeepSeek / Groq)"
+                aria-label="Pengaturan Model AI"
+              >
+                <Settings size={14} />
+              </button>
+              <button
+                type="button"
+                className="icon-btn ai-expand-btn"
+                onClick={() => setExpanded((e) => !e)}
+                title={expanded ? "Perkecil" : "Perbesar"}
+                aria-label={expanded ? "Perkecil" : "Perbesar"}
+              >
+                {expanded ? <Minimize2 size={14} /> : <Maximize2 size={14} />}
+              </button>
+              <button
+                type="button"
+                className="icon-btn"
+                onClick={handleReset}
+                title="Reset percakapan"
+                aria-label="Reset percakapan"
+              >
+                <RotateCcw size={14} />
+              </button>
+              <button
+                type="button"
+                className="icon-btn ai-close-btn"
+                onClick={() => onSetOpen(false)}
+                title="Tutup (Esc)"
+                aria-label="Tutup AI Assistant"
+              >
+                <X size={16} />
+              </button>
+            </div>
+          </div>
+
+          <div className="ai-engine-bar">
+            <div className="ai-engine-switch" role="group" aria-label="Pilih Mesin AI">
+              <button
+                type="button"
+                className={`ai-eng-btn ${engine === "external" ? "active" : ""}`}
+                onClick={() => handleSelectEngine("external")}
+                title={`Pakai ${externalLabel}`}
+              >
+                {externalLabel}
+              </button>
+              <button
+                type="button"
+                className={`ai-eng-btn ${engine === "gemini" ? "active" : ""}`}
+                onClick={() => handleSelectEngine("gemini")}
+                title="Pakai Gemini"
+              >
+                Gemini
+              </button>
+            </div>
+            <span className="ai-model-pill" title={activeSubtitle}>
+              {activeSubtitle}
+            </span>
+          </div>
+
+          {settingsOpen && (
+            <form onSubmit={handleSaveSettings} className="ai-settings-drawer">
+              <div className="ai-preset-row">
+                {Object.entries(EXTERNAL_AI_PRESETS).map(([key, info]) => (
+                  <button
+                    key={key}
+                    type="button"
+                    className={`ai-preset-chip ${cfgProvider === key ? "active" : ""}`}
+                    onClick={() => handleSelectPreset(key)}
+                  >
+                    {info.label}
+                  </button>
+                ))}
+              </div>
+
+              <div className="ai-settings-fields">
+                <input
+                  type="password"
+                  value={cfgApiKey}
+                  onChange={(e) => setCfgApiKey(e.target.value)}
+                  placeholder={
+                    aiConfig?.configured
+                      ? "API Key tersimpan (kosongkan jika tidak ganti)"
+                      : "Tempel API Key (sk-...)"
+                  }
+                  autoComplete="off"
+                />
+                <div className="ai-settings-two">
+                  <input
+                    type="text"
+                    value={cfgModel}
+                    onChange={(e) => setCfgModel(e.target.value)}
+                    placeholder="Model (deepseek-chat)"
+                    required
+                  />
+                  <input
+                    type="url"
+                    value={cfgApiUrl}
+                    onChange={(e) => setCfgApiUrl(e.target.value)}
+                    placeholder="Endpoint URL"
+                    required
+                  />
+                </div>
+              </div>
+
+              <div className="ai-settings-foot">
+                <span className="muted">Disimpan aman di Apps Script (bukan browser).</span>
+                <button type="submit" disabled={savingCfg} className="btn btn-primary btn-sm">
+                  <Check size={13} />
+                  <span>{savingCfg ? "..." : "Simpan"}</span>
+                </button>
+              </div>
+            </form>
+          )}
+
+          {contextSession && contextSession.allocation && contextSession.allocation !== "SELF" && (
+            <div className="ai-ctx-strip">
+              <span>
+                <span className="ed-ctx-dot" aria-hidden="true" /> Mode Jalan aktif:{" "}
+                <strong>{getAllocationMeta(contextSession.allocation).label}</strong> (s/d{" "}
+                {contextSession.end_label || "23:59 WIB"})
+              </span>
+              {onClearContextSession && (
+                <button
+                  type="button"
+                  className="ed-text-link"
+                  onClick={onClearContextSession}
+                >
+                  Matikan
+                </button>
+              )}
+            </div>
+          )}
+
+          <div className="ai-messages">
+            {messages.map((m) => (
+              <div key={m.id} className={`ai-bubble-wrap ${m.role}`}>
+                <div className={`ai-bubble ${m.role}`}>
+                  <FormattedMessage text={m.text} />
+                </div>
+                {m.action && (
+                  <ActionConfirmationCard
+                    action={m.action}
+                    status={m.actionStatus}
+                    categories={liveState.categories}
+                    transactions={liveState.transactions}
+                    onConfirm={(act) => handleConfirmAction(m.id, act)}
+                    onCancel={() => handleCancelAction(m.id)}
+                  />
+                )}
+              </div>
+            ))}
+
+            {loading && (
+              <div className="ai-typing">
+                <Loader2 size={13} className="spin" />
+                <span>Menganalisis...</span>
+              </div>
+            )}
+            <div ref={endRef} />
+          </div>
+
+          <div className="ai-quick-chips">
+            {QUICK_PROMPTS.map((q) => (
+              <button
+                key={q}
+                type="button"
+                className="ai-chip"
+                disabled={loading}
+                onClick={() => sendText(q)}
+              >
+                {q}
+              </button>
+            ))}
+          </div>
+
+          <form onSubmit={handleFormSubmit} className="ai-input-bar">
+            <input
+              value={input}
+              onChange={(e) => setInput(e.target.value)}
+              placeholder="Tulis perintah atau pertanyaan..."
+              disabled={loading}
+            />
+            <button
+              type="submit"
+              disabled={loading || !input.trim()}
+              className="btn btn-primary btn-sm"
+              aria-label="Kirim"
+            >
+              <Send size={14} />
+            </button>
+          </form>
+        </div>
+      ) : (
+        <button
+          className="ai-fab"
+          onClick={() => onSetOpen(true)}
+          title="AI Assistant"
+          aria-label="AI Assistant"
+        >
+          <Sparkles size={17} />
+        </button>
+      )}
+    </div>
+  );
+}

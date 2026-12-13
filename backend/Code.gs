@@ -1,0 +1,2377 @@
+/**
+ * Google Apps Script Backend - Personal Finance v3.0 (Unified Single-Truth Engine)
+ * Satu kode identik untuk Rifqi & Laura — otomatis membaca konfigurasi akun dari tab SETTINGS.
+ *
+ * Setup 1x di Project Settings -> Script Properties:
+ *   - APP_PASSWORD   : password login web app
+ *   - SPREADSHEET_ID : ID Google Sheets (opsional jika script dibuat dari Extensions -> Apps Script)
+ *   - AI_API_KEY     : API key OpenRouter / DeepSeek / Groq (opsional)
+ */
+
+const DEFAULT_PASSWORD = "GANTI_PASSWORD_DISINI"; // Set APP_PASSWORD di Script Properties
+
+const SHEET_NAMES = {
+  TRANSACT: "TRANSACT",
+  CASH_POSITION: "CASH_POSITION",
+  CASH_ANCHORS: "CASH_ANCHORS",
+  CASH_TRANSFERS: "CASH_TRANSFERS",
+  STOCK_PORTFOLIO: "STOCK_PORTFOLIO",
+  STOCK_TRANSACTIONS: "STOCK_TRANSACTIONS",
+  STOCKBIT_CASHFLOW: "STOCKBIT_CASHFLOW",
+  CATEGORY: "CATEGORY",
+  CATEGORY_RULES: "CATEGORY_RULES",
+  MONTHLY_BUDGET: "MONTHLY_BUDGET",
+  SETTINGS: "SETTINGS"
+};
+
+const DEFAULT_CATEGORIES = [
+  // Pemasukan (TYPE: 1)
+  { _id: 1, NAME: "Saldo Awal", TYPE: 1 },
+  { _id: 2, NAME: "Dividen / Bunga", TYPE: 1 },
+  { _id: 3, NAME: "Gaji", TYPE: 1 },
+  { _id: 4, NAME: "Bonus & THR", TYPE: 1 },
+  { _id: 5, NAME: "Usaha / Sampingan", TYPE: 1 },
+  { _id: 6, NAME: "Investasi (Masuk)", TYPE: 1 },
+  { _id: 7, NAME: "Pengembalian Dana / Transfer Masuk", TYPE: 1 },
+  { _id: 8, NAME: "Hadiah (Masuk)", TYPE: 1 },
+  { _id: 9, NAME: "Hibah / Beasiswa", TYPE: 1 },
+  { _id: 10, NAME: "Penjualan Barang", TYPE: 1 },
+  { _id: 11, NAME: "Pemberian / Keluarga", TYPE: 1 },
+  { _id: 12, NAME: "Pemasukan Lainnya", TYPE: 1 },
+  { _id: 41, NAME: "Penyesuaian Pemasukan", TYPE: 1 },
+  { _id: 43, NAME: "Reimburse / Kantor", TYPE: 1 },
+  // Pengeluaran (TYPE: 0 — kelompok besar, tidak terlalu spesifik)
+  { _id: 13, NAME: "Asuransi", TYPE: 0 },
+  { _id: 14, NAME: "Keluarga", TYPE: 0 },
+  { _id: 15, NAME: "Belanja", TYPE: 0 },
+  { _id: 17, NAME: "Donasi & Zakat", TYPE: 0 },
+  { _id: 18, NAME: "Elektronik & Gadget", TYPE: 0 },
+  { _id: 19, NAME: "Hadiah & Kado", TYPE: 0 },
+  { _id: 20, NAME: "Hewan Peliharaan", TYPE: 0 },
+  { _id: 21, NAME: "Hiburan", TYPE: 0 },
+  { _id: 22, NAME: "Olahraga & Hobi", TYPE: 0 },
+  { _id: 24, NAME: "Kesehatan", TYPE: 0 },
+  { _id: 25, NAME: "Makanan & Minuman", TYPE: 0 },
+  { _id: 26, NAME: "Kendaraan & Servis", TYPE: 0 },
+  { _id: 27, NAME: "Pajak & Administrasi", TYPE: 0 },
+  { _id: 28, NAME: "Sosial / Sedekah", TYPE: 0 },
+  { _id: 30, NAME: "Pakaian & Laundry", TYPE: 0 },
+  { _id: 31, NAME: "Pendidikan / Buku", TYPE: 0 },
+  { _id: 32, NAME: "Rumah Tangga & Perabot", TYPE: 0 },
+  { _id: 33, NAME: "Rumah / Kos", TYPE: 0 },
+  { _id: 35, NAME: "Tagihan", TYPE: 0 },
+  { _id: 37, NAME: "Pulsa & Data", TYPE: 0 },
+  { _id: 38, NAME: "Transportasi", TYPE: 0 },
+  { _id: 39, NAME: "Lain-lain", TYPE: 0 },
+  { _id: 40, NAME: "Penyesuaian / Lainnya", TYPE: 0 },
+  { _id: 42, NAME: "Investasi", TYPE: 0 },
+  { _id: 44, NAME: "Perlengkapan Harian", TYPE: 0 },
+  { _id: 45, NAME: "Penampilan & Perawatan", TYPE: 0 },
+  { _id: 46, NAME: "Utang / Kartu Kredit", TYPE: 0 },
+  { _id: 47, NAME: "Travel & Akomodasi", TYPE: 0 }
+];
+
+function getConfiguredPassword_() {
+  const props = PropertiesService.getScriptProperties();
+  const saved = props.getProperty("APP_PASSWORD");
+  return saved && saved.trim() ? saved.trim() : DEFAULT_PASSWORD;
+}
+
+function checkAuth_(password) {
+  if (!password) return false;
+  return String(password).trim() === getConfiguredPassword_();
+}
+
+function jsonResponse_(obj) {
+  return ContentService
+    .createTextOutput(JSON.stringify(obj))
+    .setMimeType(ContentService.MimeType.JSON);
+}
+
+function doGet() {
+  return jsonResponse_({
+    status: "ok",
+    service: "Personal Finance v3.2.1 API (Full Quant IDX Desk)",
+    timestamp: new Date().toISOString()
+  });
+}
+
+function doPost(e) {
+  try {
+    const raw = e && e.postData && e.postData.contents ? e.postData.contents : "{}";
+    const payload = JSON.parse(raw);
+    const action = payload.action || "getAll";
+    const password = payload.password || "";
+
+    if (!checkAuth_(password)) {
+      return jsonResponse_({ status: "error", code: "UNAUTHORIZED", message: "Password salah atau tidak valid." });
+    }
+
+    const ss = getAppSpreadsheet_();
+
+    if (action === "verify") {
+      return jsonResponse_({ status: "ok", message: "Authenticated" });
+    }
+
+    if (action === "changePassword") {
+      const newPass = String(payload.newPassword || "").trim();
+      if (newPass.length < 4) {
+        return jsonResponse_({ status: "error", message: "Password baru minimal 4 karakter." });
+      }
+      PropertiesService.getScriptProperties().setProperty("APP_PASSWORD", newPass);
+      return jsonResponse_({ status: "ok", message: "Password berhasil diperbarui." });
+    }
+
+    if (action === "getAll") {
+      const settings = readSettings_(ss);
+      const transactions = readSheetObjects_(ss, SHEET_NAMES.TRANSACT);
+      const stockTransactions = readSheetObjects_(ss, SHEET_NAMES.STOCK_TRANSACTIONS);
+      const cashAnchors = readCashAnchors_(ss);
+      const cashTransfers = readCashTransfers_(ss);
+      const latestCashPos = readLatestCashPosition_(ss);
+      const computedCashPos = computeLiveCashPositionServer_(
+        cashAnchors,
+        latestCashPos,
+        transactions,
+        stockTransactions,
+        cashTransfers,
+        settings
+      );
+
+      return jsonResponse_({
+        status: "ok",
+        data: {
+          settings: settings,
+          transactions: transactions,
+          cashPosition: computedCashPos,
+          cashAnchors: cashAnchors,
+          cashTransfers: cashTransfers,
+          stockPortfolio: readSheetObjects_(ss, SHEET_NAMES.STOCK_PORTFOLIO),
+          stockTransactions: stockTransactions,
+          stockbitCashflow: readSheetObjects_(ss, SHEET_NAMES.STOCKBIT_CASHFLOW),
+          categories: readCategories_(ss),
+          categoryRules: readCategoryRules_(ss),
+          monthlyBudgets: readBudgets_(ss),
+          budgetConfig: getBudgetConfig_(),
+          contextSession: getContextSession_(),
+          aiConfig: getAiConfigPublic_()
+        }
+      });
+    }
+
+    if (action === "saveSettings") {
+      return jsonResponse_(saveSettings_(ss, payload));
+    }
+
+    if (action === "updateTransaction") {
+      const txId = String(payload._id || "").trim();
+      if (!txId) {
+        return jsonResponse_({ status: "error", message: "_id transaksi wajib diisi." });
+      }
+      return jsonResponse_(updateSingleTransaction_(ss, txId, payload));
+    }
+
+    if (action === "batchUpdateTransactions") {
+      const updates = Array.isArray(payload.updates) ? payload.updates : [];
+      if (!updates.length) {
+        return jsonResponse_({ status: "error", message: "Tidak ada perubahan transaksi untuk disimpan." });
+      }
+      return jsonResponse_(batchUpdateTransactions_(ss, updates));
+    }
+
+    if (action === "saveCategories") {
+      const items = Array.isArray(payload.items) ? payload.items : [];
+      return jsonResponse_(saveCategories_(ss, items));
+    }
+
+    if (action === "saveCategoryRule") {
+      return jsonResponse_(saveCategoryRule_(ss, payload));
+    }
+
+    if (action === "deleteCategoryRule") {
+      return jsonResponse_(deleteCategoryRule_(ss, payload.keyword, payload.tx_type));
+    }
+
+    if (action === "addTransactions") {
+      const items = Array.isArray(payload.items) ? payload.items : [];
+      if (!items.length) {
+        return jsonResponse_({ status: "error", message: "Tidak ada transaksi untuk ditambahkan." });
+      }
+      return jsonResponse_(appendTransactions_(ss, items));
+    }
+
+    if (action === "deleteTransaction") {
+      const txId = String(payload._id || "").trim();
+      if (!txId) {
+        return jsonResponse_({ status: "error", message: "_id transaksi wajib diisi." });
+      }
+      return jsonResponse_(deleteSingleTransaction_(ss, txId));
+    }
+
+    if (action === "batchDeleteTransactions") {
+      const ids = Array.isArray(payload.ids) ? payload.ids : [];
+      if (!ids.length) {
+        return jsonResponse_({ status: "error", message: "Tidak ada _id transaksi untuk dihapus." });
+      }
+      return jsonResponse_(batchDeleteTransactions_(ss, ids));
+    }
+
+    if (action === "updateCashPosition") {
+      return jsonResponse_(writeCashPosition_(ss, payload));
+    }
+
+    if (action === "saveCashAnchors") {
+      return jsonResponse_(saveCashAnchors_(ss, payload));
+    }
+
+    if (action === "addCashTransfer") {
+      return jsonResponse_(addCashTransfer_(ss, payload));
+    }
+
+    if (action === "deleteCashTransfer") {
+      return jsonResponse_(deleteCashTransfer_(ss, payload.ref_no, payload.date_ms, payload.amount));
+    }
+
+    if (action === "saveBudgets") {
+      const items = Array.isArray(payload.items) ? payload.items : [];
+      const res = saveBudgets_(ss, items);
+      if (payload.budgetConfig && typeof payload.budgetConfig === "object") {
+        res.budgetConfig = saveBudgetConfigInternal_(payload.budgetConfig);
+      } else {
+        res.budgetConfig = getBudgetConfig_();
+      }
+      return jsonResponse_(res);
+    }
+
+    if (action === "saveBudgetConfig") {
+      return jsonResponse_(saveBudgetConfig_(payload));
+    }
+
+    if (action === "setContextSession") {
+      return jsonResponse_(setContextSession_(payload));
+    }
+
+    if (action === "clearContextSession") {
+      return jsonResponse_(clearContextSession_());
+    }
+
+    if (action === "saveAiConfig") {
+      return jsonResponse_(saveAiConfig_(payload));
+    }
+
+    if (action === "aiChat") {
+      return jsonResponse_(callExternalAiChat_(payload));
+    }
+
+    if (action === "td_get_config") {
+      return jsonResponse_(tdActionGetConfig_());
+    }
+
+    if (action === "td_save_config") {
+      return jsonResponse_(tdActionSaveConfig_(payload));
+    }
+
+    if (action === "td_market_data") {
+      return jsonResponse_(tdActionMarketData_(payload));
+    }
+
+    if (action === "td_strategist") {
+      return jsonResponse_(tdActionStrategist_(payload));
+    }
+
+    if (action === "td_committee_judge") {
+      return jsonResponse_(tdActionCommitteeJudge_(payload));
+    }
+
+    if (action === "td_save_journal") {
+      return jsonResponse_(tdActionSaveJournal_(ss, payload));
+    }
+
+    if (action === "td_get_journal") {
+      return jsonResponse_(tdActionGetJournal_(ss));
+    }
+
+    if (action === "td_resolve_journal") {
+      return jsonResponse_(tdActionResolveJournal_(ss));
+    }
+
+    if (action === "td_portfolio_audit") {
+      return jsonResponse_(tdActionPortfolioAudit_(payload));
+    }
+
+    if (action === "td_scan_watchlist") {
+      return jsonResponse_(tdActionScanWatchlist_(payload));
+    }
+
+    if (action === "td_test_models") {
+      return jsonResponse_(tdActionTestModels_(payload));
+    }
+
+    if (action === "upsertStockPeriod") {
+      const periodStr = String(payload.period_str || "").trim();
+      if (!periodStr) {
+        return jsonResponse_({ status: "error", message: "period_str wajib diisi (contoh: Oktober 2026)." });
+      }
+      return jsonResponse_(upsertStockPeriodData_(ss, periodStr, payload));
+    }
+
+    return jsonResponse_({ status: "error", message: "Action tidak dikenali: " + action });
+  } catch (err) {
+    return jsonResponse_({ status: "error", message: err && err.message ? err.message : String(err) });
+  }
+}
+
+function readSheetObjects_(ss, sheetName) {
+  const sheet = ss.getSheetByName(sheetName);
+  if (!sheet) return [];
+  const lastRow = sheet.getLastRow();
+  const lastCol = sheet.getLastColumn();
+  if (lastRow < 2 || lastCol < 1) return [];
+
+  const values = sheet.getRange(1, 1, lastRow, lastCol).getValues();
+  const headers = values[0].map(h => String(h || "").trim());
+  const rows = [];
+
+  for (let i = 1; i < values.length; i++) {
+    const row = values[i];
+    if (row.every(cell => cell === "" || cell === null || cell === undefined)) continue;
+    const obj = {};
+    for (let c = 0; c < headers.length; c++) {
+      const key = headers[c] || ("col_" + c);
+      let val = row[c];
+      if (val instanceof Date) val = val.getTime();
+      obj[key] = val;
+    }
+    rows.push(obj);
+  }
+  return rows;
+}
+
+function readCategories_(ss) {
+  const defaultMap = {};
+  DEFAULT_CATEGORIES.forEach(c => {
+    defaultMap[Number(c._id)] = { _id: Number(c._id), NAME: String(c.NAME), TYPE: Number(c.TYPE) };
+  });
+
+  const catMap = {};
+  const sheet = ss.getSheetByName(SHEET_NAMES.CATEGORY);
+  if (sheet && sheet.getLastRow() >= 2) {
+    const rows = readSheetObjects_(ss, SHEET_NAMES.CATEGORY);
+    rows.forEach(r => {
+      const id = Number(r._id || r.id || 0);
+      if (!id) return;
+      catMap[id] = {
+        _id: id,
+        NAME: String(r.NAME || r.name || r.category_name || (defaultMap[id] ? defaultMap[id].NAME : "Kategori #" + id)),
+        TYPE: Number(r.TYPE !== undefined ? r.TYPE : (r.type !== undefined ? r.type : (defaultMap[id] ? defaultMap[id].TYPE : 0)))
+      };
+    });
+  } else {
+    Object.keys(defaultMap).forEach(k => {
+      catMap[Number(k)] = defaultMap[Number(k)];
+    });
+  }
+
+  // Auto-scan TRANSACT agar ID kategori lama tidak pernah hilang / jadi unknown
+  const txSheet = ss.getSheetByName(SHEET_NAMES.TRANSACT);
+  if (txSheet && txSheet.getLastRow() >= 2) {
+    const lastRow = txSheet.getLastRow();
+    const lastCol = Math.min(txSheet.getLastColumn(), 5);
+    const headers = txSheet.getRange(1, 1, 1, lastCol).getValues()[0].map(h => String(h || "").trim());
+    const idxCat = headers.indexOf("id_category");
+    const idxType = headers.indexOf("type");
+    if (idxCat !== -1) {
+      const vals = txSheet.getRange(2, 1, lastRow - 1, lastCol).getValues();
+      const missingTypeStats = {};
+      for (let i = 0; i < vals.length; i++) {
+        const cid = Number(vals[i][idxCat]);
+        if (!cid || catMap[cid]) continue;
+        if (defaultMap[cid]) {
+          catMap[cid] = defaultMap[cid];
+        } else {
+          if (!missingTypeStats[cid]) missingTypeStats[cid] = { inCount: 0, outCount: 0 };
+          const tp = idxType !== -1 ? Number(vals[i][idxType]) : 0;
+          if (tp === 1) missingTypeStats[cid].inCount++;
+          else missingTypeStats[cid].outCount++;
+        }
+      }
+      Object.keys(missingTypeStats).forEach(k => {
+        const cid = Number(k);
+        const st = missingTypeStats[cid];
+        catMap[cid] = {
+          _id: cid,
+          NAME: "Kategori #" + cid,
+          TYPE: st.inCount > st.outCount ? 1 : 0
+        };
+      });
+    }
+  }
+
+  return Object.keys(catMap)
+    .map(k => catMap[Number(k)])
+    .sort((a, b) => a.NAME.localeCompare(b.NAME));
+}
+
+function saveCategories_(ss, items) {
+  const headers = ["_id", "NAME", "TYPE"];
+  let sheet = ss.getSheetByName(SHEET_NAMES.CATEGORY);
+  if (!sheet) {
+    sheet = ss.insertSheet(SHEET_NAMES.CATEGORY);
+    sheet.appendRow(headers);
+  }
+
+  const cleanedMap = {};
+  (items || []).forEach(it => {
+    const id = Number(it._id || 0);
+    const name = String(it.NAME || "").trim();
+    const type = Number(it.TYPE) === 1 ? 1 : 0;
+    if (id > 0 && name) {
+      cleanedMap[id] = { _id: id, NAME: name, TYPE: type };
+    }
+  });
+
+  const sorted = Object.keys(cleanedMap)
+    .map(k => cleanedMap[Number(k)])
+    .sort((a, b) => a._id - b._id);
+
+  const lastRow = sheet.getLastRow();
+  if (lastRow >= 2) {
+    sheet.getRange(2, 1, lastRow - 1, Math.max(sheet.getLastColumn(), headers.length)).clearContent();
+  }
+  if (sorted.length > 0) {
+    sheet.getRange(2, 1, sorted.length, headers.length).setValues(
+      sorted.map(c => [c._id, c.NAME, c.TYPE])
+    );
+  }
+
+  return {
+    status: "ok",
+    data: readCategories_(ss),
+    message: sorted.length + " kategori berhasil disimpan ke sheet CATEGORY."
+  };
+}
+
+/**
+ * Guardrail ketat: JANGAN pernah mempelajari aturan untuk keterangan ambigu / transfer antar bank
+ * atas nama sendiri (mis. "RIFQI HASPERI") atau e-wallet/bank umum yang tujuannya berubah-ubah.
+ */
+function isOwnerPersonalName_(text, settings) {
+  const s = String(text || "").toLowerCase();
+  if (!s) return false;
+  const ownerName = String((settings && settings.owner_name) || "").toLowerCase().trim();
+  if (!ownerName) return false;
+  const tokens = ownerName.split(/\s+/).filter(w => w.length >= 3);
+  return tokens.some(tok => new RegExp("\\b" + tok.replace(/[.*+?^${}()|[\]\\]/g, "\\$&") + "\\b", "i").test(s));
+}
+
+function isAmbiguousRuleKeyword_(kw, settings) {
+  const s = String(kw || "").toLowerCase().trim();
+  if (!s || s.length < 3 || /^\d+$/.test(s)) return true;
+  if (isOwnerPersonalName_(s, settings)) return true;
+  const blockedExact = {
+    "transfer": 1, "trf": 1, "bi-fast": 1, "bifast": 1, "antar bank": 1, "switching": 1,
+    "mybca": 1, "mbca": 1, "klikbca": 1, "bca": 1, "qris": 1, "topup": 1, "top up": 1,
+    "tarikan atm": 1, "setoran tunai": 1, "pemindahbukuan": 1, "virtual account": 1,
+    "gopay": 1, "go-pay": 1, "shopeepay": 1, "shopee pay": 1, "ovo": 1, "dana": 1,
+    "linkaja": 1, "flazz": 1, "pembayaran": 1, "transaksi": 1, "mutasi bca": 1,
+    "transfer masuk": 1, "transfer keluar": 1, "biaya admin": 1, "other": 1, "lain-lain": 1
+  };
+  if (blockedExact[s]) return true;
+  if (/^(?:transfer|trf|bi-fast|bifast|topup|top up|qris|va|virtual account)\s+(?:ke|dari|antar|bank|mybca|mbca|bca|gopay|shopeepay|dana|ovo)$/i.test(s)) {
+    return true;
+  }
+  return false;
+}
+
+function extractRuleKeyword_(desc, settings) {
+  let s = String(desc || "").toLowerCase().trim();
+  if (!s) return "";
+  if (isOwnerPersonalName_(s, settings)) return "";
+  s = s
+    .replace(/^(?:qris|trf|transfer|pembayaran|bayar|topup|top up|beli)\s+/g, "")
+    .replace(/\bnon3\*ap\d+\b/g, " ")
+    .replace(/\*ap\d+\b/g, " ")
+    .replace(/\b\d{4,}\b/g, " ")
+    .replace(/[^a-z0-9\s&'.-]/g, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+  const words = s.split(" ").filter(w => w.length >= 2);
+  if (!words.length) return "";
+  const kw = words.slice(0, 4).join(" ").slice(0, 40).trim();
+  if (isAmbiguousRuleKeyword_(kw, settings)) return "";
+  return kw;
+}
+
+function readCategoryRules_(ss) {
+  const sheet = ss.getSheetByName(SHEET_NAMES.CATEGORY_RULES);
+  if (!sheet || sheet.getLastRow() < 2) return [];
+  const rows = readSheetObjects_(ss, SHEET_NAMES.CATEGORY_RULES);
+  return rows
+    .map(r => ({
+      keyword: String(r.keyword || "").toLowerCase().trim(),
+      tx_type: Number(r.tx_type !== undefined ? r.tx_type : 0),
+      id_category: Number(r.id_category || 0),
+      category_name: String(r.category_name || ""),
+      updated_at: String(r.updated_at || "")
+    }))
+    .filter(r => r.keyword && r.id_category > 0 && !isAmbiguousRuleKeyword_(r.keyword, readSettings_(ss)));
+}
+
+function upsertCategoryRulesBatch_(ss, entries) {
+  if (!entries || !entries.length) return;
+  const headers = ["keyword", "tx_type", "id_category", "category_name", "updated_at"];
+  let sheet = ss.getSheetByName(SHEET_NAMES.CATEGORY_RULES);
+  if (!sheet) {
+    sheet = ss.insertSheet(SHEET_NAMES.CATEGORY_RULES);
+    sheet.appendRow(headers);
+  }
+
+  const nowStr = Utilities.formatDate(new Date(), "Asia/Jakarta", "dd/MM/yyyy HH:mm") + " WIB";
+  const lastRow = sheet.getLastRow();
+  const existingMap = {};
+  if (lastRow >= 2) {
+    const vals = sheet.getRange(2, 1, lastRow - 1, 5).getValues();
+    for (let i = 0; i < vals.length; i++) {
+      const kw = String(vals[i][0] || "").toLowerCase().trim();
+      const tp = Number(vals[i][1] || 0);
+      if (kw) existingMap[kw + "|" + tp] = i + 2;
+    }
+  }
+
+  const toAppend = [];
+  entries.forEach(en => {
+    const kw = String(en.keyword || "").toLowerCase().trim();
+    const tp = Number(en.tx_type) === 1 ? 1 : 0;
+    const cid = Number(en.id_category || 0);
+    const cname = String(en.category_name || "");
+    if (!kw || !cid || cid === 39 || cid === 40 || cid === 41 || isAmbiguousRuleKeyword_(kw, readSettings_(ss))) return;
+    const mapKey = kw + "|" + tp;
+    const rowValues = [kw, tp, cid, cname, nowStr];
+    if (existingMap[mapKey]) {
+      sheet.getRange(existingMap[mapKey], 1, 1, 5).setValues([rowValues]);
+    } else {
+      toAppend.push(rowValues);
+      existingMap[mapKey] = lastRow + toAppend.length;
+    }
+  });
+
+  if (toAppend.length > 0) {
+    sheet.getRange(sheet.getLastRow() + 1, 1, toAppend.length, 5).setValues(toAppend);
+  }
+}
+
+function saveCategoryRule_(ss, payload) {
+  const kw = String(payload.keyword || "").toLowerCase().trim();
+  const tp = Number(payload.tx_type) === 1 ? 1 : 0;
+  const cid = Number(payload.id_category || 0);
+  if (!kw || !cid) return { status: "error", message: "Keyword dan kategori wajib diisi." };
+  if (isAmbiguousRuleKeyword_(kw, readSettings_(ss))) {
+    return {
+      status: "error",
+      message: 'Keyword "' + kw + '" terlalu umum / nama pribadi (rawan salah kelompokkan transfer). Gunakan nama merchant spesifik.'
+    };
+  }
+  const cats = readCategories_(ss);
+  const found = cats.find(c => Number(c._id) === cid);
+  upsertCategoryRulesBatch_(ss, [{
+    keyword: kw,
+    tx_type: tp,
+    id_category: cid,
+    category_name: found ? found.NAME : String(payload.category_name || "")
+  }]);
+  return { status: "ok", data: readCategoryRules_(ss), message: 'Aturan "' + kw + '" tersimpan untuk transaksi ke depan.' };
+}
+
+function deleteCategoryRule_(ss, keyword, txType) {
+  const sheet = ss.getSheetByName(SHEET_NAMES.CATEGORY_RULES);
+  if (!sheet || sheet.getLastRow() < 2) return { status: "ok", data: [] };
+  const targetKw = String(keyword || "").toLowerCase().trim();
+  const targetTp = Number(txType) === 1 ? 1 : 0;
+  const vals = sheet.getRange(2, 1, sheet.getLastRow() - 1, 2).getValues();
+  for (let i = vals.length - 1; i >= 0; i--) {
+    if (String(vals[i][0] || "").toLowerCase().trim() === targetKw && Number(vals[i][1] || 0) === targetTp) {
+      sheet.deleteRow(i + 2);
+      break;
+    }
+  }
+  return { status: "ok", data: readCategoryRules_(ss), message: "Aturan kategori dihapus." };
+}
+
+/**
+ * Helper global untuk dipanggil dari GmailBca_AutoSync.gs (forward-only):
+ * Mencocokkan deskripsi transaksi email baru terhadap CATEGORY_RULES (longest match wins).
+ * Mengembalikan id_category (Number) jika cocok, atau null jika tidak cocok (lanjut ke regex fallback).
+ */
+function suggestCategoryFromRules_(ss, desc, txType) {
+  const rawLower = String(desc || "").toLowerCase().trim();
+  if (!rawLower || isOwnerPersonalName_(rawLower, readSettings_(ss))) return null;
+  const tp = Number(txType) === 1 ? 1 : 0;
+  const rules = readCategoryRules_(ss);
+  let best = null;
+  for (let i = 0; i < rules.length; i++) {
+    const r = rules[i];
+    if (Number(r.tx_type) !== tp) continue;
+    if (rawLower.indexOf(r.keyword) !== -1) {
+      if (!best || r.keyword.length > best.keyword.length) {
+        best = r;
+      }
+    }
+  }
+  return best ? Number(best.id_category) : null;
+}
+
+function parseWibTimestamp_(str) {
+  const s = String(str || "").trim();
+  const m = s.match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})(?:\s+(\d{1,2}):(\d{2}))?/);
+  if (!m) return 0;
+  const d = parseInt(m[1], 10), mo = parseInt(m[2], 10) - 1, y = parseInt(m[3], 10);
+  const hh = m[4] ? parseInt(m[4], 10) : 0, mm = m[5] ? parseInt(m[5], 10) : 0;
+  return new Date(y, mo, d, hh, mm, 0).getTime();
+}
+
+function readLatestCashPosition_(ss) {
+  const props = PropertiesService.getScriptProperties();
+  const savedRdnProp = Number(props.getProperty("LAST_CASH_RDN")) || 0;
+  const sheet = ss.getSheetByName(SHEET_NAMES.CASH_POSITION);
+  if (!sheet || sheet.getLastRow() < 2) {
+    return {
+      updated_at: "-",
+      saldo_bca: 0,
+      cash_rdn: savedRdnProp,
+      tagihan_cc: 0,
+      aktual_cash: savedRdnProp,
+      keterangan: ""
+    };
+  }
+  const lastRow = sheet.getLastRow();
+  const lastCol = Math.max(sheet.getLastColumn(), 5);
+  const allVals = sheet.getRange(1, 1, lastRow, lastCol).getValues();
+  const headers = allVals[0].map(h => String(h || "").trim().toLowerCase());
+
+  const idxUpdated = headers.indexOf("updated_at") !== -1 ? headers.indexOf("updated_at") : 0;
+  const idxBca = headers.indexOf("saldo_bca") !== -1 ? headers.indexOf("saldo_bca") : 1;
+  const idxCc = headers.indexOf("tagihan_cc") !== -1 ? headers.indexOf("tagihan_cc") : 2;
+  const idxKet = headers.indexOf("keterangan") !== -1 ? headers.indexOf("keterangan") : 4;
+  const idxRdn = headers.indexOf("cash_rdn");
+
+  let bestRow = allVals[lastRow - 1];
+  let bestTs = -1;
+  let latestValidRdn = null;
+  let latestRdnTs = -1;
+
+  for (let i = 1; i < allVals.length; i++) {
+    const r = allVals[i];
+    const ts = parseWibTimestamp_(r[idxUpdated]);
+    const ketRaw = r[idxKet];
+    // Lindungi dari baris geser kolom (dimana kolom keterangan malah terisi nominal angka)
+    const isShiftedRow =
+      ketRaw !== "" && ketRaw !== null && !isNaN(Number(ketRaw)) && Math.abs(Number(ketRaw)) > 1000;
+
+    if (idxRdn !== -1 && r[idxRdn] !== "" && r[idxRdn] !== null && !isNaN(Number(r[idxRdn]))) {
+      if (ts >= latestRdnTs) {
+        latestRdnTs = ts;
+        latestValidRdn = Number(r[idxRdn]);
+      }
+    }
+
+    if (isShiftedRow) continue;
+    if (ts >= bestTs) {
+      bestTs = ts;
+      bestRow = r;
+    }
+  }
+
+  const saldoBca = Number(bestRow[idxBca]) || 0;
+  const tagihanCc = Number(bestRow[idxCc]) || 0;
+  let cashRdn = savedRdnProp;
+  if (idxRdn !== -1 && bestRow[idxRdn] !== "" && bestRow[idxRdn] !== null && !isNaN(Number(bestRow[idxRdn]))) {
+    cashRdn = Number(bestRow[idxRdn]);
+  } else if (latestValidRdn !== null) {
+    cashRdn = latestValidRdn;
+  }
+
+  const aktualCash = saldoBca + cashRdn - tagihanCc;
+  const ket = bestRow[idxKet] !== undefined && bestRow[idxKet] !== null ? String(bestRow[idxKet]) : "";
+
+  return {
+    updated_at: String(bestRow[idxUpdated] || "-"),
+    saldo_bca: saldoBca,
+    cash_rdn: cashRdn,
+    tagihan_cc: tagihanCc,
+    aktual_cash: aktualCash,
+    keterangan: ket
+  };
+}
+
+/**
+ * OPSIONAL (jalankan manual 1x dari toolbar Apps Script jika ingin merapikan header/baris geser CASH_POSITION).
+ * Tidak pernah dijalankan otomatis dan tidak menyentuh sheet TRANSACT atau sheet lain.
+ */
+function fixCashPositionSheetOnce() {
+  const ss = getAppSpreadsheet_();
+  const sheet = ss.getSheetByName(SHEET_NAMES.CASH_POSITION);
+  if (!sheet || sheet.getLastRow() < 2) return;
+
+  const lastRow = sheet.getLastRow();
+  const lastCol = sheet.getLastColumn();
+  const vals = sheet.getRange(1, 1, lastRow, lastCol).getValues();
+  const headers = vals[0].map(h => String(h || "").trim().toLowerCase());
+  const idxRdn = headers.indexOf("cash_rdn");
+
+  const cleanRows = [];
+  for (let i = 1; i < vals.length; i++) {
+    const r = vals[i];
+    if (r.every(c => c === "" || c === null || c === undefined)) continue;
+    const ketRaw = r[4];
+    const isShifted =
+      ketRaw !== "" && ketRaw !== null && !isNaN(Number(ketRaw)) && Math.abs(Number(ketRaw)) > 1000;
+    if (isShifted) continue; // buang baris geser kolom
+    const upd = String(r[0] || "");
+    const bca = Number(r[1]) || 0;
+    const cc = Number(r[2]) || 0;
+    const rdn = idxRdn !== -1 && r[idxRdn] !== "" && !isNaN(Number(r[idxRdn])) ? Number(r[idxRdn]) : 0;
+    const aktual = bca + rdn - cc;
+    const ket = String(r[4] || "");
+    cleanRows.push({ ts: parseWibTimestamp_(upd), row: [upd, bca, cc, aktual, ket, rdn] });
+  }
+
+  cleanRows.sort((a, b) => a.ts - b.ts);
+  sheet.clearContents();
+  const stdHeaders = ["updated_at", "saldo_bca", "tagihan_cc", "aktual_cash", "keterangan", "cash_rdn"];
+  sheet.getRange(1, 1, 1, stdHeaders.length).setValues([stdHeaders]);
+  if (cleanRows.length > 0) {
+    sheet.getRange(2, 1, cleanRows.length, 1).setNumberFormat("@");
+    sheet.getRange(2, 1, cleanRows.length, stdHeaders.length).setValues(cleanRows.map(x => x.row));
+  }
+  Logger.log("CASH_POSITION dirapikan: " + cleanRows.length + " baris valid tersusun kronologis (6 kolom standar).");
+}
+
+function readBudgets_(ss) {
+  const sheet = ss.getSheetByName(SHEET_NAMES.MONTHLY_BUDGET);
+  if (!sheet || sheet.getLastRow() < 2) return [];
+  const rows = readSheetObjects_(ss, SHEET_NAMES.MONTHLY_BUDGET);
+  return rows
+    .map(r => ({
+      id_category: Number(r.id_category || 0),
+      category_name: String(r.category_name || ""),
+      budget_amount: Number(r.budget_amount || 0),
+      budget_group: String(r.budget_group || "VARIABEL").toUpperCase()
+    }))
+    .filter(b => b.id_category > 0 && b.budget_amount > 0);
+}
+
+function saveBudgets_(ss, items) {
+  const headers = ["id_category", "category_name", "budget_amount", "budget_group", "updated_at"];
+  let sheet = ss.getSheetByName(SHEET_NAMES.MONTHLY_BUDGET);
+  if (!sheet) {
+    sheet = ss.insertSheet(SHEET_NAMES.MONTHLY_BUDGET);
+    sheet.appendRow(headers);
+  }
+  const lastRow = sheet.getLastRow();
+  if (lastRow >= 2) {
+    sheet.getRange(2, 1, lastRow - 1, Math.max(sheet.getLastColumn(), headers.length)).clearContent();
+  }
+
+  const nowStr = Utilities.formatDate(new Date(), "Asia/Jakarta", "dd/MM/yyyy HH:mm") + " WIB";
+  const cleaned = [];
+  const rowsToWrite = [];
+
+  (items || []).forEach(it => {
+    const cid = Number(it.id_category || 0);
+    const amt = Math.max(0, Math.round(Number(it.budget_amount) || 0));
+    if (cid <= 0 || amt <= 0) return;
+    const grp = String(it.budget_group || "VARIABEL").toUpperCase() === "TETAP" ? "TETAP" : "VARIABEL";
+    const name = String(it.category_name || "");
+    cleaned.push({ id_category: cid, category_name: name, budget_amount: amt, budget_group: grp });
+    rowsToWrite.push([cid, name, amt, grp, nowStr]);
+  });
+
+  if (rowsToWrite.length > 0) {
+    sheet.getRange(2, 1, rowsToWrite.length, headers.length).setValues(rowsToWrite);
+  }
+
+  return {
+    status: "ok",
+    data: cleaned,
+    message: cleaned.length > 0
+      ? (cleaned.length + " pos budget bulanan berhasil disimpan.")
+      : "Pengaturan budget bulanan berhasil disimpan."
+  };
+}
+
+function getBudgetConfig_() {
+  const props = PropertiesService.getScriptProperties();
+  const rawEnabled = props.getProperty("BUDGET_MASTER_ENABLED");
+  const rawPct = props.getProperty("BUDGET_INVEST_TARGET_PCT");
+  const enabled = rawEnabled === null ? true : rawEnabled === "1";
+  const pctNum = rawPct !== null ? Number(rawPct) : 20;
+  const investTargetPct = isFinite(pctNum) ? Math.max(0, Math.min(90, Math.round(pctNum))) : 20;
+  return {
+    enabled: enabled,
+    investTargetPct: investTargetPct
+  };
+}
+
+function saveBudgetConfigInternal_(payload) {
+  const props = PropertiesService.getScriptProperties();
+  const enabled = payload && payload.enabled !== undefined ? Boolean(payload.enabled) : true;
+  const pctNum = payload && payload.investTargetPct !== undefined ? Number(payload.investTargetPct) : 20;
+  const investTargetPct = isFinite(pctNum) ? Math.max(0, Math.min(90, Math.round(pctNum))) : 20;
+  props.setProperty("BUDGET_MASTER_ENABLED", enabled ? "1" : "0");
+  props.setProperty("BUDGET_INVEST_TARGET_PCT", String(investTargetPct));
+  return {
+    enabled: enabled,
+    investTargetPct: investTargetPct
+  };
+}
+
+function saveBudgetConfig_(payload) {
+  const cfg = saveBudgetConfigInternal_(payload || {});
+  return {
+    status: "ok",
+    data: cfg,
+    message: cfg.enabled
+      ? ("Master Cap aktif: Target Invest " + cfg.investTargetPct + "% / Maks Konsumsi " + (100 - cfg.investTargetPct) + "%.")
+      : "Master Cap dinonaktifkan."
+  };
+}
+
+function updateSingleTransaction_(ss, txId, payload) {
+  const res = batchUpdateTransactions_(ss, [{
+    _id: txId,
+    id_category: payload.id_category,
+    desc: payload.desc,
+    type: payload.type,
+    amount: payload.amount,
+    date: payload.date,
+    source: payload.source,
+    allocation: payload.allocation
+  }]);
+  if (res.status !== "ok") return res;
+  if (res.updated === 0) {
+    return { status: "error", message: "Transaksi dengan _id " + txId + " tidak ditemukan." };
+  }
+  return {
+    status: "ok",
+    data: { categoryRules: res.data.categoryRules },
+    message: "Transaksi #" + txId + " berhasil diperbarui."
+  };
+}
+
+/**
+ * Cell-targeted batch update: HANYA menyentuh baris yang diubah berdasarkan _id.
+ * Tidak pernah menghapus atau me-rewrite sheet TRANSACT.
+ * Mempelajari aturan merchant spesifik (NON-ambigu, bukan nama pribadi) untuk transaksi ke depan saja.
+ */
+function batchUpdateTransactions_(ss, updates) {
+  const sheet = ss.getSheetByName(SHEET_NAMES.TRANSACT);
+  if (!sheet) return { status: "error", message: "Sheet TRANSACT tidak ditemukan." };
+  const lastRow = sheet.getLastRow();
+  const lastCol = sheet.getLastColumn();
+  if (lastRow < 2) return { status: "error", message: "Sheet TRANSACT kosong." };
+
+  const data = sheet.getRange(1, 1, lastRow, lastCol).getValues();
+  const headers = data[0].map(h => String(h || "").trim());
+  const idxId = headers.indexOf("_id");
+  const idxCat = headers.indexOf("id_category");
+  const idxDesc = headers.indexOf("desc");
+  const idxType = headers.indexOf("type");
+  const idxAmount = headers.indexOf("amount");
+  const idxDate = headers.indexOf("date");
+  const idxSource = headers.indexOf("source");
+  const idxVal = headers.indexOf("validation_status");
+  const idxRef = headers.indexOf("ref_no");
+  let idxAlloc = headers.indexOf("allocation");
+  const wantsAlloc = (updates || []).some(u => u && u.allocation !== undefined);
+  if (wantsAlloc && idxAlloc === -1) {
+    idxAlloc = ensureTransactAllocationCol_(sheet);
+  }
+
+  if (idxId === -1) return { status: "error", message: "Kolom _id tidak ditemukan." };
+
+  const rowIndexById = {};
+  for (let r = 1; r < data.length; r++) {
+    const idKey = String(data[r][idxId]).trim();
+    if (idKey) rowIndexById[idKey] = r;
+  }
+
+  const cats = readCategories_(ss);
+  const catNameById = {};
+  cats.forEach(c => { catNameById[Number(c._id)] = c.NAME; });
+
+  const learnedRules = [];
+  let updatedCount = 0;
+
+  (updates || []).forEach(u => {
+    const txId = String(u._id || "").trim();
+    const r = rowIndexById[txId];
+    if (r === undefined) return;
+
+    const sheetRow = r + 1;
+    const oldCat = idxCat !== -1 ? Number(data[r][idxCat]) : 0;
+    const oldDesc = idxDesc !== -1 ? String(data[r][idxDesc] || "") : "";
+    const oldType = idxType !== -1 ? Number(data[r][idxType]) : 0;
+
+    const nextCat = u.id_category !== undefined ? Number(u.id_category) : oldCat;
+    const nextDesc = u.desc !== undefined ? String(u.desc) : oldDesc;
+    const nextType = u.type !== undefined ? Number(u.type) : oldType;
+
+    if (u.id_category !== undefined && idxCat !== -1) {
+      sheet.getRange(sheetRow, idxCat + 1).setValue(nextCat);
+    }
+    if (u.desc !== undefined && idxDesc !== -1) {
+      sheet.getRange(sheetRow, idxDesc + 1).setValue(nextDesc);
+    }
+    if (u.type !== undefined && idxType !== -1) {
+      sheet.getRange(sheetRow, idxType + 1).setValue(nextType);
+    }
+    if (u.amount !== undefined && idxAmount !== -1) {
+      const amt = Math.round((Number(u.amount) || 0) * 100) / 100;
+      sheet.getRange(sheetRow, idxAmount + 1).setValue(amt);
+    }
+    if (u.date !== undefined && idxDate !== -1) {
+      sheet.getRange(sheetRow, idxDate + 1).setValue(Number(u.date));
+    }
+    if (u.source !== undefined && idxSource !== -1) {
+      sheet.getRange(sheetRow, idxSource + 1).setValue(String(u.source));
+    }
+    if (u.validation_status !== undefined && idxVal !== -1) {
+      sheet.getRange(sheetRow, idxVal + 1).setValue(String(u.validation_status));
+    }
+    if (u.ref_no !== undefined && idxRef !== -1 && String(u.ref_no).trim()) {
+      sheet.getRange(sheetRow, idxRef + 1).setValue(String(u.ref_no).trim());
+    }
+    if (u.allocation !== undefined && idxAlloc !== -1) {
+      const normAlloc = normalizeAllocationServer_(u.allocation);
+      sheet.getRange(sheetRow, idxAlloc + 1).setValue(normAlloc === "SELF" ? "" : normAlloc);
+    }
+
+    updatedCount++;
+
+    // Forward-only learning: hanya pelajari merchant spesifik (otomatis blokir "rifqi hasperi" & transfer umum)
+    if (u.id_category !== undefined && nextCat !== oldCat && nextCat !== 39 && nextCat !== 40 && nextCat !== 41) {
+      const kw = extractRuleKeyword_(nextDesc, readSettings_(ss));
+      if (kw) {
+        learnedRules.push({
+          keyword: kw,
+          tx_type: nextType,
+          id_category: nextCat,
+          category_name: catNameById[nextCat] || ""
+        });
+      }
+    }
+  });
+
+  if (learnedRules.length > 0) {
+    upsertCategoryRulesBatch_(ss, learnedRules);
+  }
+
+  return {
+    status: "ok",
+    updated: updatedCount,
+    learned: learnedRules.length,
+    data: { categoryRules: readCategoryRules_(ss) },
+    message: updatedCount + " transaksi disimpan" + (learnedRules.length ? " (" + learnedRules.length + " aturan ke depan dipelajari)" : "") + "."
+  };
+}
+
+// ==================== SERVER-SIDE ANTI-DUPLICATE HELPERS ====================
+function toWibDayIndex_(val) {
+  let ms = val instanceof Date ? val.getTime() : Number(val);
+  if (!isFinite(ms) || ms <= 0) return null;
+  return Math.floor((ms + 7 * 3600 * 1000) / 86400000);
+}
+
+function isAmountSame_(a, b) {
+  const na = Number(a) || 0;
+  const nb = Number(b) || 0;
+  if (Math.abs(na - nb) < 0.01) return true;
+  if ((Math.abs(na % 1) > 0.001 || Math.abs(nb % 1) > 0.001) && Math.round(na) === Math.round(nb)) {
+    return true;
+  }
+  return false;
+}
+
+function getAmountSpecificity_(amount) {
+  const abs = Math.abs(Number(amount) || 0);
+  const rem100 = Math.round((abs % 100) * 100) / 100;
+  const rem500 = Math.round((abs % 500) * 100) / 100;
+  const rem1000 = Math.round((abs % 1000) * 100) / 100;
+  if (rem100 > 0.001 && Math.abs(rem100 - 100) > 0.001) return "ULTRA_UNIQUE";
+  if (rem500 > 0.001 && Math.abs(rem500 - 500) > 0.001) return "ULTRA_UNIQUE";
+  if (rem1000 > 0.001 && Math.abs(rem1000 - 1000) > 0.001) return "HUNDREDS_500";
+  return "ROUND_1000";
+}
+
+function extractTokens_(desc) {
+  const stop = {
+    trf:1, transfer:1, ke:1, dari:1, via:1, bca:1, mybca:1, mbca:1, klikbca:1,
+    qris:1, qr:1, db:1, cr:1, cv:1, pt:1, tbk:1, ud:1, bayar:1, pembayaran:1,
+    topup:1, top:1, up:1, beli:1, transaksi:1, debit:1, kredit:1, ebanking:1,
+    tgl:1, tanggal:1, dan:1, di:1, yg:1, untuk:1, poket:1, setoran:1, awal:1,
+    masuk:1, keluar:1, biaya:1, txn:1, bif:1, fast:1, kartu:1, card:1, otomatis:1,
+    tarikan:1, payroll:1, pybca:1, ftscy:1, ftfva:1, ftmca:1, ref:1, no:1
+  };
+  const aliases = { tsel: "telkomsel", idm: "indomaret", fmi: "familymart", adm: "administrasi", kos: "kost", gepre: "geprek", kim: "kimia", wor: "world" };
+  const norm = String(desc || "")
+    .toLowerCase()
+    .replace(/go[\s-]+pay/g, "gopay")
+    .replace(/shopee[\s-]+pay/g, "shopeepay")
+    .replace(/bi[\s-]+fast/g, "bifast")
+    .replace(/[^a-z0-9]+/g, " ")
+    .trim();
+  if (!norm) return [];
+  const out = [];
+  const parts = norm.split(/\s+/);
+  for (let i = 0; i < parts.length; i++) {
+    let t = parts[i];
+    if (!t || t.length < 2) continue;
+    if (/^\d{4,}$/.test(t)) continue;
+    if (aliases[t]) t = aliases[t];
+    if (stop[t]) continue;
+    if (out.indexOf(t) === -1) out.push(t);
+  }
+  return out;
+}
+
+function hasCounterpartyOverlap_(descA, descB) {
+  const a = extractTokens_(descA);
+  const b = extractTokens_(descB);
+  if (!a.length || !b.length) return false;
+  for (let i = 0; i < a.length; i++) {
+    for (let j = 0; j < b.length; j++) {
+      if (a[i] === b[j]) return true;
+      const minLen = Math.min(a[i].length, b[j].length);
+      if (minLen >= 3 && (a[i].indexOf(b[j]) === 0 || b[j].indexOf(a[i]) === 0)) return true;
+    }
+  }
+  const ca = a.join("");
+  const cb = b.join("");
+  if (ca.length >= 5 && cb.length >= 5 && (ca.indexOf(cb) !== -1 || cb.indexOf(ca) !== -1)) return true;
+  return false;
+}
+
+function isCreditCardPayment_(desc) {
+  const s = String(desc || "").toLowerCase();
+  if (!s || /\bkartu\s+debit\b/.test(s)) return false;
+  return (
+    /\bkartu\s*kredit(?:\/pl)?\b/.test(s) ||
+    /\bbca\s*card\b/.test(s) ||
+    /\bcredit\s*card\s*(?:bill|payment|pay)\b/.test(s) ||
+    /\b(?:pelunasan|bayar|byr|pembayaran|tagihan|autodebet)\s+(?:kartu\s*kredit|cc)\b/.test(s) ||
+    /\bpembayaran\s*[-–]\s*(?:mybca|klikbca|m-bca|mbca|atm|terima\s*kasih)\b/.test(s) ||
+    /\bpayment\s*[-–]\s*thank\s*you\b/.test(s) ||
+    /\bcc\s*payment\b/.test(s)
+  );
+}
+
+function isCcInstallmentOrReversal_(desc) {
+  const u = String(desc || "").toUpperCase().trim();
+  if (!u) return false;
+  if (/\b(?:REVERSAL\s+CICILAN|REV\.?\s*CICILAN|KONVERSI\s+CICILAN|UBAH\s+CICILAN|INSTALLMENT\s+REV(?:ERSAL)?)\b/.test(u)) {
+    return true;
+  }
+  if (/^(?:BIAYA|BUNGA|DENDA|BEA|IURAN|ADMIN|FEE)\b/.test(u)) return false;
+  return /^(?:CICILAN\s+BCA|CICILAN\s+KE|PEMBATALAN\s+CICILAN|PERCEPATAN\s+CICILAN|PELUNASAN\s+CICILAN|INSTALLMENT\b)/.test(u);
+}
+
+function appendTransactions_(ss, items) {
+  const sheet = ss.getSheetByName(SHEET_NAMES.TRANSACT);
+  if (!sheet) return { status: "error", message: "Sheet TRANSACT tidak ditemukan." };
+
+  const lastRow = sheet.getLastRow();
+  let idxAllocPre = ensureTransactAllocationCol_(sheet);
+  const lastCol = Math.max(sheet.getLastColumn(), idxAllocPre + 1, 11);
+  const headers = sheet.getRange(1, 1, 1, lastCol).getValues()[0].map(h => String(h || "").trim());
+
+  const idxId = headers.indexOf("_id");
+  const idxCat = headers.indexOf("id_category");
+  const idxDesc = headers.indexOf("desc");
+  const idxType = headers.indexOf("type");
+  const idxDate = headers.indexOf("date");
+  const idxAmount = headers.indexOf("amount");
+  const idxSource = headers.indexOf("source");
+  const idxVal = headers.indexOf("validation_status");
+  const idxForex = headers.indexOf("forex_info");
+  const idxRef = headers.indexOf("ref_no");
+  const idxAlloc = headers.indexOf("allocation");
+  const activeSession = getContextSession_();
+
+  let maxId = 0;
+  const existingPool = [];
+
+  if (lastRow >= 2) {
+    const existing = sheet.getRange(2, 1, lastRow - 1, lastCol).getValues();
+    for (let i = 0; i < existing.length; i++) {
+      const r = existing[i];
+      const idVal = Number(r[idxId]);
+      if (!isNaN(idVal) && idVal > maxId) maxId = idVal;
+      existingPool.push({
+        id: idVal || ("row_" + i),
+        type: Number(r[idxType]),
+        amount: Number(r[idxAmount]) || 0,
+        dayIndex: toWibDayIndex_(r[idxDate]),
+        desc: String(r[idxDesc] || ""),
+        refNo: idxRef !== -1 && r[idxRef] ? String(r[idxRef]).trim() : "",
+        consumed: false
+      });
+    }
+  }
+
+  const newRows = [];
+  let skipped = 0;
+  let skippedCc = 0;
+
+  for (let i = 0; i < items.length; i++) {
+    const it = items[i];
+    const refNo = it.ref_no ? String(it.ref_no).trim() : "";
+    const forceInsert = Boolean(it.force_insert);
+    const itType = Number(it.type !== undefined ? it.type : 0);
+    const itAmount = Number(it.amount || 0);
+    const itDay = toWibDayIndex_(it.date || Date.now());
+    const itActualDay = it.actual_date ? toWibDayIndex_(it.actual_date) : itDay;
+    const itDesc = String(it.desc || "");
+    const specificity = getAmountSpecificity_(itAmount);
+
+    if (!forceInsert && (it.is_cc_payment || it.is_cc_installment || it.is_cc_reversal || isCreditCardPayment_(itDesc) || isCcInstallmentOrReversal_(itDesc))) {
+      skippedCc++;
+      continue;
+    }
+
+    let matchedEx = null;
+    if (!forceInsert) {
+      for (let j = 0; j < existingPool.length; j++) {
+        const ex = existingPool[j];
+        if (ex.consumed) continue;
+
+        // 1. Exact ref_no
+        if (refNo && ex.refNo && refNo === ex.refNo) {
+          matchedEx = ex;
+          break;
+        }
+        if (ex.type !== itType) continue;
+        if (!isAmountSame_(itAmount, ex.amount)) continue;
+        if (ex.dayIndex === null || itDay === null) continue;
+
+        const diff1 = Math.abs(itDay - ex.dayIndex);
+        const diff2 = itActualDay !== null ? Math.abs(itActualDay - ex.dayIndex) : 9999;
+        const dayDiff = Math.min(diff1, diff2);
+        if (dayDiff > 3) continue;
+
+        // 2. Nominal + Tanggal (±2 hari) + Lawan transaksi cocok
+        if (dayDiff <= 2 && hasCounterpartyOverlap_(itDesc, ex.desc)) {
+          matchedEx = ex;
+          break;
+        }
+        // 3. Digit akhir unik (ratusan non-500, puluhan, satuan, sen) dalam ±3 hari
+        if (specificity === "ULTRA_UNIQUE" && dayDiff <= 3) {
+          matchedEx = ex;
+          break;
+        }
+        // 4. Ratusan kelipatan 500 dalam ±1 hari
+        if (specificity === "HUNDREDS_500" && dayDiff <= 1) {
+          matchedEx = ex;
+          break;
+        }
+        // 5. Tanggal sama persis + nominal sama (mencegah lebih baik)
+        if (dayDiff === 0) {
+          matchedEx = ex;
+          break;
+        }
+      }
+    }
+
+    if (matchedEx) {
+      matchedEx.consumed = true;
+      skipped++;
+      continue;
+    }
+
+    maxId++;
+    const rowArr = new Array(headers.length).fill("");
+    if (idxId !== -1) rowArr[idxId] = maxId;
+    if (idxCat !== -1) rowArr[idxCat] = Number(it.id_category || 39);
+    if (idxDesc !== -1) rowArr[idxDesc] = itDesc;
+    if (idxType !== -1) rowArr[idxType] = itType;
+    if (idxDate !== -1) rowArr[idxDate] = Number(it.date || Date.now());
+    if (idxAmount !== -1) rowArr[idxAmount] = itAmount;
+    if (idxSource !== -1) rowArr[idxSource] = String(it.source || "Web App");
+    if (idxVal !== -1) rowArr[idxVal] = String(it.validation_status || "MANUAL");
+    if (idxForex !== -1) rowArr[idxForex] = String(it.forex_info || "");
+    if (idxRef !== -1) rowArr[idxRef] = refNo;
+    if (idxAlloc !== -1) {
+      let allocVal = normalizeAllocationServer_(it.allocation);
+      if (!allocVal && itType === 0) {
+        const itMs = Number(it.date || Date.now());
+        allocVal = resolveContextAllocationServer_(activeSession, itMs, Number(it.id_category || 39), itDesc);
+      }
+      rowArr[idxAlloc] = allocVal === "SELF" ? "" : allocVal;
+    }
+    newRows.push(rowArr);
+
+    // Note: Do NOT add newly inserted rows of THIS batch to existingPool so two legitimate
+    // identical same-day rows (e.g. 2x Flazz 100k in a fresh statement) both get inserted.
+    // If the same refNo appears twice inside the same request, block it via refNo check only:
+    if (refNo) {
+      existingPool.push({
+        id: maxId,
+        type: -99, // won't block distinct same-day legit rows, ONLY exact refNo repeats
+        amount: -1,
+        dayIndex: null,
+        desc: "",
+        refNo: refNo,
+        consumed: false
+      });
+    }
+  }
+
+  if (newRows.length > 0) {
+    sheet.getRange(lastRow + 1, 1, newRows.length, headers.length).setValues(newRows);
+  }
+
+  const skipNotes = [];
+  if (skipped) skipNotes.push(skipped + " duplikat dilewati");
+  if (skippedCc) skipNotes.push(skippedCc + " pelunasan CC dilewati");
+  return {
+    status: "ok",
+    inserted: newRows.length,
+    skipped: skipped,
+    skippedCc: skippedCc,
+    message: newRows.length + " transaksi ditambahkan" + (skipNotes.length ? " (" + skipNotes.join(", ") + ")" : "")
+  };
+}
+
+function deleteSingleTransaction_(ss, txId) {
+  const sheet = ss.getSheetByName(SHEET_NAMES.TRANSACT);
+  if (!sheet) return { status: "error", message: "Sheet TRANSACT tidak ditemukan." };
+  const lastRow = sheet.getLastRow();
+  if (lastRow < 2) return { status: "error", message: "Data kosong." };
+
+  const ids = sheet.getRange(2, 1, lastRow - 1, 1).getValues();
+  for (let i = 0; i < ids.length; i++) {
+    if (String(ids[i][0]).trim() === txId) {
+      sheet.deleteRow(i + 2);
+      return { status: "ok", message: "Transaksi #" + txId + " dihapus." };
+    }
+  }
+  return { status: "error", message: "Transaksi #" + txId + " tidak ditemukan." };
+}
+
+function batchDeleteTransactions_(ss, idList) {
+  const sheet = ss.getSheetByName(SHEET_NAMES.TRANSACT);
+  if (!sheet) return { status: "error", message: "Sheet TRANSACT tidak ditemukan." };
+  const lastRow = sheet.getLastRow();
+  if (lastRow < 2) return { status: "error", message: "Data kosong." };
+
+  const targetSet = {};
+  (idList || []).forEach(id => {
+    const k = String(id || "").trim();
+    if (k) targetSet[k] = true;
+  });
+
+  const ids = sheet.getRange(2, 1, lastRow - 1, 1).getValues();
+  const rowsToDelete = [];
+  const deletedIds = [];
+  for (let i = 0; i < ids.length; i++) {
+    const curId = String(ids[i][0]).trim();
+    if (curId && targetSet[curId]) {
+      rowsToDelete.push(i + 2);
+      deletedIds.push(Number(curId) || curId);
+    }
+  }
+
+  // Delete strictly from bottom to top so row numbers never shift
+  rowsToDelete.sort((a, b) => b - a);
+  for (let j = 0; j < rowsToDelete.length; j++) {
+    sheet.deleteRow(rowsToDelete[j]);
+  }
+
+  return {
+    status: "ok",
+    deleted: rowsToDelete.length,
+    deletedIds: deletedIds,
+    message: rowsToDelete.length + " transaksi dihapus."
+  };
+}
+
+function writeCashPosition_(ss, payload) {
+  let sheet = ss.getSheetByName(SHEET_NAMES.CASH_POSITION);
+  if (!sheet) {
+    sheet = ss.insertSheet(SHEET_NAMES.CASH_POSITION);
+    sheet.appendRow(["updated_at", "saldo_bca", "tagihan_cc", "aktual_cash", "keterangan", "cash_rdn"]);
+  }
+
+  const lastCol = Math.max(sheet.getLastColumn(), 5);
+  const headers = sheet.getRange(1, 1, 1, lastCol).getValues()[0].map(h => String(h || "").trim().toLowerCase());
+  const idxUpdated = headers.indexOf("updated_at") !== -1 ? headers.indexOf("updated_at") : 0;
+  const idxBca = headers.indexOf("saldo_bca") !== -1 ? headers.indexOf("saldo_bca") : 1;
+  const idxCc = headers.indexOf("tagihan_cc") !== -1 ? headers.indexOf("tagihan_cc") : 2;
+  const idxAktual = headers.indexOf("aktual_cash") !== -1 ? headers.indexOf("aktual_cash") : 3;
+  const idxKet = headers.indexOf("keterangan") !== -1 ? headers.indexOf("keterangan") : 4;
+  let idxRdn = headers.indexOf("cash_rdn");
+  if (idxRdn === -1) {
+    idxRdn = lastCol;
+    sheet.getRange(1, idxRdn + 1).setValue("cash_rdn");
+  }
+
+  const props = PropertiesService.getScriptProperties();
+  const prevRdn = Number(props.getProperty("LAST_CASH_RDN")) || 0;
+  const saldoBca = Number(payload.saldo_bca) || 0;
+  const cashRdn = payload.cash_rdn !== undefined && payload.cash_rdn !== "" ? (Number(payload.cash_rdn) || 0) : prevRdn;
+  const tagihanCc = Number(payload.tagihan_cc) || 0;
+  const aktualCash = saldoBca + cashRdn - tagihanCc;
+  const keterangan = String(payload.keterangan || "Manual Update Web");
+  const nowStr = Utilities.formatDate(new Date(), "Asia/Jakarta", "dd/MM/yyyy HH:mm") + " WIB";
+
+  props.setProperty("LAST_CASH_RDN", String(cashRdn));
+  props.setProperty("LAST_CASH_RDN_TS", String(Date.now()));
+
+  const totalCols = Math.max(lastCol, idxRdn + 1);
+  const rowArr = new Array(totalCols).fill("");
+  rowArr[idxUpdated] = nowStr;
+  rowArr[idxBca] = saldoBca;
+  rowArr[idxCc] = tagihanCc;
+  rowArr[idxAktual] = aktualCash;
+  rowArr[idxKet] = keterangan;
+  rowArr[idxRdn] = cashRdn;
+
+  const nextRow = sheet.getLastRow() + 1;
+  sheet.getRange(nextRow, idxUpdated + 1).setNumberFormat("@");
+  sheet.getRange(nextRow, 1, 1, totalCols).setValues([rowArr]);
+
+  const anchorSheet = ss.getSheetByName(SHEET_NAMES.CASH_ANCHORS);
+  if (payload.update_anchors !== false && anchorSheet && anchorSheet.getLastRow() >= 2) {
+    const anchorMs = Number(payload.anchor_date_ms) || Date.now();
+    upsertCashAnchorsInternal_(ss, [
+      { account: "BCA", anchor_date_ms: anchorMs, anchor_amount: saldoBca, note: keterangan },
+      { account: "RDN", anchor_date_ms: anchorMs, anchor_amount: cashRdn, note: keterangan },
+      { account: "CC", anchor_date_ms: anchorMs, anchor_amount: tagihanCc, note: keterangan }
+    ]);
+  }
+
+  return {
+    status: "ok",
+    data: {
+      updated_at: nowStr,
+      saldo_bca: saldoBca,
+      cash_rdn: cashRdn,
+      tagihan_cc: tagihanCc,
+      aktual_cash: aktualCash,
+      keterangan: keterangan
+    },
+    cashAnchors: readCashAnchors_(ss),
+    message: "Posisi likuiditas berhasil diperbarui."
+  };
+}
+
+function canonicalPeriodKey_(rawVal) {
+  if (rawVal instanceof Date) {
+    const y = rawVal.getFullYear();
+    const m = String(rawVal.getMonth() + 1).padStart(2, "0");
+    return y + "-" + m;
+  }
+  const num = Number(rawVal);
+  if (isFinite(num) && num > 100000000000) {
+    const d = new Date(num);
+    return d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0");
+  }
+  const s = String(rawVal || "").trim().toLowerCase();
+  const ym = s.match(/^(20\d{2})[-/](\d{1,2})/);
+  if (ym) return ym[1] + "-" + String(parseInt(ym[2], 10)).padStart(2, "0");
+
+  const months = {
+    januari: 1, january: 1, jan: 1,
+    februari: 2, february: 2, feb: 2,
+    maret: 3, march: 3, mar: 3,
+    april: 4, apr: 4,
+    mei: 5, may: 5,
+    juni: 6, june: 6, jun: 6,
+    juli: 7, july: 7, jul: 7,
+    agustus: 8, august: 8, agu: 8, aug: 8,
+    september: 9, sep: 9,
+    oktober: 10, october: 10, okt: 10, oct: 10,
+    november: 11, nov: 11,
+    desember: 12, december: 12, des: 12, dec: 12
+  };
+  const yMatch = s.match(/(20\d{2})/);
+  if (yMatch) {
+    for (const k in months) {
+      if (s.indexOf(k) !== -1) {
+        return yMatch[1] + "-" + String(months[k]).padStart(2, "0");
+      }
+    }
+  }
+  return s;
+}
+
+function isMutualFundSymbol_(sym) {
+  const s = String(sym || "").toUpperCase().trim();
+  // Hanya Reksa Dana Bibit (RD:/MF:) yang dipisahkan dari slot Stockbit (Stocks + OBL: FR Bonds)
+  return s.indexOf("RD:") === 0 || s.indexOf("MF:") === 0;
+}
+
+function formatCleanDateStr_(rawVal) {
+  if (rawVal instanceof Date) {
+    return Utilities.formatDate(rawVal, "Asia/Jakarta", "dd/MM/yyyy");
+  }
+  const num = Number(rawVal);
+  if (isFinite(num) && num > 100000000000) {
+    return Utilities.formatDate(new Date(num), "Asia/Jakarta", "dd/MM/yyyy");
+  }
+  return String(rawVal || "").trim();
+}
+
+function upsertStockPeriodData_(ss, periodStr, payload) {
+  const broker = String(payload.broker || "STOCKBIT").toUpperCase();
+  const targetKey = canonicalPeriodKey_(periodStr);
+
+  if (Array.isArray(payload.portfolioRows) && payload.portfolioRows.length > 0) {
+    // Deduplicate incoming rows by symbol first
+    const dedupNewMap = {};
+    const dedupNewRows = [];
+    payload.portfolioRows.forEach(r => {
+      const sym = String(r.symbol || "").toUpperCase().trim();
+      if (!sym || sym === "IDR") return;
+      dedupNewMap[sym] = [
+        periodStr, Number(r.timestamp || Date.now()), String(r.symbol || ""),
+        Number(r.qty || 0), Number(r.avg_price || 0), Number(r.last_price || 0),
+        Number(r.buy_value || 0), Number(r.market_value || 0),
+        Number(r.unrealized_rp || 0), Number(r.unrealized_pct || 0),
+        Number(r.total_modal || 0), Number(r.total_aset || 0),
+        Number(r.total_unrealized_rp || 0), Number(r.equity_nab || 0)
+      ];
+    });
+    for (const k in dedupNewMap) dedupNewRows.push(dedupNewMap[k]);
+
+    replacePortfolioAssetClassRows_(
+      ss,
+      SHEET_NAMES.STOCK_PORTFOLIO,
+      ["period_str", "timestamp", "symbol", "qty", "avg_price", "last_price", "buy_value", "market_value", "unrealized_rp", "unrealized_pct", "total_modal", "total_aset", "total_unrealized_rp", "equity_nab"],
+      periodStr,
+      broker,
+      dedupNewRows
+    );
+
+    // Advance LATEST_OFFICIAL_SOA_YM anchor when an official Stockbit SOA is uploaded
+    if (broker === "STOCKBIT" && /^20\d{2}-\d{2}$/.test(targetKey)) {
+      const props = PropertiesService.getScriptProperties();
+      const prevAnchor = props.getProperty("LATEST_OFFICIAL_SOA_YM") || readSettings_(ss).anchor_soa_ym || "2026-10";
+      if (targetKey >= prevAnchor) {
+        props.setProperty("LATEST_OFFICIAL_SOA_YM", targetKey);
+      }
+    }
+  }
+
+  if (Array.isArray(payload.transactionRows) && payload.transactionRows.length > 0) {
+    mergeSoaTransactionsPreservingTc_(
+      ss,
+      SHEET_NAMES.STOCK_TRANSACTIONS,
+      ["period_str", "date_str", "category", "description", "amount"],
+      periodStr,
+      payload.transactionRows.map(r => [
+        periodStr, formatCleanDateStr_(r.date_str), String(r.category || ""),
+        String(r.description || ""), Number(r.amount || 0)
+      ])
+    );
+  }
+
+  if (Array.isArray(payload.cashflowRows) && payload.cashflowRows.length > 0) {
+    replacePeriodRows_(
+      ss,
+      SHEET_NAMES.STOCKBIT_CASHFLOW,
+      ["period_str", "date_str", "timestamp", "category", "amount"],
+      periodStr,
+      payload.cashflowRows.map(r => [
+        periodStr, formatCleanDateStr_(r.date_str), Number(r.timestamp || Date.now()),
+        String(r.category || ""), Number(r.amount || 0)
+      ])
+    );
+  }
+
+  return {
+    status: "ok",
+    message: "Rekonsiliasi " + broker + " periode " + periodStr + " berhasil (data TC tetap terjaga & bebas duplikat)."
+  };
+}
+
+function replacePortfolioAssetClassRows_(ss, sheetName, defaultHeaders, periodStr, broker, newRows) {
+  let sheet = ss.getSheetByName(sheetName);
+  if (!sheet) {
+    sheet = ss.insertSheet(sheetName);
+    sheet.appendRow(defaultHeaders);
+  }
+  const lastRow = sheet.getLastRow();
+  const lastCol = Math.max(sheet.getLastColumn(), defaultHeaders.length);
+  const targetIsBibit = broker === "BIBIT";
+  const targetKey = canonicalPeriodKey_(periodStr);
+
+  if (lastRow >= 2) {
+    const allValues = sheet.getRange(2, 1, lastRow - 1, lastCol).getValues();
+    // Keep non-matching periods + opposite asset class; ALSO deduplicate kept rows per (period, symbol)
+    const keptMap = {};
+    const keptOrder = [];
+    allValues.forEach(row => {
+      const pKey = canonicalPeriodKey_(row[0]);
+      const sym = String(row[2] || "").toUpperCase().trim();
+      if (!sym) return;
+      const samePeriod = pKey === targetKey;
+      const rowIsMf = isMutualFundSymbol_(sym);
+      if (samePeriod && (targetIsBibit ? rowIsMf : !rowIsMf)) {
+        return; // replace this slot with reconciled SOA rows
+      }
+      const uKey = pKey + "::" + sym;
+      if (!keptMap[uKey]) keptOrder.push(uKey);
+      keptMap[uKey] = row.slice(0, defaultHeaders.length);
+    });
+    const keptRows = keptOrder.map(k => keptMap[k]);
+    sheet.getRange(2, 1, lastRow - 1, lastCol).clearContent();
+    const merged = keptRows.concat(newRows);
+    if (merged.length > 0) {
+      sheet.getRange(2, 1, merged.length, 1).setNumberFormat("@");
+      sheet.getRange(2, 1, merged.length, defaultHeaders.length).setValues(merged);
+    }
+  } else if (newRows.length > 0) {
+    sheet.getRange(2, 1, newRows.length, 1).setNumberFormat("@");
+    sheet.getRange(2, 1, newRows.length, defaultHeaders.length).setValues(newRows);
+  }
+}
+
+/**
+ * Merges SOA transactions into STOCK_TRANSACTIONS while PRESERVING all Trade Confirmation (TC) rows!
+ * SOA trades that already exist in TC (matching Ref # or Date+Category+Symbol+Amount) are skipped.
+ */
+function mergeSoaTransactionsPreservingTc_(ss, sheetName, defaultHeaders, periodStr, newRows) {
+  let sheet = ss.getSheetByName(sheetName);
+  if (!sheet) {
+    sheet = ss.insertSheet(sheetName);
+    sheet.appendRow(defaultHeaders);
+  }
+  const lastRow = sheet.getLastRow();
+  const lastCol = Math.max(sheet.getLastColumn(), defaultHeaders.length);
+  const targetKey = canonicalPeriodKey_(periodStr);
+
+  const keptRows = [];
+  const tcSignatures = {};
+  const tcRefs = {};
+
+  if (lastRow >= 2) {
+    const allValues = sheet.getRange(2, 1, lastRow - 1, lastCol).getValues();
+    allValues.forEach(row => {
+      const pKey = canonicalPeriodKey_(row[0]);
+      const cleanDate = formatCleanDateStr_(row[1]);
+      const cat = String(row[2] || "").trim();
+      const desc = String(row[3] || "");
+      const amt = Number(row[4]) || 0;
+      const isTcRow = /TC\s+Ref:|\[TC\]/i.test(desc);
+      const isDivEmailRow = /\(Dividen Email\)|\(Bibit Ref:|\(WD Ref:|\(WD Email\)/i.test(desc);
+
+      if (pKey !== targetKey) {
+        keptRows.push([String(row[0] || ""), cleanDate, cat, desc, amt]);
+      } else if (isTcRow) {
+        // Always keep Trade Confirmation rows as primary source
+        keptRows.push([periodStr, cleanDate, cat, desc, amt]);
+        const refM = desc.match(/Ref:\s*(\d{5,8})/i);
+        if (refM) tcRefs[refM[1]] = true;
+        const symM = desc.match(/saham\s+([A-Z]{4})/i);
+        if (symM) {
+          tcSignatures[cleanDate + "|" + cat + "|" + symM[1].toUpperCase() + "|" + Math.round(amt)] = true;
+        }
+      } else if (isDivEmailRow) {
+        // Keep Email-synced Dividend rows unless SOA provides the same date+amount dividend
+        keptRows.push([periodStr, cleanDate, cat, desc, amt]);
+        tcSignatures["DIV|" + cleanDate + "|" + Math.round(amt)] = true;
+      }
+    });
+  }
+
+  // Only append SOA rows that are NOT already covered by TC
+  const filteredNew = newRows.filter(nr => {
+    const cleanDate = String(nr[1] || "");
+    const cat = String(nr[2] || "").trim();
+    const desc = String(nr[3] || "");
+    const amt = Number(nr[4]) || 0;
+    const refM = desc.match(/Ref:\s*(\d{5,8})/i);
+    if (refM && tcRefs[refM[1]]) return false;
+    const symM = desc.match(/saham\s+([A-Z]{4})/i);
+    if (symM) {
+      const sig = cleanDate + "|" + cat + "|" + symM[1].toUpperCase() + "|" + Math.round(amt);
+      if (tcSignatures[sig]) return false;
+    }
+    if (/dividen/i.test(cat) || /\bDividend\b/i.test(desc)) {
+      if (tcSignatures["DIV|" + cleanDate + "|" + Math.round(amt)]) return false;
+    }
+    return true;
+  });
+
+  if (lastRow >= 2) {
+    sheet.getRange(2, 1, lastRow - 1, lastCol).clearContent();
+  }
+  const merged = keptRows.concat(filteredNew);
+  if (merged.length > 0) {
+    sheet.getRange(2, 1, merged.length, 2).setNumberFormat("@");
+    sheet.getRange(2, 1, merged.length, defaultHeaders.length).setValues(merged);
+  }
+}
+
+function replacePeriodRows_(ss, sheetName, defaultHeaders, periodStr, newRows) {
+  let sheet = ss.getSheetByName(sheetName);
+  if (!sheet) {
+    sheet = ss.insertSheet(sheetName);
+    sheet.appendRow(defaultHeaders);
+  }
+  const lastRow = sheet.getLastRow();
+  const lastCol = Math.max(sheet.getLastColumn(), defaultHeaders.length);
+  const targetKey = canonicalPeriodKey_(periodStr);
+
+  if (lastRow >= 2) {
+    const allValues = sheet.getRange(2, 1, lastRow - 1, lastCol).getValues();
+    const keptRows = allValues.filter(row => canonicalPeriodKey_(row[0]) !== targetKey);
+    sheet.getRange(2, 1, lastRow - 1, lastCol).clearContent();
+    const merged = keptRows.concat(newRows);
+    if (merged.length > 0) {
+      sheet.getRange(2, 1, merged.length, 2).setNumberFormat("@");
+      sheet.getRange(2, 1, merged.length, defaultHeaders.length).setValues(merged);
+    }
+  } else if (newRows.length > 0) {
+    sheet.getRange(2, 1, newRows.length, 2).setNumberFormat("@");
+    sheet.getRange(2, 1, newRows.length, defaultHeaders.length).setValues(newRows);
+  }
+}
+
+
+// ==================== STANDALONE SPREADSHEET FALLBACK ====================
+function getAppSpreadsheet_() {
+  const active = SpreadsheetApp.getActiveSpreadsheet();
+  if (active) return active;
+  const props = PropertiesService.getScriptProperties();
+  const savedId = props.getProperty("SPREADSHEET_ID");
+  if (savedId) return SpreadsheetApp.openById(savedId);
+  const names = ["DB_Keuangan_Rifqi", "DB_Keuangan_Laura"];
+  for (let i = 0; i < names.length; i++) {
+    const files = DriveApp.getFilesByName(names[i]);
+    if (files.hasNext()) {
+      const id = files.next().getId();
+      props.setProperty("SPREADSHEET_ID", id);
+      return SpreadsheetApp.openById(id);
+    }
+  }
+  throw new Error("Spreadsheet database tidak ditemukan. Isi Script Property SPREADSHEET_ID.");
+}
+
+// ==================== EXTERNAL AI PROXY (OPENROUTER / DEEPSEEK / GROQ) ====================
+function getAiConfigInternal_() {
+  const props = PropertiesService.getScriptProperties();
+  const apiKey = String(props.getProperty("AI_API_KEY") || props.getProperty("DEEPSEEK_API_KEY") || "").trim();
+  const provider = String(props.getProperty("AI_PROVIDER") || "openrouter").trim().toLowerCase();
+  const apiUrl = String(props.getProperty("AI_API_URL") || "https://openrouter.ai/api/v1/chat/completions").trim();
+  const model = String(props.getProperty("AI_MODEL") || "nvidia/nemotron-3-ultra-550b-a55b:free").trim();
+  return { apiKey, provider, apiUrl, model };
+}
+
+function getAiConfigPublic_() {
+  const cfg = getAiConfigInternal_();
+  return {
+    configured: Boolean(cfg.apiKey),
+    provider: cfg.provider,
+    apiUrl: cfg.apiUrl,
+    model: cfg.model
+  };
+}
+
+function saveAiConfig_(payload) {
+  const props = PropertiesService.getScriptProperties();
+  const apiKey = String(payload.apiKey || "").trim();
+  const provider = String(payload.provider || "openrouter").trim().toLowerCase();
+  const apiUrl = String(payload.apiUrl || "https://openrouter.ai/api/v1/chat/completions").trim();
+  const model = String(payload.model || "nvidia/nemotron-3-ultra-550b-a55b:free").trim();
+
+  if (payload.clearKey === true) {
+    props.deleteProperty("AI_API_KEY");
+    props.deleteProperty("DEEPSEEK_API_KEY");
+  } else if (apiKey) {
+    props.setProperty("AI_API_KEY", apiKey);
+  }
+
+  props.setProperty("AI_PROVIDER", provider);
+  props.setProperty("AI_API_URL", apiUrl);
+  props.setProperty("AI_MODEL", model);
+
+  return {
+    status: "ok",
+    data: getAiConfigPublic_(),
+    message: payload.clearKey ? "API Key AI dihapus." : "Pengaturan AI (" + model + ") tersimpan aman di server."
+  };
+}
+
+function callExternalAiChat_(payload) {
+  const cfg = getAiConfigInternal_();
+  if (!cfg.apiKey) {
+    return {
+      status: "error",
+      code: "AI_NOT_CONFIGURED",
+      message: "API Key AI belum diatur. Klik ikon gear di header chat AI untuk memasukkan API key."
+    };
+  }
+
+  const systemPrompt = String(payload.systemPrompt || "");
+  const messagesIn = Array.isArray(payload.messages) ? payload.messages : [];
+  if (!messagesIn.length) {
+    return { status: "error", message: "Pesan AI kosong." };
+  }
+
+  const fullMessages = [];
+  if (systemPrompt) {
+    fullMessages.push({ role: "system", content: systemPrompt });
+  }
+  messagesIn.forEach(m => {
+    const role = m && m.role === "assistant" ? "assistant" : "user";
+    const content = String((m && m.content) || "");
+    if (content) fullMessages.push({ role: role, content: content });
+  });
+
+  const body = {
+    model: String(payload.model || cfg.model || "nvidia/nemotron-3-ultra-550b-a55b:free"),
+    messages: fullMessages,
+    temperature: typeof payload.temperature === "number" ? payload.temperature : 0.4,
+    stream: false
+  };
+
+  const headers = {
+    "Authorization": "Bearer " + cfg.apiKey,
+    "Content-Type": "application/json"
+  };
+
+  if (cfg.apiUrl.indexOf("openrouter.ai") !== -1) {
+    headers["HTTP-Referer"] = "https://personalfinance-2980b.web.app";
+    headers["X-Title"] = "Personal Finance";
+  }
+
+  try {
+    const res = UrlFetchApp.fetch(cfg.apiUrl, {
+      method: "post",
+      headers: headers,
+      payload: JSON.stringify(body),
+      muteHttpExceptions: true
+    });
+
+    const code = res.getResponseCode();
+    const txt = res.getContentText();
+    let json = null;
+    try {
+      json = JSON.parse(txt);
+    } catch (_) {}
+
+    if (code < 200 || code >= 300) {
+      const errMsg = (json && json.error && (json.error.message || json.error)) || ("HTTP " + code + ": " + txt.slice(0, 180));
+      return {
+        status: "error",
+        code: "AI_UPSTREAM_ERROR",
+        message: "Error dari " + cfg.provider + " (" + code + "): " + errMsg
+      };
+    }
+
+    const reply =
+      json &&
+      json.choices &&
+      json.choices[0] &&
+      json.choices[0].message &&
+      json.choices[0].message.content
+        ? String(json.choices[0].message.content)
+        : "";
+
+    if (!reply) {
+      return { status: "error", message: "Respon kosong dari server AI." };
+    }
+
+    return {
+      status: "ok",
+      data: {
+        text: reply,
+        provider: cfg.provider,
+        model: (json && json.model) || body.model
+      }
+    };
+  } catch (err) {
+    return {
+      status: "error",
+      message: "Gagal menghubungi server AI: " + err.message
+    };
+  }
+}
+
+
+// ==================== ANCHOR-BASED DYNAMIC LIVE CASH ENGINE (v2.16) ====================
+function readCashAnchors_(ss) {
+  const out = { BCA: null, RDN: null, CC: null };
+  const sheet = ss.getSheetByName(SHEET_NAMES.CASH_ANCHORS);
+  if (!sheet || sheet.getLastRow() < 2) return out;
+  const rows = readSheetObjects_(ss, SHEET_NAMES.CASH_ANCHORS);
+  rows.forEach(r => {
+    const acc = String(r.account || "").toUpperCase().trim();
+    if (acc !== "BCA" && acc !== "RDN" && acc !== "CC") return;
+    const ms = Number(r.anchor_date_ms) || 0;
+    if (ms <= 0) return;
+    out[acc] = {
+      account: acc,
+      anchor_date_ms: ms,
+      anchor_date_str: String(r.anchor_date_str || ""),
+      anchor_amount: Math.round(Number(r.anchor_amount) || 0),
+      note: String(r.note || ""),
+      updated_at: String(r.updated_at || "")
+    };
+  });
+  return out;
+}
+
+function upsertCashAnchorsInternal_(ss, items) {
+  const headers = ["account", "anchor_date_ms", "anchor_date_str", "anchor_amount", "note", "updated_at"];
+  let sheet = ss.getSheetByName(SHEET_NAMES.CASH_ANCHORS);
+  if (!sheet) {
+    sheet = ss.insertSheet(SHEET_NAMES.CASH_ANCHORS);
+    sheet.appendRow(headers);
+  }
+
+  const nowStr = Utilities.formatDate(new Date(), "Asia/Jakarta", "dd/MM/yyyy HH:mm") + " WIB";
+  const current = readCashAnchors_(ss);
+  const props = PropertiesService.getScriptProperties();
+
+  (items || []).forEach(it => {
+    if (!it) return;
+    const acc = String(it.account || "").toUpperCase().trim();
+    if (acc !== "BCA" && acc !== "RDN" && acc !== "CC") return;
+    const ms = Number(it.anchor_date_ms) || Date.now();
+    const amt = Math.round(Number(it.anchor_amount) || 0);
+    const dateStr = Utilities.formatDate(new Date(ms), "Asia/Jakarta", "dd/MM/yyyy HH:mm") + " WIB";
+    const note = String(it.note || "Anchor Web");
+
+    current[acc] = {
+      account: acc,
+      anchor_date_ms: ms,
+      anchor_date_str: dateStr,
+      anchor_amount: amt,
+      note: note,
+      updated_at: nowStr
+    };
+
+    if (acc === "RDN") {
+      props.setProperty("LAST_CASH_RDN", String(amt));
+      props.setProperty("LAST_CASH_RDN_TS", String(ms));
+    }
+  });
+
+  const order = ["BCA", "RDN", "CC"];
+  const matrix = [];
+  order.forEach(k => {
+    if (current[k]) {
+      const c = current[k];
+      matrix.push([c.account, c.anchor_date_ms, c.anchor_date_str, c.anchor_amount, c.note, c.updated_at]);
+    }
+  });
+
+  const lastRow = sheet.getLastRow();
+  if (lastRow >= 2) {
+    sheet.getRange(2, 1, lastRow - 1, headers.length).clearContent();
+  }
+  if (matrix.length > 0) {
+    sheet.getRange(2, 3, matrix.length, 1).setNumberFormat("@");
+    sheet.getRange(2, 6, matrix.length, 1).setNumberFormat("@");
+    sheet.getRange(2, 1, matrix.length, headers.length).setValues(matrix);
+  }
+
+  return current;
+}
+
+function saveCashAnchors_(ss, payload) {
+  const items = Array.isArray(payload.anchors) ? payload.anchors : [];
+  if (!items.length) {
+    return { status: "error", message: "Data anchor tidak boleh kosong." };
+  }
+
+  const updatedAnchors = upsertCashAnchorsInternal_(ss, items);
+  const transactions = readSheetObjects_(ss, SHEET_NAMES.TRANSACT);
+  const stockTransactions = readSheetObjects_(ss, SHEET_NAMES.STOCK_TRANSACTIONS);
+  const cashTransfers = readCashTransfers_(ss);
+  const latestCashPos = readLatestCashPosition_(ss);
+  const livePos = computeLiveCashPositionServer_(
+    updatedAnchors,
+    latestCashPos,
+    transactions,
+    stockTransactions,
+    cashTransfers,
+    readSettings_(ss)
+  );
+
+  writeCashPosition_(ss, {
+    saldo_bca: livePos.saldo_bca,
+    cash_rdn: livePos.cash_rdn,
+    tagihan_cc: livePos.tagihan_cc,
+    keterangan: String(payload.note || (items[0] && items[0].note) || "Kunci Anchor Saldo"),
+    update_anchors: false
+  });
+
+  return {
+    status: "ok",
+    data: {
+      cashAnchors: updatedAnchors,
+      cashPosition: livePos
+    },
+    message: "Anchor saldo dikunci & saldo live dihitung ulang."
+  };
+}
+
+function readCashTransfers_(ss) {
+  const sheet = ss.getSheetByName(SHEET_NAMES.CASH_TRANSFERS);
+  if (!sheet || sheet.getLastRow() < 2) return [];
+  const rows = readSheetObjects_(ss, SHEET_NAMES.CASH_TRANSFERS);
+  return rows
+    .map(r => ({
+      date_ms: Number(r.date_ms) || 0,
+      date_str: String(r.date_str || ""),
+      kind: String(r.kind || "").toUpperCase().trim(),
+      amount: Math.round(Number(r.amount) || 0),
+      desc: String(r.desc || ""),
+      ref_no: String(r.ref_no || ""),
+      source: String(r.source || "")
+    }))
+    .filter(r => r.date_ms > 0 && r.amount > 0);
+}
+
+function addCashTransfer_(ss, payload) {
+  const items = Array.isArray(payload.items) ? payload.items : [payload];
+  const headers = ["date_ms", "date_str", "kind", "amount", "desc", "ref_no", "source"];
+  let sheet = ss.getSheetByName(SHEET_NAMES.CASH_TRANSFERS);
+  if (!sheet) {
+    sheet = ss.insertSheet(SHEET_NAMES.CASH_TRANSFERS);
+    sheet.appendRow(headers);
+  }
+
+  const existing = readCashTransfers_(ss);
+  const existingRefs = {};
+  const existingDayAmts = {};
+  existing.forEach(e => {
+    if (e.ref_no) existingRefs[e.ref_no] = true;
+    const dayKey = String(Math.floor((e.date_ms + 7 * 3600 * 1000) / 86400000));
+    existingDayAmts[e.kind + "|" + dayKey + "|" + e.amount] = true;
+  });
+
+  const toAppend = [];
+  items.forEach(it => {
+    const dtMs = Number(it.date_ms) || Date.now();
+    const kind = String(it.kind || "CC_PAYMENT").toUpperCase().trim();
+    const amt = Math.round(Number(it.amount) || 0);
+    if (amt <= 0) return;
+    const refNo = String(it.ref_no || ("CF_" + dtMs + "_" + amt)).trim();
+    const dayKey = String(Math.floor((dtMs + 7 * 3600 * 1000) / 86400000));
+
+    if (existingRefs[refNo] || existingDayAmts[kind + "|" + dayKey + "|" + amt]) return;
+    existingRefs[refNo] = true;
+    existingDayAmts[kind + "|" + dayKey + "|" + amt] = true;
+
+    const dateStr = Utilities.formatDate(new Date(dtMs), "Asia/Jakarta", "dd/MM/yyyy HH:mm") + " WIB";
+    toAppend.push([
+      dtMs,
+      dateStr,
+      kind,
+      amt,
+      String(it.desc || "Pelunasan Kartu Kredit BCA"),
+      refNo,
+      String(it.source || "Manual Web")
+    ]);
+  });
+
+  if (toAppend.length > 0) {
+    const startRow = sheet.getLastRow() + 1;
+    sheet.getRange(startRow, 2, toAppend.length, 1).setNumberFormat("@");
+    sheet.getRange(startRow, 1, toAppend.length, headers.length).setValues(toAppend);
+  }
+
+  return {
+    status: "ok",
+    inserted: toAppend.length,
+    data: readCashTransfers_(ss),
+    message: toAppend.length > 0 ? (toAppend.length + " mutasi pelunasan CC dicatat.") : "Mutasi pelunasan sudah tercatat sebelumnya."
+  };
+}
+
+function deleteCashTransfer_(ss, refNo, dateMs, amount) {
+  const sheet = ss.getSheetByName(SHEET_NAMES.CASH_TRANSFERS);
+  if (!sheet || sheet.getLastRow() < 2) return { status: "ok", data: [] };
+  const lastRow = sheet.getLastRow();
+  const vals = sheet.getRange(2, 1, lastRow - 1, 7).getValues();
+  const targetRef = String(refNo || "").trim();
+  const targetMs = Number(dateMs) || 0;
+  const targetAmt = Math.round(Number(amount) || 0);
+
+  for (let i = vals.length - 1; i >= 0; i--) {
+    const rRef = String(vals[i][5] || "").trim();
+    const rMs = Number(vals[i][0]) || 0;
+    const rAmt = Math.round(Number(vals[i][3]) || 0);
+    if ((targetRef && rRef === targetRef) || (targetMs > 0 && rMs === targetMs && rAmt === targetAmt)) {
+      sheet.deleteRow(i + 2);
+      break;
+    }
+  }
+  return { status: "ok", data: readCashTransfers_(ss), message: "Mutasi pelunasan CC dihapus." };
+}
+
+function parseStockDateInfoServer_(rawVal) {
+  if (rawVal instanceof Date) return { ms: rawVal.getTime(), hasTime: true };
+  const num = Number(rawVal);
+  if (isFinite(num) && num > 100000000000) return { ms: num, hasTime: true };
+  const s = String(rawVal || "").trim();
+  const dmyTime = s.match(/^(\d{1,2})[\/-](\d{1,2})[\/-](\d{4})\s+(\d{1,2}):(\d{2})/);
+  if (dmyTime) {
+    const ms = new Date(
+      dmyTime[3] + "-" + String(dmyTime[2]).padStart(2, "0") + "-" + String(dmyTime[1]).padStart(2, "0") +
+      "T" + String(dmyTime[4]).padStart(2, "0") + ":" + String(dmyTime[5]).padStart(2, "0") + ":00+07:00"
+    ).getTime();
+    return { ms: isFinite(ms) ? ms : 0, hasTime: true };
+  }
+  const dmy = s.match(/^(\d{1,2})[\/-](\d{1,2})[\/-](\d{4})$/);
+  if (dmy) {
+    const ms = new Date(dmy[3] + "-" + String(dmy[2]).padStart(2, "0") + "-" + String(dmy[1]).padStart(2, "0") + "T12:00:00+07:00").getTime();
+    return { ms: isFinite(ms) ? ms : 0, hasTime: false };
+  }
+  const iso = s.match(/^(\d{4})-(\d{1,2})-(\d{1,2})(?:[T\s](\d{1,2}):(\d{2}))?/);
+  if (iso) {
+    const hasT = Boolean(iso[4] && iso[5]);
+    const hh = hasT ? String(iso[4]).padStart(2, "0") : "12";
+    const mi = hasT ? String(iso[5]).padStart(2, "0") : "00";
+    const ms = new Date(iso[1] + "-" + String(iso[2]).padStart(2, "0") + "-" + String(iso[3]).padStart(2, "0") + "T" + hh + ":" + mi + ":00+07:00").getTime();
+    return { ms: isFinite(ms) ? ms : 0, hasTime: hasT };
+  }
+  return { ms: 0, hasTime: false };
+}
+
+function toWibYmdServer_(ms) {
+  const n = Number(ms);
+  if (!isFinite(n) || n <= 0) return "";
+  return Utilities.formatDate(new Date(n), "Asia/Jakarta", "yyyy-MM-dd");
+}
+
+function toWibHourServer_(ms) {
+  const n = Number(ms);
+  if (!isFinite(n) || n <= 0) return 0;
+  return Number(Utilities.formatDate(new Date(n), "Asia/Jakarta", "H")) || 0;
+}
+
+function shouldIncludeStockTxAfterAnchorServer_(rawDateStr, anchorMs) {
+  const info = parseStockDateInfoServer_(rawDateStr);
+  if (info.ms <= 0 || !anchorMs || anchorMs <= 0) return false;
+  if (info.hasTime) return info.ms > anchorMs;
+  const txDay = toWibYmdServer_(info.ms);
+  const anchorDay = toWibYmdServer_(anchorMs);
+  if (!txDay || !anchorDay) return info.ms > anchorMs;
+  if (txDay > anchorDay) return true;
+  if (txDay < anchorDay) return false;
+  // Same calendar day without clock time: include if anchor was set in morning (<12:00), exclude if afternoon/evening ("Samakan Sekarang" / "23:59")
+  return toWibHourServer_(anchorMs) < 12;
+}
+
+function isCcTxServer_(tx) {
+  const src = String(tx.source || "").toLowerCase().trim();
+  const ref = String(tx.ref_no || "").toUpperCase().trim();
+  return src === "cc" || /credit_card|bca\s*cc|kartu\s*kredit|\(cc\)/i.test(src) || /^CC[_-]/.test(ref);
+}
+
+function isCashOnlyTxServer_(tx) {
+  return /\btunai\b|\bcash\s*only\b|\bdompet\b/i.test(String(tx.source || ""));
+}
+
+function isDepositRdnTxServer_(tx, settings) {
+  if (Number(tx.type) !== 0 || isCcTxServer_(tx) || isCashOnlyTxServer_(tx)) return false;
+  const d = String(tx.desc || "").toLowerCase();
+  if (!d || /^biaya\s+transfer|^biaya\s+bi-fast|^biaya\s+adm/i.test(d)) return false;
+  if (/\bbibit\b|\bbareksa\b|\breksa\s*dana\b/i.test(d)) return false;
+  const rdnAcc = String((settings && settings.rdn_account_no) || "").replace(/\D/g, "");
+  if (rdnAcc && d.replace(/[\s-]/g, "").indexOf(rdnAcc) !== -1) return true;
+  return /deposit\s+rdn|\brdn\b|\bstockbit\b|rekening\s+dana\s+nasabah/i.test(d);
+}
+
+function isWithdrawRdnTxServer_(tx, settings) {
+  if (Number(tx.type) !== 1) return false;
+  const d = String(tx.desc || "").toLowerCase();
+  const rdnAcc = String((settings && settings.rdn_account_no) || "").replace(/\D/g, "");
+  if (rdnAcc && d.replace(/[\s-]/g, "").indexOf(rdnAcc) !== -1) return true;
+  return /withdraw\s+rdn|tarik\s+dana\s+rdn|pencairan\s+rdn/i.test(d);
+}
+
+function computeLiveCashPositionServer_(anchors, fallbackPos, transactions, stockTransactions, cashTransfers, settings) {
+  let saldoBca = Math.round(Number(fallbackPos.saldo_bca) || 0);
+  let cashRdn = Math.round(Number(fallbackPos.cash_rdn) || 0);
+  let tagihanCc = Math.round(Number(fallbackPos.tagihan_cc) || 0);
+
+  const txs = transactions || [];
+  const stxs = stockTransactions || [];
+  const cfs = cashTransfers || [];
+
+  if (anchors && anchors.BCA && anchors.BCA.anchor_date_ms > 0) {
+    const ms = anchors.BCA.anchor_date_ms;
+    let delta = 0;
+    txs.forEach(tx => {
+      const dt = Number(tx.date) || 0;
+      if (dt <= ms || isCcTxServer_(tx) || isCashOnlyTxServer_(tx)) return;
+      const amt = Number(tx.amount) || 0;
+      delta += Number(tx.type) === 1 ? amt : -amt;
+    });
+    cfs.forEach(cf => {
+      if (cf.kind === "CC_PAYMENT" && cf.date_ms > ms) delta -= cf.amount;
+    });
+    saldoBca = Math.round(anchors.BCA.anchor_amount + delta);
+  }
+
+  if (anchors && anchors.RDN && anchors.RDN.anchor_date_ms > 0) {
+    const ms = anchors.RDN.anchor_date_ms;
+    let delta = 0;
+    const stockWdSigs = {};
+
+    txs.forEach(tx => {
+      if ((Number(tx.date) || 0) <= ms) return;
+      if (isDepositRdnTxServer_(tx, settings)) delta += Number(tx.amount) || 0;
+    });
+
+    stxs.forEach(st => {
+      if (!shouldIncludeStockTxAfterAnchorServer_(st.date_str, ms)) return;
+      const dt = parseStockDateInfoServer_(st.date_str).ms;
+      const cat = String(st.category || "").trim();
+      const desc = String(st.description || "").trim();
+      const amt = Number(st.amount) || 0;
+      if (amt <= 0) return;
+
+      if (/^(Beli|BUY|Beli\s+IPO|Beli\s+Obligasi|Denda\s+T\+2)$/i.test(cat)) {
+        delta -= amt;
+      } else if (/^(Jual|SELL|Refund\s+IPO|Redeem\s+Obligasi|Dividen|Kupon\s+Obligasi)$/i.test(cat)) {
+        delta += amt;
+      } else if (/^Beli\s+Reksa\s+Dana$/i.test(cat) && /\bvia\s+rdn\b/i.test(desc)) {
+        delta -= amt;
+      } else if (/^Jual\s+Reksa\s+Dana$/i.test(cat) && /(?:->|ke)\s*rdn\b/i.test(desc)) {
+        delta += amt;
+      } else if (/^(Tarik\s+Dana|Withdraw)$/i.test(cat) || /\bWithdraw\s+RDN\b/i.test(desc)) {
+        delta -= amt;
+        const dayKey = Math.floor((dt + 7 * 3600 * 1000) / 86400000);
+        stockWdSigs[dayKey + "|" + Math.round(amt)] = true;
+      }
+    });
+
+    txs.forEach(tx => {
+      const dt = Number(tx.date) || 0;
+      if (dt <= ms || !isWithdrawRdnTxServer_(tx, settings)) return;
+      const amt = Math.round(Number(tx.amount) || 0);
+      if (amt <= 0) return;
+      const dayNum = Math.floor((dt + 7 * 3600 * 1000) / 86400000);
+      if (!stockWdSigs[dayNum + "|" + amt] && !stockWdSigs[(dayNum - 1) + "|" + amt] && !stockWdSigs[(dayNum + 1) + "|" + amt]) {
+        delta -= amt;
+      }
+    });
+
+    cashRdn = Math.max(0, Math.round(anchors.RDN.anchor_amount + delta));
+  }
+
+  if (anchors && anchors.CC && anchors.CC.anchor_date_ms > 0) {
+    const ms = anchors.CC.anchor_date_ms;
+    let delta = 0;
+    txs.forEach(tx => {
+      const dt = Number(tx.date) || 0;
+      if (dt <= ms || !isCcTxServer_(tx)) return;
+      const amt = Number(tx.amount) || 0;
+      delta += Number(tx.type) === 0 ? amt : -amt;
+    });
+    cfs.forEach(cf => {
+      if (cf.kind === "CC_PAYMENT" && cf.date_ms > ms) delta -= cf.amount;
+    });
+    tagihanCc = Math.max(0, Math.round(anchors.CC.anchor_amount + delta));
+  }
+
+  return {
+    updated_at: fallbackPos.updated_at || "-",
+    saldo_bca: saldoBca,
+    cash_rdn: cashRdn,
+    tagihan_cc: tagihanCc,
+    aktual_cash: saldoBca + cashRdn - tagihanCc,
+    keterangan: fallbackPos.keterangan || ""
+  };
+}
+
+
+// ==================== ACCOUNT SETTINGS (UNIFIED MULTI-OWNER CONFIG, v3.0) ====================
+function getDefaultSettingsForSpreadsheet_(ss) {
+  const name = ss ? String(ss.getName() || "").toLowerCase() : "";
+  if (name.indexOf("laura") !== -1) {
+    return {
+      owner_name: "Laura Vida Renata",
+      bca_account_no: "7851xxxx02",
+      bca_last4: "02",
+      rdn_account_no: "6037280153",
+      anchor_soa_ym: "2026-11"
+    };
+  }
+  return {
+    owner_name: "Rifqi Hasperi",
+    bca_account_no: "0870342578",
+    bca_last4: "2578",
+    rdn_account_no: "4994633351",
+    anchor_soa_ym: "2026-10"
+  };
+}
+
+function readSettings_(ss) {
+  const defaults = getDefaultSettingsForSpreadsheet_(ss);
+  if (!ss) return defaults;
+  let sheet = ss.getSheetByName(SHEET_NAMES.SETTINGS);
+  if (!sheet) {
+    sheet = ss.insertSheet(SHEET_NAMES.SETTINGS);
+    sheet.appendRow(["key", "value"]);
+    const rows = Object.keys(defaults).map(k => [k, defaults[k]]);
+    sheet.getRange(2, 1, rows.length, 2).setNumberFormat("@");
+    sheet.getRange(2, 1, rows.length, 2).setValues(rows);
+    return defaults;
+  }
+  const lastRow = sheet.getLastRow();
+  if (lastRow < 2) return defaults;
+  const vals = sheet.getRange(2, 1, lastRow - 1, 2).getValues();
+  const out = Object.assign({}, defaults);
+  for (let i = 0; i < vals.length; i++) {
+    const k = String(vals[i][0] || "").trim();
+    const v = String(vals[i][1] || "").trim();
+    if (k && v !== "") out[k] = v;
+  }
+  return out;
+}
+
+function saveSettings_(ss, payload) {
+  const current = readSettings_(ss);
+  const allowedKeys = ["owner_name", "bca_account_no", "bca_last4", "rdn_account_no", "anchor_soa_ym"];
+  allowedKeys.forEach(k => {
+    if (payload && payload[k] !== undefined) {
+      current[k] = String(payload[k] || "").trim();
+    }
+  });
+  let sheet = ss.getSheetByName(SHEET_NAMES.SETTINGS);
+  if (!sheet) {
+    sheet = ss.insertSheet(SHEET_NAMES.SETTINGS);
+    sheet.appendRow(["key", "value"]);
+  }
+  const lastRow = sheet.getLastRow();
+  if (lastRow >= 2) {
+    sheet.getRange(2, 1, lastRow - 1, 2).clearContent();
+  }
+  const rows = allowedKeys.map(k => [k, String(current[k] || "")]);
+  sheet.getRange(2, 1, rows.length, 2).setNumberFormat("@");
+  sheet.getRange(2, 1, rows.length, 2).setValues(rows);
+  return {
+    status: "ok",
+    data: current,
+    message: "Pengaturan akun tersimpan di tab SETTINGS."
+  };
+}
+
+
+// ==================== CONTEXT SESSION ("MODE JALAN") & ALLOCATION HELPERS (v2.19) ====================
+function ensureTransactAllocationCol_(sheet) {
+  const lastCol = Math.max(sheet.getLastColumn(), 10);
+  const headers = sheet.getRange(1, 1, 1, lastCol).getValues()[0].map(h => String(h || "").trim());
+  const existingIdx = headers.indexOf("allocation");
+  if (existingIdx !== -1) return existingIdx;
+  const newColIdx = Math.max(lastCol, 10);
+  sheet.getRange(1, newColIdx + 1).setValue("allocation");
+  return newColIdx;
+}
+
+function normalizeAllocationServer_(raw) {
+  const s = String(raw || "").toUpperCase().trim();
+  if (!s) return "";
+  if (s === "SELF" || s === "DIRI SENDIRI" || s === "SENDIRI" || s === "PRIBADI") return "SELF";
+  if (s === "PARTNER" || s === "PACAR" || s === "PACARAN" || s === "GF" || s === "BF" || s === "PASANGAN") return "PARTNER";
+  if (s === "FAMILY" || s === "KELUARGA" || s === "ORTU" || s === "ORANG TUA") return "FAMILY";
+  if (s === "FRIEND" || s === "TEMAN" || s === "TEMEN" || s === "SAHABAT" || s === "NONGKRONG") return "FRIEND";
+  return "";
+}
+
+function resolveContextAllocationServer_(session, txDateMs, catId, desc) {
+  if (/\bgf\b|\bpacar\b|\bpacaran\b/i.test(String(desc || ""))) return "PARTNER";
+  if (Number(catId) === 14) return "FAMILY";
+  if (!session || !session.allocation || session.allocation === "SELF") return "";
+  const excludedCats = { 13: 1, 27: 1, 33: 1, 35: 1, 37: 1, 42: 1, 46: 1 };
+  if (excludedCats[Number(catId)]) return "";
+  const ms = Number(txDateMs) || 0;
+  if (ms >= Number(session.start_ms || 0) && ms <= Number(session.end_ms || 0)) {
+    return session.allocation;
+  }
+  return "";
+}
+
+function getContextSession_() {
+  const props = PropertiesService.getScriptProperties();
+  const raw = props.getProperty("ACTIVE_CONTEXT_SESSION");
+  if (!raw) return null;
+  try {
+    const obj = JSON.parse(raw);
+    if (!obj || !obj.allocation || obj.allocation === "SELF") return null;
+    const endMs = Number(obj.end_ms) || 0;
+    if (endMs > 0 && Date.now() > endMs) {
+      props.deleteProperty("ACTIVE_CONTEXT_SESSION");
+      return null;
+    }
+    return {
+      allocation: normalizeAllocationServer_(obj.allocation) || "PARTNER",
+      start_ms: Number(obj.start_ms) || 0,
+      end_ms: endMs,
+      end_label: String(obj.end_label || ""),
+      note: String(obj.note || ""),
+      updated_at: String(obj.updated_at || "")
+    };
+  } catch (_) {
+    return null;
+  }
+}
+
+function setContextSession_(payload) {
+  const props = PropertiesService.getScriptProperties();
+  if (payload && payload.enabled === false) {
+    return clearContextSession_();
+  }
+  const alloc = normalizeAllocationServer_(payload && payload.allocation);
+  if (!alloc || alloc === "SELF") {
+    return clearContextSession_();
+  }
+
+  const now = new Date();
+  const nowMs = now.getTime();
+  const todayIso = Utilities.formatDate(now, "Asia/Jakarta", "yyyy-MM-dd");
+  const defaultEndMs = new Date(todayIso + "T23:59:59+07:00").getTime();
+
+  let startMs = Number(payload.start_ms) || (payload.start_iso ? new Date(payload.start_iso).getTime() : nowMs - 5 * 60 * 1000);
+  if (!isFinite(startMs) || startMs <= 0) startMs = nowMs - 5 * 60 * 1000;
+
+  let endMs = Number(payload.end_ms) || (payload.end_iso ? new Date(payload.end_iso).getTime() : defaultEndMs);
+  if (!isFinite(endMs) || endMs <= startMs) endMs = Math.max(defaultEndMs, nowMs + 4 * 3600 * 1000);
+
+  const endLabel = Utilities.formatDate(new Date(endMs), "Asia/Jakarta", "dd/MM HH:mm") + " WIB";
+  const updatedAt = Utilities.formatDate(now, "Asia/Jakarta", "dd/MM/yyyy HH:mm") + " WIB";
+
+  const sessionObj = {
+    allocation: alloc,
+    start_ms: Math.round(startMs),
+    end_ms: Math.round(endMs),
+    end_label: endLabel,
+    note: String(payload.note || "").slice(0, 80),
+    updated_at: updatedAt
+  };
+
+  props.setProperty("ACTIVE_CONTEXT_SESSION", JSON.stringify(sessionObj));
+  const labelMap = { PARTNER: "Pacar", FAMILY: "Keluarga", FRIEND: "Teman" };
+  return {
+    status: "ok",
+    data: sessionObj,
+    message: "Mode Jalan aktif (" + (labelMap[alloc] || alloc) + ") sampai " + endLabel + "."
+  };
+}
+
+function clearContextSession_() {
+  PropertiesService.getScriptProperties().deleteProperty("ACTIVE_CONTEXT_SESSION");
+  return {
+    status: "ok",
+    data: null,
+    message: "Mode Jalan dinonaktifkan (kembali ke default Diri Sendiri)."
+  };
+}

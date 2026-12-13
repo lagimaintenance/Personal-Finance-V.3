@@ -1,0 +1,2618 @@
+import React, { useMemo, useState, useEffect } from "react";
+import {
+  Play,
+  Copy,
+  Download,
+  BookmarkCheck,
+  Settings,
+  Check,
+  BookOpen,
+  RefreshCw,
+  AlertTriangle,
+  ShieldCheck,
+  Search,
+  Layers,
+  CheckCircle2
+} from "lucide-react";
+import { formatRpWhole } from "../utils/formatters";
+import {
+  normalizeIdxTicker,
+  computeIdxSizing,
+  evaluateIdxDeskLaws,
+  computeExistingPositionAudit,
+  evaluatePositionAuditLaws,
+  buildIdxExecutionPlan,
+  combineVerdicts,
+  renderIdxPineScript
+} from "../utils/tradingLaws";
+
+const MODE_OPTIONS = [
+  {
+    value: "dual",
+    label: "Dual-Brain (Gemini Strategist + Nemotron Judge)"
+  },
+  {
+    value: "dual_reverse",
+    label: "Dual-Brain Reverse (Nemotron Strategist + Gemini Judge)"
+  },
+  {
+    value: "external_first",
+    label: "Nemotron / OpenRouter Utama -> Fallback Gemini"
+  },
+  {
+    value: "gemini_first",
+    label: "Gemini Utama -> Fallback Nemotron / OpenRouter"
+  }
+];
+
+const DEFAULT_LQ45_STR =
+  "BBCA, BBRI, BMRI, BBNI, TLKM, ASII, UNTR, ADRO, ANTM, INDF, ICBP, KLBF, AMRT, BRIS, PGAS, PTBA";
+
+const GEMINI_MODEL_PRESETS = [
+  { id: "gemini-4-hydrogen", label: "gemini-4-hydrogen (Default)" },
+  { id: "gemini-3.8-flash", label: "gemini-3.8-flash (Free Tier)" },
+  { id: "gemini-3.5-flash-lite", label: "gemini-3.5-flash-lite (Free Cepat)" },
+  { id: "gemini-4-neon", label: "gemini-4-neon (Reasoning)" }
+];
+
+function getVerdictToneClass(v) {
+  const s = String(v || "").toUpperCase();
+  if (s === "GO" || s === "HOLD" || s.startsWith("ADD")) return "is-go";
+  if (s === "GO SMALLER" || s === "TRIM") return "is-smaller";
+  return "is-nogo";
+}
+
+function shortModelLabel(modelStr = "") {
+  const s = String(modelStr || "").trim();
+  if (!s) return "-";
+  const parts = s.split("/");
+  return parts[parts.length - 1];
+}
+
+export default function IdxTradingDeskPanel({
+  stockHoldings = [],
+  cashPosition = {},
+  onRunDeskAction,
+  onVerdictChange,
+  showToast
+}) {
+  // 3-View Workspace: "desk" | "parity" | "screener"
+  const [activeView, setActiveView] = useState("desk");
+  const [resultTab, setResultTab] = useState("exec");
+  const [lawsFilter, setLawsFilter] = useState("all");
+
+  const totalStockMarketValue = useMemo(() => {
+    return (stockHoldings || []).reduce((acc, h) => acc + (Number(h.market_value) || 0), 0);
+  }, [stockHoldings]);
+
+  const cashRdnValue = useMemo(
+    () => Math.max(0, Math.round(Number(cashPosition?.cash_rdn) || 0)),
+    [cashPosition]
+  );
+
+  const totalTradingEquity = useMemo(() => {
+    const combined = Math.round(totalStockMarketValue + cashRdnValue);
+    return combined >= 1_000_000 ? combined : cashRdnValue >= 1_000_000 ? cashRdnValue : 20_000_000;
+  }, [totalStockMarketValue, cashRdnValue]);
+
+  const [symbolInput, setSymbolInput] = useState(() => {
+    const first = stockHoldings && stockHoldings[0] ? String(stockHoldings[0].symbol || "") : "";
+    return /^[A-Z]{4}$/.test(first) ? first : "BBCA";
+  });
+  const [capitalInput, setCapitalInput] = useState(() => String(totalTradingEquity));
+  const [capitalTouched, setCapitalTouched] = useState(false);
+
+  const symInfo = useMemo(() => normalizeIdxTicker(symbolInput), [symbolInput]);
+  const capitalNum = Math.max(0, Number(capitalInput) || 0);
+
+  const existingHolding = useMemo(() => {
+    return (
+      (stockHoldings || []).find(
+        (h) => String(h.symbol || "").toUpperCase() === symInfo.base && Number(h.qty) > 0
+      ) || null
+    );
+  }, [stockHoldings, symInfo.base]);
+
+  const [analysisMode, setAnalysisMode] = useState(() =>
+    existingHolding ? "audit_position" : "new_trade"
+  );
+
+  useEffect(() => {
+    if (!capitalTouched && totalTradingEquity > 0) {
+      setCapitalInput(String(totalTradingEquity));
+    }
+  }, [totalTradingEquity, capitalTouched]);
+
+  useEffect(() => {
+    setAnalysisMode(existingHolding ? "audit_position" : "new_trade");
+  }, [symInfo.base, existingHolding]);
+
+  const [running, setRunning] = useState(false);
+  const [stepLabel, setStepLabel] = useState("");
+  const [marketData, setMarketData] = useState(null);
+  const [plan, setPlan] = useState(null);
+  const [planMeta, setPlanMeta] = useState(null);
+  const [judge, setJudge] = useState(null);
+  const [judgeMeta, setJudgeMeta] = useState(null);
+  const [runAnalysisMode, setRunAnalysisMode] = useState("new_trade");
+  const [savingJournal, setSavingJournal] = useState(false);
+
+  // Dual-Brain API Config Drawer
+  const [cfgOpen, setCfgOpen] = useState(false);
+  const [cfgState, setCfgState] = useState({
+    configured: null,
+    geminiConfigured: false,
+    externalConfigured: false,
+    usingSharedAiKey: false,
+    geminiModel: "gemini-4-hydrogen",
+    externalApiUrl: "https://openrouter.ai/api/v1/chat/completions",
+    externalModel: "nvidia/nemotron-3-ultra-550b-a55b:free",
+    externalFallbackModel: "",
+    mode: "dual"
+  });
+  const [cfgGeminiKey, setCfgGeminiKey] = useState("");
+  const [cfgGeminiModel, setCfgGeminiModel] = useState("gemini-4-hydrogen");
+  const [cfgExtKey, setCfgExtKey] = useState("");
+  const [cfgExtUrl, setCfgExtUrl] = useState("https://openrouter.ai/api/v1/chat/completions");
+  const [cfgExtModel, setCfgExtModel] = useState("nvidia/nemotron-3-ultra-550b-a55b:free");
+  const [cfgExtFallback, setCfgExtFallback] = useState("");
+  const [cfgMode, setCfgMode] = useState("dual");
+  const [savingCfg, setSavingCfg] = useState(false);
+  const [testingModels, setTestingModels] = useState(false);
+  const [testResults, setTestResults] = useState(null);
+
+  // Journal Drawer + Auto-Resolve (score.py)
+  const [journalOpen, setJournalOpen] = useState(false);
+  const [journalData, setJournalData] = useState({ rows: [], stats: null });
+  const [loadingJournal, setLoadingJournal] = useState(false);
+  const [resolvingJournal, setResolvingJournal] = useState(false);
+
+  // View 2: Portfolio Risk Parity State
+  const [parityData, setParityData] = useState(null);
+  const [loadingParity, setLoadingParity] = useState(false);
+
+  // View 3: IDX Watchlist Screener State
+  const [watchlistInput, setWatchlistInput] = useState(DEFAULT_LQ45_STR);
+  const [screenerData, setScreenerData] = useState(null);
+  const [loadingScreener, setLoadingScreener] = useState(false);
+
+  const existingHoldingRp = existingHolding ? Number(existingHolding.market_value) || 0 : 0;
+  const existingLots = existingHolding ? Math.floor((Number(existingHolding.qty) || 0) / 100) : 0;
+  const existingWeightPct =
+    existingHolding && capitalNum > 0 ? (existingHoldingRp / capitalNum) * 100 : 0;
+
+  function hydrateConfigFields(d) {
+    if (!d) return;
+    setCfgState((prev) => ({ ...prev, ...d }));
+    if (d.geminiModel || d.model) setCfgGeminiModel(d.geminiModel || d.model);
+    if (d.externalApiUrl) setCfgExtUrl(d.externalApiUrl);
+    if (d.externalModel) setCfgExtModel(d.externalModel);
+    if (d.externalFallbackModel !== undefined) setCfgExtFallback(d.externalFallbackModel || "");
+    if (d.mode) setCfgMode(d.mode);
+  }
+
+  async function refreshConfigAndJournal(silent = true) {
+    if (!onRunDeskAction) return;
+    setLoadingJournal(true);
+    try {
+      const [cRes, jRes] = await Promise.all([
+        onRunDeskAction({ action: "td_get_config" }),
+        onRunDeskAction({ action: "td_get_journal" })
+      ]);
+      if (cRes?.data) hydrateConfigFields(cRes.data);
+      if (jRes?.data) setJournalData(jRes.data);
+    } catch (err) {
+      if (!silent && showToast) {
+        showToast(err.message || "Gagal memuat status IDX Desk.", "error");
+      }
+    } finally {
+      setLoadingJournal(false);
+    }
+  }
+
+  useEffect(() => {
+    refreshConfigAndJournal(true);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  async function handleSaveConfig(e) {
+    e.preventDefault();
+    if (!onRunDeskAction) return;
+    setSavingCfg(true);
+    try {
+      const res = await onRunDeskAction({
+        action: "td_save_config",
+        geminiKey: cfgGeminiKey.trim(),
+        geminiModel: cfgGeminiModel.trim() || "gemini-4-hydrogen",
+        externalKey: cfgExtKey.trim(),
+        externalApiUrl: cfgExtUrl.trim(),
+        externalModel: cfgExtModel.trim(),
+        externalFallbackModel: cfgExtFallback.trim(),
+        mode: cfgMode
+      });
+      if (res?.data) hydrateConfigFields(res.data);
+      setCfgGeminiKey("");
+      setCfgExtKey("");
+      setCfgOpen(false);
+      if (showToast) showToast(res?.message || "Pengaturan Dual-Brain tersimpan.", "success");
+    } catch (err) {
+      if (showToast) showToast(err.message || "Gagal menyimpan pengaturan.", "error");
+    } finally {
+      setSavingCfg(false);
+    }
+  }
+
+  async function handleTestModels() {
+    if (!onRunDeskAction) return;
+    setTestingModels(true);
+    setTestResults(null);
+    try {
+      const res = await onRunDeskAction({
+        action: "td_test_models",
+        geminiKey: cfgGeminiKey.trim(),
+        geminiModel: cfgGeminiModel.trim() || "gemini-4-hydrogen",
+        externalKey: cfgExtKey.trim(),
+        externalApiUrl: cfgExtUrl.trim(),
+        externalModel: cfgExtModel.trim()
+      });
+      if (res?.data) {
+        setTestResults(res.data);
+        const okCount = (res.data.results || []).filter((r) => r.ok).length;
+        if (showToast) {
+          showToast(
+            okCount > 0
+              ? "Tes selesai: " + okCount + " koneksi model aktif."
+              : "Tes selesai: belum ada model yang merespons OK — lihat detail error.",
+            okCount > 0 ? "success" : "error"
+          );
+        }
+      }
+    } catch (err) {
+      if (showToast) showToast(err.message || "Gagal menguji koneksi model.", "error");
+    } finally {
+      setTestingModels(false);
+    }
+  }
+
+  async function handleResolveJournal() {
+    if (!onRunDeskAction) return;
+    setResolvingJournal(true);
+    try {
+      const res = await onRunDeskAction({ action: "td_resolve_journal" });
+      if (res?.data) setJournalData(res.data);
+      if (showToast) showToast(res?.message || "Auto-Resolve jurnal selesai.", "success");
+    } catch (err) {
+      if (showToast) showToast(err.message || "Gagal auto-resolve jurnal.", "error");
+    } finally {
+      setResolvingJournal(false);
+    }
+  }
+
+  async function handleRunPortfolioAudit() {
+    if (!onRunDeskAction) return;
+    const validHoldings = (stockHoldings || [])
+      .filter((h) => Number(h.qty) > 0 && Number(h.market_value) > 0)
+      .map((h) => ({
+        symbol: String(h.symbol || "").toUpperCase(),
+        qty: Number(h.qty) || 0,
+        lots: Math.floor((Number(h.qty) || 0) / 100),
+        avg_price: Number(h.avg_price) || 0,
+        market_value: Number(h.market_value) || 0,
+        unrealized_pct: Number(h.unrealized_pct) || 0
+      }));
+    if (!validHoldings.length) {
+      if (showToast) showToast("Belum ada saham aktif di portofolio untuk diaudit.", "info");
+      return;
+    }
+    setLoadingParity(true);
+    try {
+      const res = await onRunDeskAction({
+        action: "td_portfolio_audit",
+        holdings: validHoldings,
+        capital: capitalNum || totalTradingEquity
+      });
+      if (res?.data) setParityData(res.data);
+      if (showToast) showToast("Audit Risk Parity portofolio selesai.", "success");
+    } catch (err) {
+      if (showToast) showToast(err.message || "Gagal menjalankan Audit Portofolio.", "error");
+    } finally {
+      setLoadingParity(false);
+    }
+  }
+
+  async function handleRunWatchlistScan(e) {
+    if (e && e.preventDefault) e.preventDefault();
+    if (!onRunDeskAction) return;
+    const list = String(watchlistInput || "")
+      .split(/[\s,;]+/)
+      .map((s) => s.trim().toUpperCase())
+      .filter((s) => /^[A-Z]{4}$/.test(s.replace(/\.JK$/, "")));
+    if (!list.length) {
+      if (showToast) showToast("Masukkan minimal 1 kode emiten 4 huruf (misal BBCA, BBRI).", "error");
+      return;
+    }
+    setLoadingScreener(true);
+    try {
+      const res = await onRunDeskAction({
+        action: "td_scan_watchlist",
+        symbols: list.slice(0, 20)
+      });
+      if (res?.data) setScreenerData(res.data);
+      if (showToast) {
+        showToast(
+          "Screener selesai memindai " + (res?.data?.scanned || list.length) + " emiten IDX.",
+          "success"
+        );
+      }
+    } catch (err) {
+      if (showToast) showToast(err.message || "Gagal menjalankan Watchlist Screener.", "error");
+    } finally {
+      setLoadingScreener(false);
+    }
+  }
+
+  function handleJumpToDesk(ticker) {
+    setSymbolInput(ticker);
+    setActiveView("desk");
+    if (showToast) {
+      showToast(
+        ticker + " dimuat ke Analisis Desk — klik Jalankan Desk / Audit Posisi untuk lanjut.",
+        "info"
+      );
+    }
+  }
+
+  async function handleRunDesk(e) {
+    if (e && e.preventDefault) e.preventDefault();
+    if (!onRunDeskAction) {
+      if (showToast) showToast("Koneksi backend IDX Desk belum tersedia.", "error");
+      return;
+    }
+
+    const activeSym = normalizeIdxTicker(symbolInput);
+    const activeCap = Math.max(100_000, Number(capitalInput) || totalTradingEquity);
+    const activeMode =
+      analysisMode === "audit_position" && existingHolding ? "audit_position" : "new_trade";
+
+    setSymbolInput(activeSym.base);
+    setRunAnalysisMode(activeMode);
+    setRunning(true);
+    setResultTab("exec");
+    setPlan(null);
+    setPlanMeta(null);
+    setJudge(null);
+    setJudgeMeta(null);
+
+    try {
+      setStepLabel("1/3 Data .JK, fundamental, regime IHSG, berita RSS & 4-strategi backtest...");
+      const mRes = await onRunDeskAction({
+        action: "td_market_data",
+        symbol: activeSym.base
+      });
+      const mData = mRes?.data || null;
+      if (!mData || !mData.metrics) {
+        throw new Error("Data harga Yahoo Finance untuk " + activeSym.jkTicker + " gagal dimuat.");
+      }
+      setMarketData(mData);
+
+      let existingPosPayload = null;
+      if (activeMode === "audit_position" && existingHolding) {
+        const shares = Math.round(Number(existingHolding.qty) || 0);
+        const avgPx = Math.round(Number(existingHolding.avg_price) || 0);
+        const livePx = Number(mData.metrics.last_close) || Number(existingHolding.last_price) || 0;
+        const cost = shares * avgPx;
+        const mktVal = shares * livePx;
+        const pnlRp = mktVal - cost;
+        const pnlPct = cost > 0 ? Number(((pnlRp / cost) * 100).toFixed(2)) : 0;
+        existingPosPayload = {
+          symbol: activeSym.base,
+          lots: Math.floor(shares / 100),
+          shares,
+          avg_price: avgPx,
+          live_price: livePx,
+          market_value: Math.round(mktVal),
+          unrealized_rp: Math.round(pnlRp),
+          unrealized_pct: pnlPct,
+          weight_pct_equity: activeCap > 0 ? Number(((mktVal / activeCap) * 100).toFixed(2)) : 0
+        };
+      }
+
+      setStepLabel(
+        activeMode === "audit_position"
+          ? "2/3 Otak 1 — Strategist mengaudit posisi & berita emiten..."
+          : "2/3 Otak 1 — Strategist menyusun tesis (+ berita & auto-fallback)..."
+      );
+      const sRes = await onRunDeskAction({
+        action: "td_strategist",
+        symbol: activeSym.base,
+        marketData: mData,
+        analysisMode: activeMode,
+        existingPosition: existingPosPayload,
+        mode: cfgMode
+      });
+      const planObj = sRes?.data?.plan || null;
+      setPlan(planObj);
+      setPlanMeta({
+        provider: sRes?.data?.provider || "",
+        model: sRes?.data?.model || "",
+        usedSearch: Boolean(sRes?.data?.usedSearch),
+        fallbackUsed: Boolean(sRes?.data?.fallbackUsed),
+        attemptedErrors: Array.isArray(sRes?.data?.attemptedErrors) ? sRes.data.attemptedErrors : []
+      });
+
+      setStepLabel(
+        activeMode === "audit_position"
+          ? "3/3 Otak 2 — Komite memutuskan HOLD / AVG DOWN / TRIM / EXIT..."
+          : "3/3 Otak 2 — Komite & Final Judge menguji tesis (+ auto-fallback)..."
+      );
+      const jRes = await onRunDeskAction({
+        action: "td_committee_judge",
+        symbol: activeSym.base,
+        marketData: mData,
+        plan: planObj,
+        capital: activeCap,
+        analysisMode: activeMode,
+        existingPosition: existingPosPayload,
+        mode: cfgMode
+      });
+      setJudge(jRes?.data?.judge || null);
+      setJudgeMeta({
+        provider: jRes?.data?.provider || "",
+        model: jRes?.data?.model || "",
+        fallbackUsed: Boolean(jRes?.data?.fallbackUsed),
+        attemptedErrors: Array.isArray(jRes?.data?.attemptedErrors) ? jRes.data.attemptedErrors : []
+      });
+      setStepLabel("Selesai");
+      if (showToast) {
+        showToast(
+          (activeMode === "audit_position" ? "Audit posisi " : "Analisis IDX Desk ") +
+            activeSym.tvSymbol +
+            " selesai.",
+          "success"
+        );
+      }
+    } catch (err) {
+      setStepLabel("");
+      const msg = err?.message || "Gagal menjalankan IDX Desk.";
+      if (/API Key|GEMINI_API_KEY/i.test(msg)) {
+        setCfgOpen(true);
+      }
+      if (showToast) showToast(msg, "error");
+    } finally {
+      setRunning(false);
+    }
+  }
+
+  // --- NEW TRADE EVALUATION ---
+  const sizing = useMemo(() => {
+    if (runAnalysisMode !== "new_trade" || !judge || !marketData?.metrics) return null;
+    return computeIdxSizing({
+      verdict: judge,
+      metrics: marketData.metrics,
+      capital: capitalNum,
+      existingPositionRp: existingHoldingRp
+    });
+  }, [runAnalysisMode, judge, marketData, capitalNum, existingHoldingRp]);
+
+  const lawsEval = useMemo(() => {
+    if (runAnalysisMode !== "new_trade" || !judge || !marketData?.metrics) return null;
+    return evaluateIdxDeskLaws({
+      judgeVerdict: judge,
+      strategistPlan: plan || {},
+      committeeText: judge?.committee_text || "",
+      backtestSummary: marketData.backtest || null,
+      metrics: marketData.metrics,
+      macro: marketData.macro || null,
+      sizing,
+      capital: capitalNum,
+      journalStats: journalData?.stats || null
+    });
+  }, [runAnalysisMode, judge, marketData, plan, sizing, capitalNum, journalData]);
+
+  // --- EXISTING POSITION AUDIT EVALUATION ---
+  const posAudit = useMemo(() => {
+    if (runAnalysisMode !== "audit_position" || !judge || !marketData?.metrics || !existingHolding) {
+      return null;
+    }
+    return computeExistingPositionAudit({
+      existingHolding,
+      verdict: judge,
+      metrics: marketData.metrics,
+      capital: capitalNum
+    });
+  }, [runAnalysisMode, judge, marketData, existingHolding, capitalNum]);
+
+  const posLawsEval = useMemo(() => {
+    if (runAnalysisMode !== "audit_position" || !judge || !marketData?.metrics || !posAudit) {
+      return null;
+    }
+    return evaluatePositionAuditLaws({
+      judgeVerdict: judge,
+      backtestSummary: marketData.backtest || null,
+      metrics: marketData.metrics,
+      macro: marketData.macro || null,
+      posAudit,
+      capital: capitalNum
+    });
+  }, [runAnalysisMode, judge, marketData, posAudit, capitalNum]);
+
+  const finalVerdict = useMemo(() => {
+    if (!judge) return null;
+    if (runAnalysisMode === "audit_position" && posLawsEval) {
+      return posLawsEval.finalAction;
+    }
+    if (runAnalysisMode === "new_trade" && lawsEval) {
+      return combineVerdicts(judge.verdict || "NO-GO", lawsEval.verdict || "NO-GO");
+    }
+    return null;
+  }, [judge, runAnalysisMode, posLawsEval, lawsEval]);
+
+  useEffect(() => {
+    if (onVerdictChange) {
+      onVerdictChange(finalVerdict ? { symbol: symInfo.base, verdict: finalVerdict } : null);
+    }
+  }, [finalVerdict, symInfo.base, onVerdictChange]);
+
+  const finalLots = useMemo(() => {
+    if (runAnalysisMode === "audit_position") {
+      if (!posAudit || !posLawsEval) return 0;
+      if (posLawsEval.finalAction.startsWith("ADD")) return posLawsEval.numbers.finalAddLots;
+      if (posLawsEval.finalAction === "TRIM") return posLawsEval.numbers.suggestedTrimLots;
+      return posAudit.lots;
+    }
+    if (!finalVerdict || finalVerdict === "NO-GO" || !sizing) return 0;
+    return Math.max(0, Math.floor((sizing.lots || 0) * (lawsEval?.factor ?? 1)));
+  }, [runAnalysisMode, posAudit, posLawsEval, finalVerdict, sizing, lawsEval]);
+
+  const finalPositionRp = finalLots * 100 * (sizing?.entry || 0);
+  const finalRiskRp = finalLots * 100 * (sizing?.riskPerShare || 0);
+
+  // 2-Tranche Stockbit Execution Plan (port of paper.py)
+  const execPlan = useMemo(() => {
+    if (!judge || !finalVerdict) return null;
+    if (runAnalysisMode === "audit_position" && posAudit && posLawsEval) {
+      return buildIdxExecutionPlan({
+        symbol: symInfo.base,
+        action: finalVerdict,
+        entry: posAudit.addPrice,
+        stop: posAudit.trailingStop,
+        target1: posAudit.target1,
+        target2: posAudit.target2,
+        lots: finalLots,
+        avgPrice: posLawsEval.finalAction.startsWith("ADD")
+          ? posLawsEval.numbers.finalProjectedAvg
+          : posAudit.avgPrice
+      });
+    }
+    if (sizing) {
+      return buildIdxExecutionPlan({
+        symbol: symInfo.base,
+        action: finalVerdict,
+        entry: sizing.entry,
+        stop: sizing.stop,
+        target1: sizing.target1,
+        target2: sizing.target2,
+        lots: finalLots,
+        avgPrice: sizing.entry
+      });
+    }
+    return null;
+  }, [judge, finalVerdict, runAnalysisMode, posAudit, posLawsEval, sizing, symInfo.base, finalLots]);
+
+  const pineCode = useMemo(() => {
+    if (!judge || !finalVerdict) return "";
+    if (runAnalysisMode === "audit_position" && posAudit) {
+      return renderIdxPineScript({
+        symbol: symInfo.base,
+        side: finalVerdict === "EXIT" ? "none" : "long",
+        verdict: finalVerdict,
+        avgPrice: posAudit.avgPrice,
+        entry: posAudit.addPrice,
+        stop: posAudit.trailingStop,
+        t1: posAudit.target1,
+        t2: posAudit.target2,
+        lots: posAudit.lots + (posLawsEval?.numbers?.finalAddLots || 0),
+        thesis: judge.avg_down_verdict || judge.thesis || ""
+      });
+    }
+    if (sizing) {
+      return renderIdxPineScript({
+        symbol: symInfo.base,
+        side: judge.decision === "long" ? "long" : "none",
+        verdict: finalVerdict,
+        avgPrice: existingHolding ? Math.round(Number(existingHolding.avg_price) || 0) : 0,
+        entry: sizing.entry,
+        stop: sizing.stop,
+        t1: sizing.target1,
+        t2: sizing.target2,
+        lots: finalLots,
+        thesis: judge.thesis || plan?.thesis || ""
+      });
+    }
+    return "";
+  }, [
+    judge,
+    finalVerdict,
+    runAnalysisMode,
+    posAudit,
+    posLawsEval,
+    sizing,
+    symInfo.base,
+    existingHolding,
+    finalLots,
+    plan
+  ]);
+
+  async function handleCopyText(text, okMsg) {
+    if (!text) return;
+    try {
+      await navigator.clipboard.writeText(text);
+      if (showToast) showToast(okMsg, "success");
+    } catch (_) {
+      if (showToast) showToast("Salin manual teks dari kotak tampilan.", "info");
+    }
+  }
+
+  function handleDownloadPine() {
+    if (!pineCode) return;
+    const blob = new Blob([pineCode], { type: "text/plain;charset=utf-8" });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = "IDX_" + symInfo.base + "_desk.pine";
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    URL.revokeObjectURL(url);
+  }
+
+  async function handleSaveJournal() {
+    if (!onRunDeskAction || !judge || !finalVerdict) return;
+    setSavingJournal(true);
+    try {
+      const isAudit = runAnalysisMode === "audit_position" && posAudit && posLawsEval;
+      const entryPayload = isAudit
+        ? {
+            symbol: symInfo.base,
+            final_verdict: finalVerdict,
+            decision: finalVerdict === "EXIT" ? "exit" : "long",
+            entry: posAudit.addPrice,
+            stop: posAudit.trailingStop,
+            target_1: posAudit.target1,
+            target_2: posAudit.target2,
+            p_win: judge.p_win || 0,
+            lots: posLawsEval.finalAction.startsWith("ADD")
+              ? posLawsEval.numbers.finalAddLots
+              : posAudit.lots,
+            shares:
+              (posLawsEval.finalAction.startsWith("ADD")
+                ? posLawsEval.numbers.finalAddLots
+                : posAudit.lots) * 100,
+            position_rp: posLawsEval.finalAction.startsWith("ADD")
+              ? posLawsEval.numbers.finalAddValueRp
+              : posAudit.liveMarketValue,
+            ev_r: posLawsEval.numbers.evR || 0,
+            thesis: judge.avg_down_verdict || judge.thesis || ""
+          }
+        : {
+            symbol: symInfo.base,
+            final_verdict: finalVerdict,
+            decision: judge.decision || "no trade",
+            entry: sizing?.entry || 0,
+            stop: sizing?.stop || 0,
+            target_1: sizing?.target1 || 0,
+            target_2: sizing?.target2 || 0,
+            p_win: judge.p_win || 0,
+            lots: finalLots,
+            shares: finalLots * 100,
+            position_rp: finalPositionRp,
+            ev_r: lawsEval?.numbers?.evR || 0,
+            thesis: judge.thesis || plan?.thesis || ""
+          };
+
+      const res = await onRunDeskAction({
+        action: "td_save_journal",
+        entry: entryPayload
+      });
+      if (res?.data) setJournalData(res.data);
+      if (showToast) showToast(res?.message || "Tersimpan ke TRADING_JOURNAL.", "success");
+    } catch (err) {
+      if (showToast) showToast(err.message || "Gagal menyimpan jurnal.", "error");
+    } finally {
+      setSavingJournal(false);
+    }
+  }
+
+  const quickTickers = useMemo(() => {
+    const held = (stockHoldings || [])
+      .filter((h) => Number(h.qty) > 0)
+      .map((h) => String(h.symbol || "").toUpperCase().trim())
+      .filter((s) => /^[A-Z]{4}$/.test(s));
+    const defaults = ["BBCA", "BBRI", "BMRI", "ASII", "ADRO"];
+    return Array.from(new Set([...held, ...defaults])).slice(0, 8);
+  }, [stockHoldings]);
+
+  const heldSet = useMemo(() => {
+    return new Set(
+      (stockHoldings || [])
+        .filter((h) => Number(h.qty) > 0)
+        .map((h) => String(h.symbol || "").toUpperCase().trim())
+    );
+  }, [stockHoldings]);
+
+  const jStats = journalData?.stats;
+  const activeLawResults =
+    runAnalysisMode === "audit_position" ? posLawsEval?.results || [] : lawsEval?.results || [];
+  const ihsgMacro = marketData?.macro?.ihsg || parityData?.macro?.ihsg || screenerData?.macro?.ihsg || null;
+
+  const issueLawCount = useMemo(
+    () => activeLawResults.filter((lr) => lr.status !== "pass").length,
+    [activeLawResults]
+  );
+
+  const filteredLawResults = useMemo(() => {
+    if (lawsFilter === "issues") {
+      return activeLawResults.filter((lr) => lr.status !== "pass");
+    }
+    return activeLawResults;
+  }, [activeLawResults, lawsFilter]);
+
+  const activeEvR =
+    runAnalysisMode === "audit_position" ? posLawsEval?.numbers?.evR : lawsEval?.numbers?.evR;
+
+  return (
+    <div className="td-panel td-panel-v33">
+      {/* TOP WORKSPACE SUB-TABS + IHSG REGIME + GLOBAL JOURNAL / API BUTTONS */}
+      <div className="td-workspace-bar">
+        <div className="td-mode-pills td-scroll-rail">
+          <button
+            type="button"
+            className={"td-mode-pill" + (activeView === "desk" ? " is-active" : "")}
+            onClick={() => setActiveView("desk")}
+          >
+            Analisis &amp; Audit
+          </button>
+          <button
+            type="button"
+            className={"td-mode-pill" + (activeView === "parity" ? " is-active" : "")}
+            onClick={() => setActiveView("parity")}
+          >
+            Risk Parity
+          </button>
+          <button
+            type="button"
+            className={"td-mode-pill" + (activeView === "screener" ? " is-active" : "")}
+            onClick={() => setActiveView("screener")}
+          >
+            Screener IDX
+          </button>
+        </div>
+
+        <div className="btn-row td-workspace-right">
+          {ihsgMacro && (
+            <span
+              className={
+                "rule-pill " + (ihsgMacro.regime === "RISK_ON" ? "rule-profit" : "rule-warn")
+              }
+              title={
+                "IHSG " +
+                ihsgMacro.last +
+                " vs SMA200 " +
+                ihsgMacro.sma200 +
+                " (Vol 20d " +
+                ihsgMacro.vol20_ann_pct +
+                "%)"
+              }
+            >
+              IHSG {ihsgMacro.regime === "RISK_ON" ? "RISK-ON" : "DEFENSIVE"}
+            </span>
+          )}
+
+          <button
+            type="button"
+            className={"btn btn-ghost btn-sm" + (journalOpen ? " td-btn-active" : "")}
+            onClick={() => {
+              const next = !journalOpen;
+              setJournalOpen(next);
+              if (next) refreshConfigAndJournal(false);
+            }}
+            title="Riwayat TRADING_JOURNAL, Auto-Resolve & Kalibrasi Brier"
+          >
+            <BookOpen size={13} />
+            <span>Jurnal{jStats && jStats.total > 0 ? " (" + jStats.total + ")" : ""}</span>
+          </button>
+
+          <button
+            type="button"
+            className={"btn btn-ghost btn-sm" + (cfgOpen ? " td-btn-active" : "")}
+            onClick={() => setCfgOpen((v) => !v)}
+            title="Atur Dual-Brain (Gemini + Nemotron / OpenRouter) & Fallback"
+          >
+            <Settings size={13} />
+            <span>Model &amp; API</span>
+          </button>
+        </div>
+      </div>
+
+      {/* DUAL-BRAIN MODEL & API SETTINGS DRAWER */}
+      {cfgOpen && (
+        <form onSubmit={handleSaveConfig} className="td-subbox">
+          <div className="card-header">
+            <h3>Pengaturan Dual-Brain &amp; Auto-Fallback (Server Apps Script)</h3>
+            <div className="btn-row">
+              <span
+                className={
+                  "rule-pill " + (cfgState.geminiConfigured ? "rule-profit" : "rule-warn")
+                }
+              >
+                Gemini: {cfgState.geminiConfigured ? "Aktif" : "Kosong"}
+              </span>
+              <span
+                className={
+                  "rule-pill " + (cfgState.externalConfigured ? "rule-profit" : "rule-warn")
+                }
+              >
+                OpenRouter/Ext:{" "}
+                {cfgState.externalConfigured
+                  ? cfgState.usingSharedAiKey
+                    ? "Pakai Key AI Chat"
+                    : "Aktif"
+                  : "Kosong"}
+              </span>
+            </div>
+          </div>
+
+          <div className="td-field">
+            <span>Mode Eksekusi &amp; Fallback</span>
+            <select
+              className="select-control"
+              value={cfgMode}
+              onChange={(e) => setCfgMode(e.target.value)}
+            >
+              {MODE_OPTIONS.map((opt) => (
+                <option key={opt.value} value={opt.value}>
+                  {opt.label}
+                </option>
+              ))}
+            </select>
+          </div>
+
+          <div className="td-cfg-grid mt-2">
+            <label className="td-field">
+              <span>GEMINI_API_KEY (Google AI Studio)</span>
+              <input
+                type="password"
+                value={cfgGeminiKey}
+                onChange={(e) => setCfgGeminiKey(e.target.value)}
+                placeholder={
+                  cfgState.geminiConfigured
+                    ? "Tersimpan aman (kosongkan jika tidak ganti)"
+                    : "Tempel AIzaSy..."
+                }
+                autoComplete="off"
+              />
+            </label>
+
+            <div className="td-field">
+              <span>Model Gemini (Ketik Bebas / Pilih Preset)</span>
+              <input
+                type="text"
+                value={cfgGeminiModel}
+                onChange={(e) => setCfgGeminiModel(e.target.value)}
+                placeholder="gemini-4-hydrogen"
+              />
+              <div className="td-quick-row mt-1">
+                {GEMINI_MODEL_PRESETS.map((pm) => (
+                  <button
+                    key={pm.id}
+                    type="button"
+                    className={"td-ticker-chip" + (cfgGeminiModel === pm.id ? " is-active" : "")}
+                    onClick={() => setCfgGeminiModel(pm.id)}
+                    title={pm.label}
+                  >
+                    {pm.id}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            <label className="td-field">
+              <span>OpenRouter / External API Key (opsional)</span>
+              <input
+                type="password"
+                value={cfgExtKey}
+                onChange={(e) => setCfgExtKey(e.target.value)}
+                placeholder={
+                  cfgState.externalConfigured
+                    ? cfgState.usingSharedAiKey
+                      ? "Otomatis pakai AI_API_KEY dari AI Chat"
+                      : "Tersimpan aman (kosongkan jika tidak ganti)"
+                    : "Tempel sk-or-v1-..."
+                }
+                autoComplete="off"
+              />
+            </label>
+
+            <label className="td-field">
+              <span>Model External Utama (NVIDIA Nemotron / lainnya)</span>
+              <input
+                type="text"
+                value={cfgExtModel}
+                onChange={(e) => setCfgExtModel(e.target.value)}
+                placeholder="nvidia/nemotron-3-ultra-550b-a55b:free"
+              />
+            </label>
+
+            <label className="td-field">
+              <span>Endpoint External (OpenRouter / Groq / DeepSeek)</span>
+              <input
+                type="url"
+                value={cfgExtUrl}
+                onChange={(e) => setCfgExtUrl(e.target.value)}
+                placeholder="https://openrouter.ai/api/v1/chat/completions"
+              />
+            </label>
+
+            <label className="td-field">
+              <span>Model Cadangan #3 di Endpoint Sama (opsional)</span>
+              <input
+                type="text"
+                value={cfgExtFallback}
+                onChange={(e) => setCfgExtFallback(e.target.value)}
+                placeholder="Contoh: deepseek/deepseek-r1-0528:free"
+              />
+            </label>
+          </div>
+
+          <div className="btn-row mt-2">
+            <button type="submit" className="btn btn-primary btn-sm" disabled={savingCfg}>
+              <Check size={13} />
+              <span>{savingCfg ? "Menyimpan..." : "Simpan ke Script Properties"}</span>
+            </button>
+            <button
+              type="button"
+              className="btn btn-ghost btn-sm"
+              onClick={handleTestModels}
+              disabled={testingModels}
+              title="Uji koneksi & lihat kode error asli (400/403/404/429) untuk Gemini dan OpenRouter"
+            >
+              <RefreshCw size={13} className={testingModels ? "spin" : ""} />
+              <span>{testingModels ? "Menguji..." : "Tes Koneksi Model"}</span>
+            </button>
+            <span className="muted">
+              Rantai auto-fallback Gemini: {cfgGeminiModel || "gemini-4-hydrogen"} → gemini-3.8-flash → gemini-3.5-flash-lite → OpenRouter.
+            </span>
+          </div>
+
+          {cfgState.geminiMigratedFrom && (
+            <div className="muted mt-1">
+              Info: model lawas <strong>{cfgState.geminiMigratedFrom}</strong> otomatis ditingkatkan ke{" "}
+              <strong>{cfgState.geminiModel}</strong>. Klik Simpan untuk memperbarui permanen.
+            </div>
+          )}
+
+          {testResults && Array.isArray(testResults.results) && (
+            <div className="td-diag-box mt-2">
+              <div className="card-header">
+                <strong>Hasil Diagnostik Koneksi Model</strong>
+                {testResults.recommendedGeminiModel &&
+                  testResults.recommendedGeminiModel !== cfgGeminiModel && (
+                    <button
+                      type="button"
+                      className="btn btn-primary btn-sm"
+                      onClick={() => setCfgGeminiModel(testResults.recommendedGeminiModel)}
+                    >
+                      Pakai {testResults.recommendedGeminiModel}
+                    </button>
+                  )}
+              </div>
+              {testResults.results.map((tr, i) => (
+                <div key={tr.provider + "-" + tr.model + "-" + i} className="td-diag-row">
+                  <div>
+                    <strong>
+                      {tr.provider === "gemini" ? "Gemini" : "External"} · {shortModelLabel(tr.model)}
+                    </strong>
+                    <div className="muted">{tr.message}</div>
+                  </div>
+                  <span className={"rule-pill " + (tr.ok ? "rule-profit" : "rule-danger")}>
+                    {tr.ok ? "OK · " + tr.latencyMs + "ms" : "GAGAL"}
+                  </span>
+                </div>
+              ))}
+            </div>
+          )}
+        </form>
+      )}
+
+      {/* TRADING JOURNAL & AUTO-RESOLVE DRAWER (DESKTOP TABLE + MOBILE CARDS) */}
+      {journalOpen && (
+        <div className="td-subbox">
+          <div className="card-header">
+            <div className="title-with-badge">
+              <h3>Trading Journal &amp; Kalibrasi</h3>
+              {jStats && (
+                <span className="muted num-cell">
+                  {jStats.total} call · {jStats.resolved} selesai ({jStats.wins}W/{jStats.losses}L) · 
+                  {jStats.open} open
+                  {jStats.resolved > 0
+                    ? " · Hit " +
+                      Math.round(jStats.hitRate * 100) +
+                      "% · Brier " +
+                      (jStats.brier ?? "-")
+                    : ""}
+                  {jStats.lossStreak > 0 ? " · Streak " + jStats.lossStreak : ""}
+                </span>
+              )}
+            </div>
+            <div className="btn-row">
+              <button
+                type="button"
+                className="btn btn-primary btn-sm"
+                onClick={handleResolveJournal}
+                disabled={resolvingJournal}
+                title="Cek harga High/Low Yahoo Finance setelah tanggal call untuk menandai WIN/LOSS otomatis"
+              >
+                <CheckCircle2 size={12} />
+                <span>{resolvingJournal ? "Memeriksa..." : "Auto-Resolve"}</span>
+              </button>
+              <button
+                type="button"
+                className="btn btn-ghost btn-sm"
+                onClick={() => refreshConfigAndJournal(false)}
+                disabled={loadingJournal}
+              >
+                <RefreshCw size={12} className={loadingJournal ? "spin" : ""} />
+                <span>Refresh</span>
+              </button>
+            </div>
+          </div>
+
+          {!journalData.rows.length ? (
+            <div className="muted">
+              Belum ada catatan di sheet <strong>TRADING_JOURNAL</strong>. Jalankan IDX Desk lalu
+              klik <strong>Simpan Jurnal</strong> untuk mulai melacak win-rate &amp; kalibrasi Brier.
+            </div>
+          ) : (
+            <>
+              <div className="table-responsive max-h-300 td-desktop-table">
+                <table className="data-table ed-table">
+                  <thead>
+                    <tr>
+                      <th>Waktu</th>
+                      <th>Emiten</th>
+                      <th>Vonis</th>
+                      <th className="text-right">Entry/Ref</th>
+                      <th className="text-right">Stop / T1</th>
+                      <th className="text-right">Lot</th>
+                      <th className="text-right">p_win</th>
+                      <th>Status</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {journalData.rows.map((r, idx) => (
+                      <tr key={r.time_wib + "-" + r.symbol + "-" + idx}>
+                        <td className="nowrap muted">{r.time_wib.slice(0, 16)}</td>
+                        <td>
+                          <strong>{r.symbol}</strong>
+                        </td>
+                        <td>
+                          <span
+                            className={
+                              "rule-pill " +
+                              (r.final_verdict === "GO" ||
+                              r.final_verdict === "HOLD" ||
+                              r.final_verdict.startsWith("ADD")
+                                ? "rule-profit"
+                                : r.final_verdict === "GO SMALLER" || r.final_verdict === "TRIM"
+                                ? "rule-warn"
+                                : "rule-danger")
+                            }
+                          >
+                            {r.final_verdict}
+                          </span>
+                        </td>
+                        <td className="text-right num-cell">{formatRpWhole(r.entry)}</td>
+                        <td className="text-right num-cell muted">
+                          {formatRpWhole(r.stop)} / {formatRpWhole(r.target_1)}
+                        </td>
+                        <td className="text-right num-cell">{r.lots}</td>
+                        <td className="text-right num-cell">{Math.round((r.p_win || 0) * 100)}%</td>
+                        <td>
+                          <span
+                            className={
+                              "rule-pill " +
+                              (r.outcome === "WIN"
+                                ? "rule-profit"
+                                : r.outcome === "LOSS"
+                                ? "rule-danger"
+                                : "rule-ok")
+                            }
+                          >
+                            {r.outcome}
+                            {r.resolved_on ? " · " + r.resolved_on.slice(5) : ""}
+                          </span>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+
+              <div className="td-mobile-cards">
+                {journalData.rows.map((r, idx) => (
+                  <div key={r.time_wib + "-" + r.symbol + "-m-" + idx} className="td-m-card">
+                    <div className="td-m-card-top">
+                      <div className="title-with-badge">
+                        <strong>{r.symbol}</strong>
+                        <span
+                          className={
+                            "rule-pill " +
+                            (r.final_verdict === "GO" ||
+                            r.final_verdict === "HOLD" ||
+                            r.final_verdict.startsWith("ADD")
+                              ? "rule-profit"
+                              : r.final_verdict === "GO SMALLER" || r.final_verdict === "TRIM"
+                              ? "rule-warn"
+                              : "rule-danger")
+                          }
+                        >
+                          {r.final_verdict}
+                        </span>
+                      </div>
+                      <span
+                        className={
+                          "rule-pill " +
+                          (r.outcome === "WIN"
+                            ? "rule-profit"
+                            : r.outcome === "LOSS"
+                            ? "rule-danger"
+                            : "rule-ok")
+                        }
+                      >
+                        {r.outcome}
+                      </span>
+                    </div>
+                    <div className="td-m-card-grid num-cell">
+                      <div>
+                        <span className="muted">Entry</span>
+                        <strong>{formatRpWhole(r.entry)}</strong>
+                      </div>
+                      <div>
+                        <span className="muted">Stop / T1</span>
+                        <strong>
+                          {formatRpWhole(r.stop)} / {formatRpWhole(r.target_1)}
+                        </strong>
+                      </div>
+                      <div>
+                        <span className="muted">Lot · p_win</span>
+                        <strong>
+                          {r.lots} lot · {Math.round((r.p_win || 0) * 100)}%
+                        </strong>
+                      </div>
+                      <div>
+                        <span className="muted">Waktu</span>
+                        <strong>{r.time_wib.slice(0, 16)}</strong>
+                      </div>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </>
+          )}
+        </div>
+      )}
+
+      {/* ==================== VIEW 2: PORTFOLIO RISK PARITY & VOL TARGETING ==================== */}
+      {activeView === "parity" && (
+        <div className="td-panel">
+          <div className="td-controls-bar">
+            <div>
+              <strong>Audit Seluruh Portofolio (Risk Parity + Vol Targeting 15%)</strong>
+              <div className="muted">
+                Bandingkan bobot saham kamu saat ini vs bobot ideal berbasis volatilitas 6 bulan
+                (0 token AI).
+              </div>
+            </div>
+            <button
+              type="button"
+              className="btn btn-primary btn-sm"
+              onClick={handleRunPortfolioAudit}
+              disabled={loadingParity}
+            >
+              <Layers size={13} />
+              <span>{loadingParity ? "Menghitung..." : "Audit Seluruh Portofolio"}</span>
+            </button>
+          </div>
+
+          {parityData && parityData.summary && (
+            <>
+              <div className="ed-ledger-sm">
+                <div className="ed-metric">
+                  <span className="ed-lbl">Volatilitas Portofolio (6m)</span>
+                  <strong className="mini-stat-val num-cell">
+                    {parityData.summary.portfolio_vol_ann_pct}%
+                  </strong>
+                  <span className="kpi-meta">Target volatilitas seimbang: 15%</span>
+                </div>
+
+                <div className="ed-metric">
+                  <span className="ed-lbl">Saran Eksposur Ekuitas</span>
+                  <strong className="mini-stat-val num-cell text-success">
+                    {parityData.summary.suggested_equity_exposure_pct}%
+                  </strong>
+                  <span className="kpi-meta">
+                    {parityData.macro?.ihsg?.regime === "DEFENSIVE"
+                      ? "Dibatasi maks 60% (IHSG DEFENSIVE)"
+                      : "Formula Vol-Target: 15% / Vol Portofolio"}
+                  </span>
+                </div>
+
+                <div className="ed-metric">
+                  <span className="ed-lbl">Regime IHSG (^JKSE)</span>
+                  <strong
+                    className={
+                      "mini-stat-val " +
+                      (parityData.macro?.ihsg?.regime === "RISK_ON"
+                        ? "text-success"
+                        : "text-danger")
+                    }
+                  >
+                    {parityData.macro?.ihsg?.regime || "-"}
+                  </strong>
+                  <span className="kpi-meta num-cell">
+                    {parityData.macro?.ihsg
+                      ? "Close " +
+                        parityData.macro.ihsg.last.toLocaleString("id-ID") +
+                        " vs SMA200 " +
+                        parityData.macro.ihsg.sma200.toLocaleString("id-ID")
+                      : "-"}
+                  </span>
+                </div>
+
+                <div className="ed-metric">
+                  <span className="ed-lbl">Konsentrasi &amp; Likuiditas</span>
+                  <strong className="mini-stat-val num-cell">
+                    {parityData.summary.overweight_count} overweight · 
+                    {parityData.summary.illiquid_count} tipis
+                  </strong>
+                  <span className="kpi-meta">
+                    Total Saham: {formatRpWhole(parityData.summary.total_stock_rp)}
+                  </span>
+                </div>
+              </div>
+
+              <div className="table-responsive td-desktop-table">
+                <table className="data-table ed-table">
+                  <thead>
+                    <tr>
+                      <th>Emiten</th>
+                      <th className="text-right">Bobot Aktual</th>
+                      <th className="text-right">Target Risk Parity</th>
+                      <th className="text-right">Selisih</th>
+                      <th className="text-right">Kontribusi Risiko</th>
+                      <th className="text-right">Vol 6m</th>
+                      <th>Tren</th>
+                      <th>Status</th>
+                      <th className="text-right">Aksi</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {(parityData.holdings || []).map((row) => (
+                      <tr key={row.symbol}>
+                        <td>
+                          <strong>{row.symbol}</strong>
+                          <div className="muted num-cell">{row.lots} lot</div>
+                        </td>
+                        <td className="text-right num-cell">
+                          <strong>{row.actual_weight_pct}%</strong>
+                          <div className="muted">{row.equity_weight_pct}% eq</div>
+                        </td>
+                        <td className="text-right num-cell text-success">{row.rp_target_pct}%</td>
+                        <td
+                          className={
+                            "text-right num-cell " +
+                            (row.delta_vs_rp_pct > 10
+                              ? "text-danger"
+                              : row.delta_vs_rp_pct < -8
+                              ? "td-text-blue"
+                              : "muted")
+                          }
+                        >
+                          {row.delta_vs_rp_pct >= 0 ? "+" : ""}
+                          {row.delta_vs_rp_pct}%
+                        </td>
+                        <td className="text-right num-cell">
+                          <strong>{row.risk_contrib_pct}%</strong>
+                        </td>
+                        <td className="text-right num-cell">{row.vol_126d_ann_pct}%</td>
+                        <td className="nowrap">
+                          <span
+                            className={
+                              "rule-pill " +
+                              (row.above_sma50 && row.above_sma200
+                                ? "rule-profit"
+                                : row.above_sma50
+                                ? "rule-warn"
+                                : "rule-danger")
+                            }
+                          >
+                            {row.above_sma50 && row.above_sma200
+                              ? "UPTREND"
+                              : row.above_sma50
+                              ? "RECOVERY"
+                              : "DOWNTREND"}
+                          </span>
+                        </td>
+                        <td>
+                          <span
+                            className={
+                              "rule-pill " +
+                              (row.status === "OVERWEIGHT"
+                                ? "rule-danger"
+                                : row.status === "UNDERWEIGHT"
+                                ? "rule-warn"
+                                : "rule-profit")
+                            }
+                          >
+                            {row.status}
+                          </span>
+                        </td>
+                        <td className="text-right">
+                          <button
+                            type="button"
+                            className="btn btn-ghost btn-sm"
+                            onClick={() => handleJumpToDesk(row.symbol)}
+                          >
+                            Audit
+                          </button>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+
+              <div className="td-mobile-cards">
+                {(parityData.holdings || []).map((row) => (
+                  <div key={row.symbol + "-m"} className="td-m-card">
+                    <div className="td-m-card-top">
+                      <div className="title-with-badge">
+                        <strong>{row.symbol}</strong>
+                        <span className="muted num-cell">{row.lots} lot</span>
+                        <span
+                          className={
+                            "rule-pill " +
+                            (row.status === "OVERWEIGHT"
+                              ? "rule-danger"
+                              : row.status === "UNDERWEIGHT"
+                              ? "rule-warn"
+                              : "rule-profit")
+                          }
+                        >
+                          {row.status}
+                        </span>
+                      </div>
+                      <button
+                        type="button"
+                        className="btn btn-ghost btn-sm"
+                        onClick={() => handleJumpToDesk(row.symbol)}
+                      >
+                        Audit
+                      </button>
+                    </div>
+                    <div className="td-m-card-grid num-cell">
+                      <div>
+                        <span className="muted">Aktual vs Target RP</span>
+                        <strong>
+                          {row.actual_weight_pct}% → 
+                          <span className="text-success">{row.rp_target_pct}%</span>
+                        </strong>
+                      </div>
+                      <div>
+                        <span className="muted">Kontribusi Risiko</span>
+                        <strong>{row.risk_contrib_pct}%</strong>
+                      </div>
+                      <div>
+                        <span className="muted">Vol 6m · Selisih</span>
+                        <strong>
+                          {row.vol_126d_ann_pct}% (
+                          {row.delta_vs_rp_pct >= 0 ? "+" : ""}
+                          {row.delta_vs_rp_pct}%)
+                        </strong>
+                      </div>
+                      <div>
+                        <span className="muted">Tren</span>
+                        <strong>
+                          {row.above_sma50 && row.above_sma200
+                            ? "UPTREND"
+                            : row.above_sma50
+                            ? "RECOVERY"
+                            : "DOWNTREND"}
+                        </strong>
+                      </div>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </>
+          )}
+
+          {!parityData && !loadingParity && (
+            <div className="ed-empty">
+              Klik <strong>Audit Seluruh Portofolio</strong> untuk mengecek apakah komposisi saham
+              kamu sudah seimbang secara risiko (<em>Inverse-Volatility Risk Parity</em>) dan berapa
+              persen porsi saham ideal di kondisi IHSG saat ini.
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* ==================== VIEW 3: IDX WATCHLIST SCREENER ==================== */}
+      {activeView === "screener" && (
+        <div className="td-panel">
+          <form onSubmit={handleRunWatchlistScan} className="td-controls-bar">
+            <label className="td-field" style={{ flex: 1, minWidth: 220 }}>
+              <span>Daftar Emiten Watchlist (maks 20 kode, pisahkan koma)</span>
+              <input
+                type="text"
+                value={watchlistInput}
+                onChange={(e) => setWatchlistInput(e.target.value)}
+                placeholder={DEFAULT_LQ45_STR}
+              />
+            </label>
+            <div className="btn-row">
+              <button
+                type="button"
+                className="btn btn-ghost btn-sm"
+                onClick={() => setWatchlistInput(DEFAULT_LQ45_STR)}
+                disabled={loadingScreener}
+              >
+                Preset LQ45
+              </button>
+              {quickTickers.length > 0 && (
+                <button
+                  type="button"
+                  className="btn btn-ghost btn-sm"
+                  onClick={() => setWatchlistInput(quickTickers.join(", "))}
+                  disabled={loadingScreener}
+                >
+                  Portofolio Saya
+                </button>
+              )}
+              <button type="submit" className="btn btn-primary btn-sm" disabled={loadingScreener}>
+                <Search size={13} />
+                <span>{loadingScreener ? "Memindai..." : "Scan (0 Token)"}</span>
+              </button>
+            </div>
+          </form>
+
+          {screenerData && screenerData.rows && (
+            <>
+              <div className="table-responsive td-desktop-table">
+                <table className="data-table ed-table">
+                  <thead>
+                    <tr>
+                      <th>#</th>
+                      <th>Emiten</th>
+                      <th className="text-right">Close</th>
+                      <th className="text-right">Mom 6m / 3m</th>
+                      <th className="text-right">Jarak 52W High</th>
+                      <th className="text-right">Vol 6m</th>
+                      <th className="text-right">RSI14</th>
+                      <th className="text-right">Likuiditas/hr</th>
+                      <th className="text-right">Skor</th>
+                      <th>Sinyal</th>
+                      <th className="text-right">Aksi</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {screenerData.rows.map((r, idx) => (
+                      <tr key={r.symbol}>
+                        <td className="muted num-cell">{idx + 1}</td>
+                        <td>
+                          <strong>{r.symbol}</strong>
+                          {heldSet.has(r.symbol) && <span className="src-mini">Hold</span>}
+                        </td>
+                        <td className="text-right num-cell">{formatRpWhole(r.last_close)}</td>
+                        <td
+                          className={
+                            "text-right num-cell " +
+                            (r.chg_126d_pct >= 0 ? "text-success" : "text-danger")
+                          }
+                        >
+                          {r.chg_126d_pct >= 0 ? "+" : ""}
+                          {r.chg_126d_pct}% 
+                          <span className="muted">
+                            / {r.chg_60d_pct >= 0 ? "+" : ""}
+                            {r.chg_60d_pct}%
+                          </span>
+                        </td>
+                        <td className="text-right num-cell">{r.dist_52w_high_pct}%</td>
+                        <td className="text-right num-cell">{r.vol_126d_ann_pct}%</td>
+                        <td className="text-right num-cell">{r.rsi14}</td>
+                        <td
+                          className={
+                            "text-right num-cell " + (r.liquid_ok ? "muted" : "text-danger")
+                          }
+                        >
+                          {formatRpWhole(r.avg_turnover_rp)}
+                        </td>
+                        <td className="text-right num-cell">
+                          <strong>{r.composite_score}</strong>
+                        </td>
+                        <td>
+                          <span
+                            className={
+                              "rule-pill " +
+                              (r.signal_tag === "TOP PICK"
+                                ? "rule-profit"
+                                : r.signal_tag === "WATCH"
+                                ? "rule-warn"
+                                : "rule-danger")
+                            }
+                          >
+                            {r.signal_tag}
+                          </span>
+                        </td>
+                        <td className="text-right">
+                          <button
+                            type="button"
+                            className="btn btn-ghost btn-sm"
+                            onClick={() => handleJumpToDesk(r.symbol)}
+                          >
+                            Uji di Desk
+                          </button>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+
+              <div className="td-mobile-cards">
+                {screenerData.rows.map((r, idx) => (
+                  <div key={r.symbol + "-sc-m"} className="td-m-card">
+                    <div className="td-m-card-top">
+                      <div className="title-with-badge">
+                        <span className="muted num-cell">#{idx + 1}</span>
+                        <strong>{r.symbol}</strong>
+                        {heldSet.has(r.symbol) && <span className="src-mini">Hold</span>}
+                        <span
+                          className={
+                            "rule-pill " +
+                            (r.signal_tag === "TOP PICK"
+                              ? "rule-profit"
+                              : r.signal_tag === "WATCH"
+                              ? "rule-warn"
+                              : "rule-danger")
+                          }
+                        >
+                          {r.signal_tag}
+                        </span>
+                      </div>
+                      <button
+                        type="button"
+                        className="btn btn-ghost btn-sm"
+                        onClick={() => handleJumpToDesk(r.symbol)}
+                      >
+                        Uji
+                      </button>
+                    </div>
+                    <div className="td-m-card-grid num-cell">
+                      <div>
+                        <span className="muted">Close · Skor</span>
+                        <strong>
+                          {formatRpWhole(r.last_close)} · Skor {r.composite_score}
+                        </strong>
+                      </div>
+                      <div>
+                        <span className="muted">Mom 6m / 3m</span>
+                        <strong className={r.chg_126d_pct >= 0 ? "text-success" : "text-danger"}>
+                          {r.chg_126d_pct >= 0 ? "+" : ""}
+                          {r.chg_126d_pct}% / {r.chg_60d_pct >= 0 ? "+" : ""}
+                          {r.chg_60d_pct}%
+                        </strong>
+                      </div>
+                      <div>
+                        <span className="muted">52W High · RSI</span>
+                        <strong>
+                          {r.dist_52w_high_pct}% · RSI {r.rsi14}
+                        </strong>
+                      </div>
+                      <div>
+                        <span className="muted">Likuiditas/hr</span>
+                        <strong className={r.liquid_ok ? "" : "text-danger"}>
+                          {formatRpWhole(r.avg_turnover_rp)}
+                        </strong>
+                      </div>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </>
+          )}
+
+          {!screenerData && !loadingScreener && (
+            <div className="ed-empty">
+              Pindai hingga 20 saham IDX sekaligus tanpa menghabiskan kuota AI. Ranking dihitung
+              dari <strong>Momentum 3–6 Bulan (40%)</strong>, 
+              <strong>Kedekatan 52-Week High (25%)</strong>, 
+              <strong>Volatilitas Rendah (20%)</strong>, <strong>Tren SMA50/200 (15%)</strong>, dan
+              filter likuiditas minimal Rp 5.000.000.000/hari.
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* ==================== VIEW 1: ANALISIS & AUDIT EMITEN (EXECUTIVE CARD + 4 SUB-TABS) ==================== */}
+      {activeView === "desk" && (
+        <>
+          <form onSubmit={handleRunDesk} className="td-controls-bar">
+            <div className="td-inputs-grid">
+              <label className="td-field td-field-sym">
+                <span>Emiten IDX</span>
+                <input
+                  type="text"
+                  className="td-ticker-input"
+                  value={symbolInput}
+                  onChange={(e) => setSymbolInput(e.target.value)}
+                  placeholder="BBCA"
+                  maxLength={8}
+                  required
+                />
+              </label>
+
+              <label className="td-field td-field-cap">
+                <span>Total Ekuitas Trading (Rp)</span>
+                <input
+                  type="number"
+                  min="100000"
+                  step="100000"
+                  className="num-cell"
+                  value={capitalInput}
+                  onChange={(e) => {
+                    setCapitalTouched(true);
+                    setCapitalInput(e.target.value);
+                  }}
+                  required
+                />
+              </label>
+
+              <div className="td-field">
+                <span>Mode Analisis</span>
+                <div className="td-mode-pills">
+                  <button
+                    type="button"
+                    className={
+                      "td-mode-pill" + (analysisMode === "audit_position" ? " is-active" : "")
+                    }
+                    onClick={() => setAnalysisMode("audit_position")}
+                    disabled={!existingHolding || running}
+                    title={
+                      existingHolding
+                        ? "Audit posisi saham eksisting (HOLD / AVG DOWN / TRIM / EXIT)"
+                        : "Emiten ini belum ada di portofolio kamu"
+                    }
+                  >
+                    Audit Posisi Saya
+                  </button>
+                  <button
+                    type="button"
+                    className={"td-mode-pill" + (analysisMode === "new_trade" ? " is-active" : "")}
+                    onClick={() => setAnalysisMode("new_trade")}
+                    disabled={running}
+                  >
+                    Rencana Beli Baru
+                  </button>
+                </div>
+              </div>
+            </div>
+
+            <div className="btn-row">
+              <button type="submit" className="btn btn-primary btn-sm" disabled={running}>
+                <Play size={13} />
+                <span>
+                  {running
+                    ? "Menganalisis..."
+                    : analysisMode === "audit_position" && existingHolding
+                    ? "Audit Posisi"
+                    : "Jalankan Desk"}
+                </span>
+              </button>
+            </div>
+          </form>
+
+          {/* SINGLE-ROW SCROLLABLE QUICK-PICK TICKER & EQUITY PRESETS */}
+          <div className="td-quick-row td-scroll-rail">
+            <span className="muted nowrap">Emiten:</span>
+            {quickTickers.map((tk) => {
+              const isHeld = heldSet.has(tk);
+              return (
+                <button
+                  key={tk}
+                  type="button"
+                  className={"td-ticker-chip" + (symInfo.base === tk ? " is-active" : "")}
+                  onClick={() => setSymbolInput(tk)}
+                  disabled={running}
+                  title={isHeld ? "Ada di portofolio kamu (otomatis Mode Audit Posisi)" : "Watchlist"}
+                >
+                  {tk}
+                  {isHeld ? " · Hold" : ""}
+                </button>
+              );
+            })}
+
+            {totalStockMarketValue + cashRdnValue >= 1_000_000 && (
+              <button
+                type="button"
+                className="td-ticker-chip td-chip-blue"
+                onClick={() => {
+                  setCapitalTouched(false);
+                  setCapitalInput(String(Math.round(totalStockMarketValue + cashRdnValue)));
+                }}
+                disabled={running}
+                title="Patokan risiko 1% & cap 20% dari total ekuitas (Saham + Cash RDN)"
+              >
+                Ekuitas Saham+RDN ({formatRpWhole(totalStockMarketValue + cashRdnValue)})
+              </button>
+            )}
+
+            {cashRdnValue >= 1_000_000 && (
+              <button
+                type="button"
+                className="td-ticker-chip"
+                onClick={() => {
+                  setCapitalTouched(true);
+                  setCapitalInput(String(cashRdnValue));
+                }}
+                disabled={running}
+                title="Pakai saldo Cash RDN saja sebagai patokan"
+              >
+                Cash RDN ({formatRpWhole(cashRdnValue)})
+              </button>
+            )}
+          </div>
+
+          {/* EXISTING HOLDING CONTEXT STRIP */}
+          {existingHolding && (
+            <div className="td-holding-strip">
+              <div className="td-holding-head">
+                <ShieldCheck size={14} className="td-accent-icon" />
+                <strong>Posisi {symInfo.base} Kamu</strong>
+              </div>
+              <div className="td-holding-metrics num-cell">
+                <span>
+                  <strong>{existingLots} lot</strong> (
+                  {Math.round(existingHolding.qty).toLocaleString("id-ID")} lbr)
+                </span>
+                <span>
+                  Avg <strong>{formatRpWhole(existingHolding.avg_price)}</strong>
+                </span>
+                <span>
+                  Nilai <strong>{formatRpWhole(existingHoldingRp)}</strong> (
+                  {existingWeightPct.toFixed(1)}% eq)
+                </span>
+                <span
+                  className={
+                    Number(existingHolding.unrealized_rp) >= 0 ? "text-success" : "text-danger"
+                  }
+                >
+                  {Number(existingHolding.unrealized_rp) >= 0 ? "+" : ""}
+                  {formatRpWhole(existingHolding.unrealized_rp)} (
+                  {Number(existingHolding.unrealized_pct) >= 0 ? "+" : ""}
+                  {Number(existingHolding.unrealized_pct || 0).toFixed(2)}%)
+                </span>
+              </div>
+            </div>
+          )}
+
+          {/* PIPELINE STEPPER (COMPACT DURING / AFTER RUN) */}
+          {(running || stepLabel || marketData) && (
+            <div className="td-steps-row td-scroll-rail">
+              <span
+                className={
+                  "td-step-chip " + (marketData ? "is-done" : running ? "is-active" : "")
+                }
+              >
+                1. Data &amp; Backtest
+              </span>
+              <span
+                className={
+                  "td-step-chip " + (plan ? "is-done" : marketData && running ? "is-active" : "")
+                }
+              >
+                2. Strategist{planMeta?.model ? " (" + shortModelLabel(planMeta.model) + ")" : ""}
+              </span>
+              <span
+                className={
+                  "td-step-chip " + (judge ? "is-done" : plan && running ? "is-active" : "")
+                }
+              >
+                3. Judge{judgeMeta?.model ? " (" + shortModelLabel(judgeMeta.model) + ")" : ""}
+              </span>
+              <span className={"td-step-chip " + (lawsEval || posLawsEval ? "is-done" : "")}>
+                4. {runAnalysisMode === "audit_position" ? "11 Audit Rules" : "18 Laws BEI"}
+              </span>
+              {running && stepLabel && <span className="muted nowrap">{stepLabel}</span>}
+            </div>
+          )}
+
+          {/* ACTIVE MODELS & FALLBACK LOG */}
+          {(planMeta?.model || judgeMeta?.model) && (
+            <div className="td-model-strip-wrap">
+              <div className="td-model-strip">
+                {planMeta?.model && (
+                  <span className={"td-model-badge" + (planMeta.fallbackUsed ? " is-fallback" : "")}>
+                    Strategist: {shortModelLabel(planMeta.model)}
+                    {planMeta.usedSearch ? " + Search" : ""}
+                    {planMeta.fallbackUsed ? " (Fallback)" : ""}
+                  </span>
+                )}
+                {judgeMeta?.model && (
+                  <span className={"td-model-badge" + (judgeMeta.fallbackUsed ? " is-fallback" : "")}>
+                    Judge: {shortModelLabel(judgeMeta.model)}
+                    {judgeMeta.fallbackUsed ? " (Fallback)" : ""}
+                  </span>
+                )}
+              </div>
+              {((planMeta?.attemptedErrors && planMeta.attemptedErrors.length > 0) ||
+                (judgeMeta?.attemptedErrors && judgeMeta.attemptedErrors.length > 0)) && (
+                <div className="td-fallback-log">
+                  <strong>Catatan Fallback:</strong> 
+                  {[
+                    ...(planMeta?.attemptedErrors || []),
+                    ...(judgeMeta?.attemptedErrors || [])
+                  ].join(" | ")}
+                </div>
+              )}
+            </div>
+          )}
+
+          {/* INTERMEDIATE MARKET SNAPSHOT WHILE WAITING FOR AI JUDGE */}
+          {marketData && !judge && (
+            <div className="ed-ledger-sm">
+              <div className="ed-metric">
+                <span className="ed-lbl">
+                  {marketData.tvSymbol} · Close ({marketData.metrics.date})
+                </span>
+                <strong className="mini-stat-val num-cell">
+                  {formatRpWhole(marketData.metrics.last_close)}
+                </strong>
+                <span
+                  className={
+                    "kpi-meta num-cell " +
+                    (marketData.metrics.chg_1d_pct >= 0 ? "text-success" : "text-danger")
+                  }
+                >
+                  1d {marketData.metrics.chg_1d_pct >= 0 ? "+" : ""}
+                  {marketData.metrics.chg_1d_pct}% · RSI {marketData.metrics.rsi14}
+                </span>
+              </div>
+              <div className="ed-metric">
+                <span className="ed-lbl">ATR14 &amp; SMA</span>
+                <strong className="mini-stat-val num-cell">
+                  {formatRpWhole(marketData.metrics.atr14)}
+                </strong>
+                <span className="kpi-meta num-cell">
+                  SMA20 {formatRpWhole(marketData.metrics.sma20)} · SMA50 
+                  {formatRpWhole(marketData.metrics.sma50)}
+                </span>
+              </div>
+              <div className="ed-metric">
+                <span className="ed-lbl">Likuiditas (Avg 20d)</span>
+                <strong className="mini-stat-val num-cell">
+                  {formatRpWhole(marketData.metrics.avg_turnover_rp)}
+                </strong>
+                <span className="kpi-meta num-cell">Min Rp 5.000.000.000/hr</span>
+              </div>
+              <div className="ed-metric">
+                <span className="ed-lbl">Best Backtest</span>
+                <strong
+                  className={
+                    "mini-stat-val num-cell " +
+                    (marketData.backtest.total_return_pct >= 0 ? "text-success" : "text-danger")
+                  }
+                >
+                  {marketData.backtest.total_return_pct >= 0 ? "+" : ""}
+                  {marketData.backtest.total_return_pct}%
+                </strong>
+                <span className="kpi-meta num-cell">
+                  Sharpe {marketData.backtest.sharpe ?? 0} · t-stat {marketData.backtest.t_stat ?? 0}
+                </span>
+              </div>
+            </div>
+          )}
+
+          {/* ==================== EXECUTIVE DECISION CARD + 4 RESULT SUB-TABS ==================== */}
+          {judge && finalVerdict && (
+            <div className="td-result-shell">
+              {/* 1. ALWAYS-VISIBLE EXECUTIVE DECISION CARD */}
+              <div className={"td-verdict-banner " + getVerdictToneClass(finalVerdict)}>
+                <div className="td-verdict-copy">
+                  <div className="title-with-badge">
+                    <span className={"td-verdict-badge " + getVerdictToneClass(finalVerdict)}>
+                      {finalVerdict}
+                    </span>
+                    <strong>
+                      {symInfo.tvSymbol} · 
+                      {runAnalysisMode === "audit_position"
+                        ? "AUDIT POSISI"
+                        : String(judge.decision || "no trade").toUpperCase()}
+                    </strong>
+                    <span className="muted num-cell">
+                      p_win {Math.round((Number(judge.p_win) || 0) * 100)}%
+                      {activeEvR !== undefined
+                        ? " · EV " + (activeEvR >= 0 ? "+" : "") + activeEvR.toFixed(2) + "R"
+                        : ""}
+                    </span>
+                  </div>
+                  <div className="muted mt-1">{judge.thesis}</div>
+                </div>
+
+                <div className="btn-row">
+                  <button
+                    type="button"
+                    className="btn btn-primary btn-sm"
+                    onClick={handleSaveJournal}
+                    disabled={savingJournal}
+                  >
+                    <BookmarkCheck size={13} />
+                    <span>{savingJournal ? "Menyimpan..." : "Simpan Jurnal"}</span>
+                  </button>
+                </div>
+              </div>
+
+              {/* AUDIT AVERAGE-DOWN CALLOUT (ONLY IN AUDIT MODE) */}
+              {runAnalysisMode === "audit_position" && posAudit && posLawsEval && (
+                <div className="td-audit-callout">
+                  <div>
+                    <strong>Keputusan Average Down / Posisi:</strong> 
+                    <span>{judge.avg_down_verdict || judge.thesis}</span>
+                    {posLawsEval.overrideNote && (
+                      <div className="text-danger mt-1">
+                        <strong>Proteksi Hard Rule:</strong> {posLawsEval.overrideNote}
+                      </div>
+                    )}
+                  </div>
+                  {posLawsEval.finalAction.startsWith("ADD") &&
+                    posLawsEval.numbers.finalAddLots > 0 && (
+                      <div className="td-sim-avg-pill num-cell">
+                        Simulasi Tambah <strong>+{posLawsEval.numbers.finalAddLots} lot</strong> @ 
+                        {formatRpWhole(posAudit.addPrice)} (
+                        {formatRpWhole(posLawsEval.numbers.finalAddValueRp)}) → Avg Baru 
+                        <strong>{formatRpWhole(posLawsEval.numbers.finalProjectedAvg)}</strong>
+                      </div>
+                    )}
+                </div>
+              )}
+
+              {/* 5 KEY LEVEL BOXES (ALWAYS VISIBLE AT A GLANCE) */}
+              {runAnalysisMode === "audit_position" && posAudit && posLawsEval && (
+                <div className="td-levels-grid">
+                  <div className="td-level-box">
+                    <span className="ed-lbl">Avg Kamu vs Close</span>
+                    <strong className="mini-stat-val num-cell">
+                      {formatRpWhole(posAudit.avgPrice)}
+                    </strong>
+                    <span
+                      className={
+                        "kpi-meta num-cell " +
+                        (posAudit.livePnlRp >= 0 ? "text-success" : "text-danger")
+                      }
+                    >
+                      {posAudit.livePnlRp >= 0 ? "+" : ""}
+                      {posAudit.livePnlPct.toFixed(2)}% ({posAudit.livePnlRp >= 0 ? "+" : ""}
+                      {formatRpWhole(posAudit.livePnlRp)})
+                    </span>
+                  </div>
+
+                  <div className="td-level-box">
+                    <span className="ed-lbl">Trailing Stop / Cut Loss</span>
+                    <strong className="mini-stat-val num-cell text-danger">
+                      {formatRpWhole(posAudit.trailingStop)}
+                    </strong>
+                    <span className="kpi-meta num-cell">
+                      {posAudit.isBreakevenProtected
+                        ? "RISK-FREE (di atas Avg)"
+                        : "P&L di Stop: " + formatRpWhole(posAudit.pnlAtStopRp)}
+                    </span>
+                  </div>
+
+                  <div className="td-level-box">
+                    <span className="ed-lbl">Target 1 / Target 2</span>
+                    <strong className="mini-stat-val num-cell text-success">
+                      {formatRpWhole(posAudit.target1)} / {formatRpWhole(posAudit.target2)}
+                    </strong>
+                    <span className="kpi-meta num-cell">
+                      Forward R:R {posAudit.rewardRiskFromLive.toFixed(2)}R
+                    </span>
+                  </div>
+
+                  <div className="td-level-box">
+                    <span className="ed-lbl">Aksi Lot Disarankan</span>
+                    <strong className="mini-stat-val num-cell">
+                      {posLawsEval.finalAction.startsWith("ADD")
+                        ? "+" + posLawsEval.numbers.finalAddLots + " lot"
+                        : posLawsEval.finalAction === "TRIM"
+                        ? "-" + posLawsEval.numbers.suggestedTrimLots + " lot"
+                        : posLawsEval.finalAction === "EXIT"
+                        ? "Jual " + posAudit.lots + " lot"
+                        : "Tahan " + posAudit.lots + " lot"}
+                    </strong>
+                    <span className="kpi-meta num-cell">
+                      {posLawsEval.finalAction.startsWith("ADD")
+                        ? "Area beli: " + formatRpWhole(posAudit.addPrice)
+                        : "Bobot: " + posAudit.weightPct.toFixed(1) + "% ekuitas"}
+                    </span>
+                  </div>
+
+                  <div className="td-level-box">
+                    <span className="ed-lbl">Sisa Ruang Cap 20%</span>
+                    <strong className="mini-stat-val num-cell">
+                      {formatRpWhole(posAudit.remainingRoomRp)}
+                    </strong>
+                    <span className="kpi-meta num-cell">
+                      Risiko ke Stop: {formatRpWhole(posAudit.downsideToStopRp)} (
+                      {posAudit.downsideToStopPctCap.toFixed(2)}%)
+                    </span>
+                  </div>
+                </div>
+              )}
+
+              {runAnalysisMode === "new_trade" && sizing && (
+                <div className="td-levels-grid">
+                  <div className="td-level-box">
+                    <span className="ed-lbl">Entry (Fraksi BEI)</span>
+                    <strong className="mini-stat-val num-cell">{formatRpWhole(sizing.entry)}</strong>
+                    <span className="kpi-meta num-cell">
+                      {sizing.entryVsLastPct >= 0 ? "+" : ""}
+                      {sizing.entryVsLastPct.toFixed(2)}% vs close
+                    </span>
+                  </div>
+                  <div className="td-level-box">
+                    <span className="ed-lbl">Stop Loss</span>
+                    <strong className="mini-stat-val num-cell text-danger">
+                      {formatRpWhole(sizing.stop)}
+                    </strong>
+                    <span className="kpi-meta num-cell">
+                      {sizing.stopInAtr !== null ? sizing.stopInAtr.toFixed(2) + " ATR" : "-"}
+                    </span>
+                  </div>
+                  <div className="td-level-box">
+                    <span className="ed-lbl">Target 1 (1R) / Target 2</span>
+                    <strong className="mini-stat-val num-cell text-success">
+                      {formatRpWhole(sizing.target1)} / {formatRpWhole(sizing.target2)}
+                    </strong>
+                    <span className="kpi-meta num-cell">R:R {sizing.rewardRisk.toFixed(2)}R</span>
+                  </div>
+                  <div className="td-level-box">
+                    <span className="ed-lbl">Ukuran Posisi Aman</span>
+                    <strong className="mini-stat-val num-cell">
+                      {finalLots} lot 
+                      <span className="muted">
+                        ({(finalLots * 100).toLocaleString("id-ID")} lbr)
+                      </span>
+                    </strong>
+                    <span className="kpi-meta num-cell">Risiko: {formatRpWhole(finalRiskRp)}</span>
+                  </div>
+                  <div className="td-level-box">
+                    <span className="ed-lbl">Nilai Posisi</span>
+                    <strong className="mini-stat-val num-cell">
+                      {formatRpWhole(finalPositionRp)}
+                    </strong>
+                    <span className="kpi-meta num-cell">
+                      {capitalNum > 0
+                        ? ((finalPositionRp / capitalNum) * 100).toFixed(1) + "% dari ekuitas"
+                        : "-"}
+                    </span>
+                  </div>
+                </div>
+              )}
+
+              {/* 2. CLEAN 4-SUBTAB RESULT EXPLORER (NO LONG WALL OF TEXT) */}
+              <div className="td-result-tabs td-scroll-rail" role="tablist" aria-label="Detail Hasil IDX Desk">
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={resultTab === "exec"}
+                  className={"td-result-tab" + (resultTab === "exec" ? " is-active" : "")}
+                  onClick={() => setResultTab("exec")}
+                >
+                  Eksekusi &amp; Data
+                </button>
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={resultTab === "debate"}
+                  className={"td-result-tab" + (resultTab === "debate" ? " is-active" : "")}
+                  onClick={() => setResultTab("debate")}
+                >
+                  Debat AI &amp; Berita
+                </button>
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={resultTab === "rules"}
+                  className={"td-result-tab" + (resultTab === "rules" ? " is-active" : "")}
+                  onClick={() => setResultTab("rules")}
+                >
+                  <span>Aturan &amp; Backtest</span>
+                  {issueLawCount > 0 && (
+                    <span className="td-tab-count">{issueLawCount}</span>
+                  )}
+                </button>
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={resultTab === "pine"}
+                  className={"td-result-tab" + (resultTab === "pine" ? " is-active" : "")}
+                  onClick={() => setResultTab("pine")}
+                >
+                  Pine Script v6
+                </button>
+              </div>
+
+              {/* SUB-TAB 1: EKSEKUSI & DATA PASAR */}
+              {resultTab === "exec" && (
+                <div className="td-result-pane">
+                  {execPlan && execPlan.active && (
+                    <div className="td-subbox">
+                      <div className="card-header">
+                        <h3>Rencana Eksekusi Stockbit (Split 2-Tranche T1 / T2)</h3>
+                        <button
+                          type="button"
+                          className="btn btn-ghost btn-sm"
+                          onClick={() =>
+                            handleCopyText(
+                              execPlan.checklistText,
+                              "Checklist order Stockbit disalin ke clipboard."
+                            )
+                          }
+                        >
+                          <Copy size={13} />
+                          <span>Salin Order Plan</span>
+                        </button>
+                      </div>
+                      <div className="td-tranche-grid">
+                        {execPlan.tranches.map((tr, i) => (
+                          <div key={i} className="td-level-box">
+                            <span className="ed-lbl">{tr.label}</span>
+                            <strong className="mini-stat-val num-cell">
+                              {tr.lots} lot @ {formatRpWhole(tr.price)}
+                            </strong>
+                            <span className="kpi-meta">{tr.note}</span>
+                          </div>
+                        ))}
+                      </div>
+                    </div>
+                  )}
+
+                  {marketData && (
+                    <>
+                      <div className="ed-ledger-sm">
+                        <div className="ed-metric">
+                          <span className="ed-lbl">
+                            {marketData.tvSymbol} · Close ({marketData.metrics.date})
+                          </span>
+                          <strong className="mini-stat-val num-cell">
+                            {formatRpWhole(marketData.metrics.last_close)}
+                          </strong>
+                          <span
+                            className={
+                              "kpi-meta num-cell " +
+                              (marketData.metrics.chg_1d_pct >= 0 ? "text-success" : "text-danger")
+                            }
+                          >
+                            1d {marketData.metrics.chg_1d_pct >= 0 ? "+" : ""}
+                            {marketData.metrics.chg_1d_pct}% · 20d 
+                            {marketData.metrics.chg_20d_pct >= 0 ? "+" : ""}
+                            {marketData.metrics.chg_20d_pct}% · RSI {marketData.metrics.rsi14}
+                          </span>
+                        </div>
+
+                        <div className="ed-metric">
+                          <span className="ed-lbl">ATR14 &amp; Moving Averages</span>
+                          <strong className="mini-stat-val num-cell">
+                            {formatRpWhole(marketData.metrics.atr14)}
+                          </strong>
+                          <span className="kpi-meta num-cell">
+                            SMA20 {formatRpWhole(marketData.metrics.sma20)} · SMA50 
+                            {formatRpWhole(marketData.metrics.sma50)}
+                          </span>
+                        </div>
+
+                        <div className="ed-metric">
+                          <span className="ed-lbl">Likuiditas Harian (Avg 20d)</span>
+                          <strong className="mini-stat-val num-cell">
+                            {formatRpWhole(marketData.metrics.avg_turnover_rp)}
+                          </strong>
+                          <span className="kpi-meta num-cell">
+                            {marketData.macro?.ihsg
+                              ? "IHSG " +
+                                marketData.macro.ihsg.last.toLocaleString("id-ID") +
+                                " (" +
+                                marketData.macro.ihsg.regime +
+                                ")"
+                              : "Min Rp 5.000.000.000/hr"}
+                          </span>
+                        </div>
+
+                        <div className="ed-metric">
+                          <span className="ed-lbl">Best Backtest (Fee 0,40%)</span>
+                          <strong
+                            className={
+                              "mini-stat-val num-cell " +
+                              (marketData.backtest.total_return_pct >= 0
+                                ? "text-success"
+                                : "text-danger")
+                            }
+                          >
+                            {marketData.backtest.total_return_pct >= 0 ? "+" : ""}
+                            {marketData.backtest.total_return_pct}%
+                          </strong>
+                          <span className="kpi-meta num-cell">
+                            Sharpe {marketData.backtest.sharpe ?? 0} · t-stat 
+                            {marketData.backtest.t_stat ?? 0} · B&amp;H 
+                            {marketData.backtest.buy_hold_return_pct >= 0 ? "+" : ""}
+                            {marketData.backtest.buy_hold_return_pct}%
+                          </span>
+                        </div>
+                      </div>
+
+                      {marketData.fundamentals && marketData.fundamentals.available && (
+                        <div className="td-fund-strip num-cell">
+                          <span
+                            className={
+                              "rule-pill " +
+                              (marketData.fundamentals.quality_score >= 4
+                                ? "rule-profit"
+                                : marketData.fundamentals.quality_score >= 2
+                                ? "rule-warn"
+                                : "rule-danger")
+                            }
+                          >
+                            Quality {marketData.fundamentals.quality_score}/5 (
+                            {marketData.fundamentals.quality_label})
+                          </span>
+                          {marketData.fundamentals.per !== null && (
+                            <span>
+                              PER <strong>{marketData.fundamentals.per}x</strong>
+                            </span>
+                          )}
+                          {marketData.fundamentals.pbv !== null && (
+                            <span>
+                              PBV <strong>{marketData.fundamentals.pbv}x</strong>
+                            </span>
+                          )}
+                          {marketData.fundamentals.roe_pct !== null && (
+                            <span>
+                              ROE <strong>{marketData.fundamentals.roe_pct}%</strong>
+                            </span>
+                          )}
+                          {marketData.fundamentals.profit_margin_pct !== null && (
+                            <span>
+                              Margin <strong>{marketData.fundamentals.profit_margin_pct}%</strong>
+                            </span>
+                          )}
+                          {marketData.fundamentals.debt_to_equity !== null && (
+                            <span>
+                              DER <strong>{marketData.fundamentals.debt_to_equity}x</strong>
+                            </span>
+                          )}
+                          {marketData.fundamentals.div_yield_pct !== null && (
+                            <span>
+                              Div Yield <strong>{marketData.fundamentals.div_yield_pct}%</strong>
+                            </span>
+                          )}
+                        </div>
+                      )}
+                    </>
+                  )}
+                </div>
+              )}
+
+              {/* SUB-TAB 2: DEBAT AI & BERITA TERKINI */}
+              {resultTab === "debate" && (
+                <div className="td-result-pane">
+                  <div className="td-debate-grid">
+                    <div className="td-debate-col is-bull">
+                      <strong className="text-success">Bull Case</strong>
+                      <div className="muted">{judge.bull_case}</div>
+                    </div>
+                    <div className="td-debate-col is-bear">
+                      <strong className="text-danger">Bear Case</strong>
+                      <div className="muted">{judge.bear_case}</div>
+                    </div>
+                    <div className="td-debate-col is-risk">
+                      <strong className="td-text-blue">Risk Officer &amp; Invalidation</strong>
+                      <div className="muted">{judge.risk_officer_note}</div>
+                      <div className="muted mt-1">
+                        <strong>Batal jika:</strong> {judge.invalidation}
+                      </div>
+                    </div>
+                  </div>
+
+                  {(plan?.news_summary || (marketData?.news && marketData.news.length > 0)) && (
+                    <div className="td-news-strip">
+                      <AlertTriangle size={14} className="td-text-blue shrink-0" />
+                      <div>
+                        {plan?.news_summary && (
+                          <div className="muted">
+                            <strong>Sentimen &amp; Berita Terkini:</strong> {plan.news_summary}
+                          </div>
+                        )}
+                        {marketData?.news && marketData.news.length > 0 && (
+                          <div className="td-news-list">
+                            {marketData.news.slice(0, 4).map((n, i) => (
+                              <div key={i} className="td-news-item">
+                                • 
+                                {n.link ? (
+                                  <a href={n.link} target="_blank" rel="noopener noreferrer">
+                                    {n.title}
+                                  </a>
+                                ) : (
+                                  n.title
+                                )}
+                                {n.source ? " (" + n.source + ")" : ""}
+                              </div>
+                            ))}
+                          </div>
+                        )}
+                      </div>
+                    </div>
+                  )}
+                </div>
+              )}
+
+              {/* SUB-TAB 3: ATURAN RISIKO (FILTERABLE) + 4-STRATEGY BACKTEST */}
+              {resultTab === "rules" && (
+                <div className="td-result-pane">
+                  <div className="td-subbox">
+                    <div className="card-header">
+                      <div className="title-with-badge">
+                        <h3>
+                          {runAnalysisMode === "audit_position"
+                            ? "11 Hard Rules Audit Posisi IDX"
+                            : "18 Trading Laws & Hard Rules IDX"}
+                        </h3>
+                        <span
+                          className={
+                            "rule-pill " +
+                            (finalVerdict === "GO" ||
+                            finalVerdict === "HOLD" ||
+                            finalVerdict.startsWith("ADD")
+                              ? "rule-profit"
+                              : finalVerdict === "GO SMALLER" || finalVerdict === "TRIM"
+                              ? "rule-warn"
+                              : "rule-danger")
+                          }
+                        >
+                          {finalVerdict}
+                        </span>
+                      </div>
+                      <div className="td-mode-pills">
+                        <button
+                          type="button"
+                          className={"td-mode-pill" + (lawsFilter === "all" ? " is-active" : "")}
+                          onClick={() => setLawsFilter("all")}
+                        >
+                          Semua ({activeLawResults.length})
+                        </button>
+                        <button
+                          type="button"
+                          className={"td-mode-pill" + (lawsFilter === "issues" ? " is-active" : "")}
+                          onClick={() => setLawsFilter("issues")}
+                        >
+                          Fail &amp; Cut ({issueLawCount})
+                        </button>
+                      </div>
+                    </div>
+
+                    {!filteredLawResults.length ? (
+                      <div className="muted">
+                        Bersih — seluruh aturan risiko lulus (PASS).
+                      </div>
+                    ) : (
+                      <div className="td-law-list td-law-list-tall">
+                        {filteredLawResults.map((lr) => (
+                          <div key={lr.id} className="td-law-row">
+                            <div>
+                              <strong>{lr.name}</strong>
+                              <div className="muted">{lr.detail}</div>
+                            </div>
+                            <span
+                              className={
+                                "rule-pill " +
+                                (lr.status === "pass"
+                                  ? "rule-profit"
+                                  : lr.status === "cut"
+                                  ? "rule-warn"
+                                  : "rule-danger")
+                              }
+                            >
+                              {lr.status.toUpperCase()}
+                            </span>
+                          </div>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+
+                  {Array.isArray(marketData?.backtest?.strategies) &&
+                    marketData.backtest.strategies.length > 0 && (
+                      <div className="td-subbox">
+                        <div className="card-header">
+                          <h3>4 Strategi Backtest Lokal (Lag=1, Fee IDX 0,40% PP)</h3>
+                          <span className="muted">t-stat &gt;= 2.0 = konsistensi layak</span>
+                        </div>
+                        <div className="table-responsive td-desktop-table">
+                          <table className="data-table ed-table">
+                            <thead>
+                              <tr>
+                                <th>Strategi</th>
+                                <th className="text-right">Total Return</th>
+                                <th className="text-right">CAGR</th>
+                                <th className="text-right">Sharpe</th>
+                                <th className="text-right">t-stat</th>
+                                <th className="text-right">Max DD</th>
+                                <th className="text-right">Win Rate</th>
+                              </tr>
+                            </thead>
+                            <tbody>
+                              {marketData.backtest.strategies.map((st) => {
+                                const isBest = st.id === marketData.backtest.best_strategy;
+                                return (
+                                  <tr key={st.id}>
+                                    <td>
+                                      <strong>{st.label}</strong>
+                                      {isBest && <span className="src-mini">Terbaik</span>}
+                                    </td>
+                                    <td
+                                      className={
+                                        "text-right num-cell " +
+                                        (st.total_return_pct >= 0 ? "text-success" : "text-danger")
+                                      }
+                                    >
+                                      {st.total_return_pct >= 0 ? "+" : ""}
+                                      {st.total_return_pct}%
+                                    </td>
+                                    <td className="text-right num-cell">
+                                      {st.cagr_pct >= 0 ? "+" : ""}
+                                      {st.cagr_pct}%
+                                    </td>
+                                    <td className="text-right num-cell">
+                                      <strong>{st.sharpe}</strong>
+                                    </td>
+                                    <td
+                                      className={
+                                        "text-right num-cell " +
+                                        (st.reliable ? "text-success" : "muted")
+                                      }
+                                    >
+                                      {st.t_stat}
+                                      {st.reliable ? " ✓" : ""}
+                                    </td>
+                                    <td className="text-right num-cell text-danger">
+                                      {st.max_dd_pct}%
+                                    </td>
+                                    <td className="text-right num-cell muted">
+                                      {st.trades > 0
+                                        ? st.win_rate_pct + "% (" + st.trades + ")"
+                                        : "—"}
+                                    </td>
+                                  </tr>
+                                );
+                              })}
+                            </tbody>
+                          </table>
+                        </div>
+
+                        <div className="td-mobile-cards">
+                          {marketData.backtest.strategies.map((st) => {
+                            const isBest = st.id === marketData.backtest.best_strategy;
+                            return (
+                              <div key={st.id + "-m"} className="td-m-card">
+                                <div className="td-m-card-top">
+                                  <div className="title-with-badge">
+                                    <strong>{st.label}</strong>
+                                    {isBest && <span className="src-mini">Terbaik</span>}
+                                  </div>
+                                  <strong
+                                    className={
+                                      "num-cell " +
+                                      (st.total_return_pct >= 0 ? "text-success" : "text-danger")
+                                    }
+                                  >
+                                    {st.total_return_pct >= 0 ? "+" : ""}
+                                    {st.total_return_pct}%
+                                  </strong>
+                                </div>
+                                <div className="td-m-card-grid num-cell">
+                                  <div>
+                                    <span className="muted">CAGR</span>
+                                    <strong>
+                                      {st.cagr_pct >= 0 ? "+" : ""}
+                                      {st.cagr_pct}%
+                                    </strong>
+                                  </div>
+                                  <div>
+                                    <span className="muted">Sharpe · t-stat</span>
+                                    <strong>
+                                      {st.sharpe} · {st.t_stat}{st.reliable ? " ✓" : ""}
+                                    </strong>
+                                  </div>
+                                  <div>
+                                    <span className="muted">Max DD</span>
+                                    <strong className="text-danger">{st.max_dd_pct}%</strong>
+                                  </div>
+                                  <div>
+                                    <span className="muted">Win Rate</span>
+                                    <strong>
+                                      {st.trades > 0
+                                        ? st.win_rate_pct + "% (" + st.trades + ")"
+                                        : "—"}
+                                    </strong>
+                                  </div>
+                                </div>
+                              </div>
+                            );
+                          })}
+                        </div>
+                      </div>
+                    )}
+                </div>
+              )}
+
+              {/* SUB-TAB 4: PINE SCRIPT V6 */}
+              {resultTab === "pine" && (
+                <div className="td-result-pane">
+                  <div className="td-pine-box">
+                    <div className="card-header">
+                      <h3>TradingView Pine Script v6</h3>
+                      <div className="btn-row">
+                        <button
+                          type="button"
+                          className="btn btn-ghost btn-sm"
+                          onClick={() =>
+                            handleCopyText(pineCode, "Pine Script v6 disalin ke clipboard.")
+                          }
+                        >
+                          <Copy size={13} />
+                          <span>Salin</span>
+                        </button>
+                        <button
+                          type="button"
+                          className="btn btn-ghost btn-sm"
+                          onClick={handleDownloadPine}
+                        >
+                          <Download size={13} />
+                          <span>.pine</span>
+                        </button>
+                      </div>
+                    </div>
+                    <div className="muted">
+                      Tempel di TradingView Pine Editor pada chart 
+                      <strong>{symInfo.tvSymbol}</strong> untuk menggambar garis 
+                      <strong>Avg Price kamu</strong>, Stop, Target &amp; kotak Risiko/Reward
+                      otomatis.
+                    </div>
+                    <pre className="td-pine-code td-pine-code-tall">{pineCode}</pre>
+                  </div>
+                </div>
+              )}
+            </div>
+          )}
+
+          {!judge && !running && (
+            <div className="ed-empty">
+              Klik emiten berlabel <strong>Hold</strong> untuk mengaudit posisi saham kamu (
+              <strong>Average Down / Hold / Trim / Exit</strong>), atau pakai tab 
+              <strong>Risk Parity</strong> &amp; <strong>Screener IDX</strong> di atas untuk
+              memindai seluruh portofolio dan saham LQ45 tanpa kuota AI.
+            </div>
+          )}
+        </>
+      )}
+    </div>
+  );
+}

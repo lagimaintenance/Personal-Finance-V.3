@@ -1,0 +1,1166 @@
+import React, { useState, useEffect, useCallback, useMemo, useRef } from "react";
+import { AnimatePresence, motion } from "motion/react";
+import { LayoutGrid, ArrowLeftRight, TrendingUp } from "lucide-react";
+import { STORAGE_KEYS } from "./config";
+import {
+  getSavedCredentials,
+  saveCredentials,
+  clearPassword,
+  apiPost
+} from "./services/sheetsApi";
+import { getMonthKey, generateTxRefNo } from "./utils/formatters";
+import {
+  readCachedSnapshot,
+  writeCachedSnapshot,
+  clearCachedSnapshots
+} from "./utils/localCache";
+import { computeLiveCashState, getMonthEndMsFromYm } from "./utils/liveCashEngine";
+import { DEFAULT_BUDGET_CONFIG, normalizeBudgetConfig } from "./utils/budgetAnalytics";
+import { buildDemoDataset } from "./utils/demoDataset";
+import { isSoundEnabled, setSoundEnabled, playSoftClick } from "./utils/soundFx";
+import LoginOverlay from "./components/LoginOverlay";
+import Topbar from "./components/Topbar";
+import OverviewTab from "./components/OverviewTab";
+import TransactionsTab from "./components/TransactionsTab";
+import PortfolioTab from "./components/PortfolioTab";
+import BackupModal from "./components/BackupModal";
+import AiChatWidget from "./components/AiChatWidget";
+import { resetSesiAgen } from "./services/aiAgent";
+import Toast from "./components/Toast";
+
+const TABS = [
+  { id: "overview", label: "Ringkasan", icon: LayoutGrid },
+  { id: "transactions", label: "Transaksi", icon: ArrowLeftRight },
+  { id: "portfolio", label: "Portofolio", icon: TrendingUp }
+];
+
+export default function App() {
+  const [theme, setTheme] = useState(
+    () => localStorage.getItem(STORAGE_KEYS.THEME) || "dark"
+  );
+  const [soundEnabled, setSoundEnabledState] = useState(() => isSoundEnabled());
+  const [demoMode, setDemoMode] = useState(false);
+  const [activeTab, setActiveTab] = useState("overview");
+  const [openBudgetOnTx, setOpenBudgetOnTx] = useState(false);
+  const [txInitialFilter, setTxInitialFilter] = useState(null);
+  const [aiOpen, setAiOpen] = useState(false);
+  const [backupOpen, setBackupOpen] = useState(false);
+  const [zenLocked, setZenLocked] = useState(true);
+  const [topbarHidden, setTopbarHidden] = useState(false);
+  const lastScrollYRef = useRef(0);
+
+  const [creds, setCreds] = useState(() => getSavedCredentials());
+  const [loginVisible, setLoginVisible] = useState(false);
+  const [loginError, setLoginError] = useState("");
+  const [syncStatus, setSyncStatus] = useState("...");
+  const [syncing, setSyncing] = useState(false);
+
+  const [categories, setCategories] = useState([]);
+  const [categoryRules, setCategoryRules] = useState([]);
+  const [transactions, setTransactions] = useState([]);
+  const [cashPosition, setCashPosition] = useState({
+    updated_at: "-",
+    saldo_bca: 0,
+    cash_rdn: 0,
+    tagihan_cc: 0,
+    aktual_cash: 0,
+    keterangan: ""
+  });
+  const [cashAnchors, setCashAnchors] = useState({ BCA: null, RDN: null, CC: null });
+  const [cashTransfers, setCashTransfers] = useState([]);
+  const [monthlyBudgets, setMonthlyBudgets] = useState([]);
+  const [budgetConfig, setBudgetConfig] = useState({ ...DEFAULT_BUDGET_CONFIG });
+  const [aiConfig, setAiConfig] = useState({ configured: false, provider: "deepseek", model: "deepseek-chat", apiUrl: "https://api.deepseek.com/chat/completions" });
+  const [stockPortfolio, setStockPortfolio] = useState([]);
+  const [mutualFunds, setMutualFunds] = useState([]);
+  const [stockTransactions, setStockTransactions] = useState([]);
+  const [stockbitCashflow, setStockbitCashflow] = useState([]);
+  const [selectedOverviewMonth, setSelectedOverviewMonth] = useState("all");
+  const [accountSettings, setAccountSettings] = useState(null);
+  const [contextSession, setContextSession] = useState(null);
+
+  const [toast, setToast] = useState(null);
+  const toastTimerRef = useRef(null);
+
+  const showToast = useCallback((message, type = "success") => {
+    setToast({ message, type });
+    if (toastTimerRef.current) clearTimeout(toastTimerRef.current);
+    toastTimerRef.current = setTimeout(() => setToast(null), 3200);
+  }, []);
+
+  useEffect(() => {
+    document.documentElement.setAttribute("data-theme", theme);
+    localStorage.setItem(STORAGE_KEYS.THEME, theme);
+  }, [theme]);
+
+  const handleUnauthorized = useCallback((msg) => {
+    setLoginError(msg);
+    setLoginVisible(true);
+  }, []);
+
+  const post = useCallback(
+    async (payload, overrideCreds = null) => {
+      const activeCreds = overrideCreds || creds;
+      return await apiPost({
+        apiUrl: activeCreds.apiUrl,
+        password: activeCreds.password,
+        payload,
+        onUnauthorized: handleUnauthorized
+      });
+    },
+    [creds, handleUnauthorized]
+  );
+
+  const applyDatasetToState = useCallback((d, isAutoLogin = false) => {
+    const sortedCats = (d.categories || []).sort((a, b) =>
+      String(a.NAME || "").localeCompare(String(b.NAME || ""))
+    );
+    const normalizedTx = (d.transactions || [])
+      .map((tx) => ({
+        ...tx,
+        _id: Number(tx._id),
+        id_category: Number(tx.id_category),
+        type: Number(tx.type),
+        date: Number(tx.date),
+        amount: Number(tx.amount) || 0,
+        desc: String(tx.desc || "")
+      }))
+      .sort((a, b) => b.date - a.date || b._id - a._id);
+
+    setCategories(sortedCats);
+    setCategoryRules(d.categoryRules || []);
+    setTransactions(normalizedTx);
+    setCashPosition(
+      d.cashPosition || {
+        updated_at: "-",
+        saldo_bca: 0,
+        cash_rdn: 0,
+        tagihan_cc: 0,
+        aktual_cash: 0,
+        keterangan: ""
+      }
+    );
+    if (d.settings) setAccountSettings(d.settings);
+    if (d.cashAnchors) setCashAnchors(d.cashAnchors);
+    if (Array.isArray(d.cashTransfers)) setCashTransfers(d.cashTransfers);
+    setMonthlyBudgets(d.monthlyBudgets || []);
+    if (d.budgetConfig) setBudgetConfig(normalizeBudgetConfig(d.budgetConfig));
+    setContextSession(d.contextSession || null);
+    if (d.aiConfig) setAiConfig(d.aiConfig);
+    setStockPortfolio(d.stockPortfolio || []);
+    setMutualFunds(d.mutualFunds || []);
+    setStockTransactions(d.stockTransactions || []);
+    setStockbitCashflow(d.stockbitCashflow || []);
+
+    if (normalizedTx.length > 0) {
+      const latestMonth = getMonthKey(normalizedTx[0].date);
+      setSelectedOverviewMonth((prev) => (prev === "all" && isAutoLogin ? latestMonth : prev));
+    }
+
+    return { sortedCats, normalizedTx };
+  }, []);
+
+  const loadAllData = useCallback(
+    async (isAutoLogin = false, overrideCreds = null, hasWarmCache = false) => {
+      const activeCreds = overrideCreds || creds;
+      if (!activeCreds.apiUrl || !activeCreds.password) {
+        setLoginVisible(true);
+        return;
+      }
+
+      setSyncing(true);
+      setSyncStatus(hasWarmCache ? "Memperbarui..." : "Sync...");
+
+      try {
+        const res = await post({ action: "getAll" }, activeCreds);
+        const d = res.data || {};
+
+        saveCredentials(activeCreds.apiUrl, activeCreds.password);
+        setCreds(activeCreds);
+        setLoginVisible(false);
+        setLoginError("");
+
+        const { normalizedTx } = applyDatasetToState(d, isAutoLogin);
+
+        // Simpan snapshot ke IndexedDB untuk Instant Load pada kunjungan berikutnya
+        writeCachedSnapshot(activeCreds.apiUrl, d);
+
+        const nowStr = new Date().toLocaleTimeString("id-ID", {
+          hour: "2-digit",
+          minute: "2-digit"
+        });
+        setSyncStatus(`${normalizedTx.length.toLocaleString("id-ID")} trx · ${nowStr}`);
+        if (!isAutoLogin) showToast("Tersinkron.", "success");
+      } catch (err) {
+        const isAuthErr = /password|unauthorized|tidak valid/i.test(String(err?.message || ""));
+        if (hasWarmCache && !isAuthErr) {
+          setSyncStatus("Mode Cache (Offline)");
+          showToast("Menampilkan cache lokal (gagal sync live).", "info");
+        } else {
+          setSyncStatus("Offline");
+          showToast(err.message, "error");
+          if (isAutoLogin) {
+            setLoginError(err.message);
+            setLoginVisible(true);
+          }
+        }
+      } finally {
+        setSyncing(false);
+      }
+    },
+    [creds, post, showToast, applyDatasetToState]
+  );
+
+  const enterDemoMode = useCallback(
+    (unlockImmediately = false) => {
+      const demo = buildDemoDataset();
+      setDemoMode(true);
+      setLoginVisible(false);
+      setLoginError("");
+      const { normalizedTx } = applyDatasetToState(demo, true);
+      if (unlockImmediately) setZenLocked(false);
+      setSyncStatus(`Demo · ${normalizedTx.length} trx`);
+      showToast("Mode Demo aktif (data simulasi lokal).", "info");
+    },
+    [applyDatasetToState, showToast]
+  );
+
+  // Instant Stale-While-Revalidate Boot: muat cache lokal dalam <100ms, lalu sync live di background
+  useEffect(() => {
+    let cancelled = false;
+    async function boot() {
+      const params = new URLSearchParams(window.location.search);
+      const wantDemo = params.get("demo") === "1" || params.get("autostart") === "1";
+      const wantUnlocked = params.get("autostart") === "1" || params.get("unlocked") === "1";
+      if (wantDemo) {
+        enterDemoMode(wantUnlocked);
+        return;
+      }
+
+      const saved = getSavedCredentials();
+      if (!saved.apiUrl || !saved.password) {
+        setSyncStatus("Belum terhubung");
+        setLoginVisible(true);
+        return;
+      }
+
+      setCreds(saved);
+      let warmed = false;
+      const cached = await readCachedSnapshot(saved.apiUrl);
+      if (!cancelled && cached && Array.isArray(cached.transactions)) {
+        applyDatasetToState(cached, true);
+        setLoginVisible(false);
+        warmed = true;
+        const tStr = cached.cachedAt
+          ? new Date(cached.cachedAt).toLocaleTimeString("id-ID", { hour: "2-digit", minute: "2-digit" })
+          : "";
+        setSyncStatus(`Cache ${tStr} · Sync...`);
+      }
+
+      if (!cancelled) {
+        loadAllData(true, saved, warmed);
+      }
+    }
+    boot();
+    return () => {
+      cancelled = true;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  // Keep local IndexedDB snapshot warm whenever user edits/saves data
+  useEffect(() => {
+    if (!creds.apiUrl || loginVisible || transactions.length === 0) return;
+    const timer = setTimeout(() => {
+      writeCachedSnapshot(creds.apiUrl, {
+        settings: accountSettings,
+        transactions,
+        categories,
+        categoryRules,
+        cashPosition,
+        cashAnchors,
+        cashTransfers,
+        monthlyBudgets,
+        budgetConfig,
+        contextSession,
+        aiConfig,
+        stockPortfolio,
+        mutualFunds,
+        stockTransactions,
+        stockbitCashflow
+      });
+    }, 600);
+    return () => clearTimeout(timer);
+  }, [
+    creds.apiUrl,
+    loginVisible,
+    accountSettings,
+    transactions,
+    categories,
+    categoryRules,
+    cashPosition,
+    cashAnchors,
+    cashTransfers,
+    monthlyBudgets,
+    budgetConfig,
+    contextSession,
+    aiConfig,
+    stockPortfolio,
+    mutualFunds,
+    stockTransactions,
+    stockbitCashflow
+  ]);
+
+  function clearInMemoryAccountState() {
+    resetSesiAgen();
+    setAiOpen(false);
+    setTransactions([]);
+    setCashPosition({
+      updated_at: "-",
+      saldo_bca: 0,
+      cash_rdn: 0,
+      tagihan_cc: 0,
+      aktual_cash: 0,
+      keterangan: ""
+    });
+    setCashAnchors({ BCA: null, RDN: null, CC: null });
+    setCashTransfers([]);
+    setMonthlyBudgets([]);
+    setBudgetConfig({ ...DEFAULT_BUDGET_CONFIG });
+    setCategoryRules([]);
+    setStockPortfolio([]);
+    setMutualFunds([]);
+    setStockTransactions([]);
+    setStockbitCashflow([]);
+    setAccountSettings(null);
+    setContextSession(null);
+    setAiConfig({ configured: false, provider: "openrouter", apiUrl: "", model: "" });
+  }
+
+  async function handleLogin(apiUrl, password) {
+    const nextCreds = { apiUrl, password };
+    setDemoMode(false);
+    if (creds.apiUrl && creds.apiUrl !== apiUrl) {
+      clearInMemoryAccountState();
+    }
+    await post({ action: "verify" }, nextCreds);
+    await loadAllData(false, nextCreds);
+  }
+
+  function handleLogout() {
+    if (demoMode) {
+      setDemoMode(false);
+      clearInMemoryAccountState();
+      setLoginVisible(true);
+      setSyncStatus("Belum terhubung");
+      return;
+    }
+    if (!window.confirm("Hapus sesi & cache lokal di perangkat ini?")) return;
+    clearPassword();
+    clearCachedSnapshots();
+    clearInMemoryAccountState();
+    setCreds((prev) => ({ ...prev, password: "" }));
+    setLoginError("");
+    setLoginVisible(true);
+  }
+
+  function handleToggleSound() {
+    setSoundEnabledState((prev) => {
+      const next = !prev;
+      setSoundEnabled(next);
+      if (next) playSoftClick();
+      return next;
+    });
+  }
+
+  // Reactive Anchor-Based Live Cash State (auto-updates immediately on any tx add/edit/delete!)
+  const liveCashState = useMemo(
+    () =>
+      computeLiveCashState({
+        cashAnchors,
+        cashPosition,
+        transactions,
+        stockTransactions,
+        cashTransfers,
+        accountSettings
+      }),
+    [cashAnchors, cashPosition, transactions, stockTransactions, cashTransfers, accountSettings]
+  );
+
+  const effectiveCashPosition = liveCashState.effectiveCashPosition;
+
+  async function handleSaveCashPosition({ saldo_bca, cash_rdn, tagihan_cc, keterangan }) {
+    if (demoMode) {
+      const nextRdn =
+        cash_rdn !== undefined ? Number(cash_rdn) || 0 : Number(effectiveCashPosition.cash_rdn) || 0;
+      setCashPosition((prev) => ({
+        ...prev,
+        saldo_bca: Number(saldo_bca) || 0,
+        cash_rdn: nextRdn,
+        tagihan_cc: Number(tagihan_cc) || 0,
+        aktual_cash: (Number(saldo_bca) || 0) + nextRdn - (Number(tagihan_cc) || 0),
+        keterangan: keterangan || prev.keterangan
+      }));
+      showToast("Likuiditas diperbarui (Mode Demo).", "success");
+      return;
+    }
+    try {
+      const res = await post({
+        action: "updateCashPosition",
+        saldo_bca,
+        cash_rdn:
+          cash_rdn !== undefined
+            ? Number(cash_rdn) || 0
+            : Number(effectiveCashPosition.cash_rdn) || 0,
+        tagihan_cc,
+        keterangan
+      });
+      setCashPosition(res.data);
+      if (res.cashAnchors) setCashAnchors(res.cashAnchors);
+      showToast("Likuiditas tersimpan.", "success");
+    } catch (err) {
+      showToast(err.message, "error");
+      throw err;
+    }
+  }
+
+  async function handleSaveCashAnchors(anchorsList, note) {
+    if (demoMode) {
+      const nextAnchors = { ...cashAnchors };
+      (anchorsList || []).forEach((a) => {
+        if (a?.account) {
+          nextAnchors[a.account] = {
+            anchor_date_ms: a.anchor_date_ms,
+            anchor_amount: Number(a.anchor_amount) || 0,
+            note: a.note || note || "Anchor Demo"
+          };
+        }
+      });
+      setCashAnchors(nextAnchors);
+      showToast("Anchor saldo diperbarui (Mode Demo).", "success");
+      return;
+    }
+    try {
+      const res = await post({
+        action: "saveCashAnchors",
+        anchors: anchorsList,
+        note: note || "Kunci Anchor Saldo"
+      });
+      if (res?.data?.cashAnchors) setCashAnchors(res.data.cashAnchors);
+      if (res?.data?.cashPosition) setCashPosition(res.data.cashPosition);
+      showToast(res.message || "Anchor saldo dikunci.", "success");
+    } catch (err) {
+      showToast(err.message, "error");
+      throw err;
+    }
+  }
+
+  async function handleAddCashTransfer(transferPayload, silent = false) {
+    try {
+      const res = await post({
+        action: "addCashTransfer",
+        ...(Array.isArray(transferPayload) ? { items: transferPayload } : transferPayload)
+      });
+      if (Array.isArray(res.data)) setCashTransfers(res.data);
+      if (!silent) showToast(res.message || "Pelunasan CC dicatat.", "success");
+    } catch (err) {
+      if (!silent) showToast(err.message, "error");
+      throw err;
+    }
+  }
+
+  async function handleDeleteCashTransfer(item) {
+    try {
+      const res = await post({
+        action: "deleteCashTransfer",
+        ref_no: item.ref_no,
+        date_ms: item.date_ms,
+        amount: item.amount
+      });
+      if (Array.isArray(res.data)) setCashTransfers(res.data);
+      showToast(res.message || "Pelunasan CC dihapus.", "success");
+    } catch (err) {
+      showToast(err.message, "error");
+      throw err;
+    }
+  }
+
+  async function handleReconcileCashRdn(newRdnVal, note, canonicalYm = "") {
+    const anchorMs = (canonicalYm && getMonthEndMsFromYm(canonicalYm)) || Date.now();
+    await handleSaveCashAnchors(
+      [
+        {
+          account: "RDN",
+          anchor_date_ms: anchorMs,
+          anchor_amount: Math.round(Number(newRdnVal) || 0),
+          note: note || "Rekonsiliasi Cash RDN dari SOA"
+        }
+      ],
+      note || "Rekonsiliasi Cash RDN dari SOA"
+    );
+  }
+
+  async function handleSaveBudgets(items, nextBudgetConfig = null) {
+    try {
+      const payload = {
+        action: "saveBudgets",
+        items
+      };
+      if (nextBudgetConfig && typeof nextBudgetConfig === "object") {
+        payload.budgetConfig = normalizeBudgetConfig(nextBudgetConfig);
+      }
+      const res = await post(payload);
+      setMonthlyBudgets(res.data || items);
+      if (res.budgetConfig) {
+        setBudgetConfig(normalizeBudgetConfig(res.budgetConfig));
+      } else if (nextBudgetConfig) {
+        setBudgetConfig(normalizeBudgetConfig(nextBudgetConfig));
+      }
+      showToast(res.message || "Budget tersimpan.", "success");
+    } catch (err) {
+      showToast(err.message, "error");
+      throw err;
+    }
+  }
+
+  async function handleSaveAiConfig(cfg) {
+    try {
+      const res = await post({
+        action: "saveAiConfig",
+        ...cfg
+      });
+      if (res.data) setAiConfig(res.data);
+      showToast(res.message || "Pengaturan AI tersimpan.", "success");
+    } catch (err) {
+      showToast(err.message, "error");
+      throw err;
+    }
+  }
+
+  async function handleSetContextSession(cfg) {
+    try {
+      const res = await post({
+        action: "setContextSession",
+        ...cfg
+      });
+      setContextSession(res.data || null);
+      showToast(res.message || "Mode Jalan diperbarui.", "success");
+    } catch (err) {
+      showToast(err.message, "error");
+      throw err;
+    }
+  }
+
+  async function handleClearContextSession() {
+    try {
+      const res = await post({ action: "clearContextSession" });
+      setContextSession(null);
+      showToast(res.message || "Mode Jalan dimatikan.", "info");
+    } catch (err) {
+      showToast(err.message, "error");
+      throw err;
+    }
+  }
+
+  async function handleUpdateTransaction(txId, patchOrCatId, maybeDesc) {
+    const patch =
+      typeof patchOrCatId === "object" && patchOrCatId !== null
+        ? patchOrCatId
+        : { id_category: Number(patchOrCatId), desc: String(maybeDesc ?? "") };
+    if (demoMode) {
+      setTransactions((prev) =>
+        prev.map((t) => (t._id === txId ? { ...t, ...patch } : t))
+      );
+      showToast(`#${txId} tersimpan (Mode Demo).`, "success");
+      return;
+    }
+    try {
+      const res = await post({
+        action: "updateTransaction",
+        _id: txId,
+        ...patch
+      });
+      setTransactions((prev) =>
+        prev.map((t) => (t._id === txId ? { ...t, ...patch } : t))
+      );
+      if (res?.data?.categoryRules) setCategoryRules(res.data.categoryRules);
+      showToast(`#${txId} tersimpan.`, "success");
+    } catch (err) {
+      showToast(err.message, "error");
+      throw err;
+    }
+  }
+
+  async function handleBatchUpdateTransactions(updates) {
+    if (!Array.isArray(updates) || !updates.length) return;
+    try {
+      const res = await post({
+        action: "batchUpdateTransactions",
+        updates
+      });
+      const patchById = new Map(updates.map((u) => [Number(u._id), u]));
+      setTransactions((prev) =>
+        prev.map((t) => {
+          const p = patchById.get(Number(t._id));
+          if (!p) return t;
+          return {
+            ...t,
+            ...(p.id_category !== undefined ? { id_category: Number(p.id_category) } : {}),
+            ...(p.desc !== undefined ? { desc: String(p.desc) } : {}),
+            ...(p.amount !== undefined ? { amount: Number(p.amount) || 0 } : {}),
+            ...(p.type !== undefined ? { type: Number(p.type) } : {}),
+            ...(p.source !== undefined ? { source: String(p.source) } : {}),
+            ...(p.allocation !== undefined ? { allocation: String(p.allocation) } : {}),
+            ...(p.validation_status !== undefined ? { validation_status: String(p.validation_status) } : {}),
+            ...(p.ref_no !== undefined ? { ref_no: String(p.ref_no) } : {})
+          };
+        })
+      );
+      if (res?.data?.categoryRules) setCategoryRules(res.data.categoryRules);
+      showToast(res.message || `${updates.length} transaksi tersimpan.`, "success");
+    } catch (err) {
+      showToast(err.message, "error");
+      throw err;
+    }
+  }
+
+  async function handleSaveCategories(items) {
+    try {
+      const res = await post({
+        action: "saveCategories",
+        items
+      });
+      const nextCats = (res.data || items).sort((a, b) =>
+        String(a.NAME || "").localeCompare(String(b.NAME || ""))
+      );
+      setCategories(nextCats);
+      showToast(res.message || "Kategori tersimpan.", "success");
+    } catch (err) {
+      showToast(err.message, "error");
+      throw err;
+    }
+  }
+
+  async function handleSaveCategoryRule(rulePayload) {
+    try {
+      const res = await post({
+        action: "saveCategoryRule",
+        ...rulePayload
+      });
+      if (res.data) setCategoryRules(res.data);
+      showToast(res.message || "Aturan kategori tersimpan.", "success");
+    } catch (err) {
+      showToast(err.message, "error");
+      throw err;
+    }
+  }
+
+  async function handleDeleteCategoryRule(keyword, txType) {
+    try {
+      const res = await post({
+        action: "deleteCategoryRule",
+        keyword,
+        tx_type: txType
+      });
+      if (res.data) setCategoryRules(res.data);
+      showToast(res.message || "Aturan kategori dihapus.", "success");
+    } catch (err) {
+      showToast(err.message, "error");
+      throw err;
+    }
+  }
+
+  async function handleDeleteTransaction(txId) {
+    if (demoMode) {
+      setTransactions((prev) => prev.filter((t) => t._id !== txId));
+      showToast(`#${txId} dihapus (Mode Demo).`, "success");
+      return;
+    }
+    try {
+      await post({ action: "deleteTransaction", _id: txId });
+      setTransactions((prev) => prev.filter((t) => t._id !== txId));
+      showToast(`#${txId} dihapus.`, "success");
+    } catch (err) {
+      showToast(err.message, "error");
+      throw err;
+    }
+  }
+
+  async function handleBatchDeleteTransactions(ids) {
+    if (!Array.isArray(ids) || !ids.length) return;
+    if (demoMode) {
+      const delSet = new Set(ids.map((x) => Number(x)));
+      setTransactions((prev) => prev.filter((t) => !delSet.has(Number(t._id))));
+      showToast(`${ids.length} transaksi dihapus (Mode Demo).`, "success");
+      return;
+    }
+    try {
+      const res = await post({
+        action: "batchDeleteTransactions",
+        ids
+      });
+      const delSet = new Set((res.deletedIds || ids).map((x) => Number(x)));
+      setTransactions((prev) => prev.filter((t) => !delSet.has(Number(t._id))));
+      showToast(res.message || `${ids.length} transaksi dihapus.`, "success");
+    } catch (err) {
+      showToast(err.message, "error");
+      throw err;
+    }
+  }
+
+
+  async function handleAddTransactions(items) {
+    if (demoMode) {
+      const maxId = transactions.reduce((m, t) => Math.max(m, Number(t._id) || 0), 1000);
+      const added = (items || []).map((it, idx) => ({
+        ...it,
+        _id: maxId + idx + 1,
+        type: Number(it.type) || 0,
+        id_category: Number(it.id_category) || 39,
+        date: Number(it.date) || Date.now(),
+        amount: Number(it.amount) || 0,
+        desc: String(it.desc || "")
+      }));
+      setTransactions((prev) => [...added, ...prev].sort((a, b) => b.date - a.date || b._id - a._id));
+      showToast(`${added.length} transaksi ditambahkan (Mode Demo).`, "success");
+      return;
+    }
+    try {
+      const res = await post({ action: "addTransactions", items });
+      await loadAllData(false);
+      showToast(res.message || "Tersimpan.", "success");
+    } catch (err) {
+      showToast(err.message, "error");
+      throw err;
+    }
+  }
+
+  async function handleUpsertStockPeriod(payload) {
+    try {
+      const res = await post({
+        action: "upsertStockPeriod",
+        ...payload
+      });
+      await loadAllData(false);
+      showToast(res.message || "SOA tersimpan.", "success");
+    } catch (err) {
+      showToast(err.message, "error");
+      throw err;
+    }
+  }
+
+  async function handleUpsertStockPeriodsBatch(payloadList, onProgress) {
+    try {
+      for (let i = 0; i < payloadList.length; i++) {
+        const item = payloadList[i];
+        if (onProgress) {
+          onProgress(`Menyimpan ${i + 1}/${payloadList.length}: ${item.broker} ${item.period_str}...`);
+        }
+        await post({
+          action: "upsertStockPeriod",
+          ...item
+        });
+      }
+      await loadAllData(false);
+      showToast(`${payloadList.length} periode SOA berhasil tersimpan.`, "success");
+    } catch (err) {
+      showToast(err.message, "error");
+      throw err;
+    }
+  }
+
+  async function handleExecuteAiAction(action) {
+    if (!action || !action.type) return;
+
+    if (action.type === "add_transactions" && Array.isArray(action.items)) {
+      const formattedItems = action.items.map((it) => {
+        const ms = it.date_iso ? new Date(it.date_iso).getTime() : Date.now();
+        const safeMs = Number.isNaN(ms) ? Date.now() : ms;
+        const amount = Math.round((Number(it.amount) || 0) * 100) / 100;
+        const type = Number(it.type) === 1 ? 1 : 0;
+        const desc = String(it.desc || "Transaksi AI").trim();
+        return {
+          date: safeMs,
+          type,
+          id_category: Number(it.id_category || (type === 1 ? 41 : 39)),
+          desc,
+          amount,
+          source: String(it.source || "AI Chat"),
+          allocation: String(it.allocation || contextSession?.allocation || "SELF"),
+          ref_no: generateTxRefNo("AI", safeMs, type, amount, desc)
+        };
+      });
+      await handleAddTransactions(formattedItems);
+      return;
+    }
+
+    if (action.type === "update_cash_position") {
+      await handleSaveCashPosition({
+        saldo_bca: Number(action.saldo_bca) || 0,
+        cash_rdn: action.cash_rdn !== undefined ? Number(action.cash_rdn) || 0 : Number(cashPosition.cash_rdn) || 0,
+        tagihan_cc: Number(action.tagihan_cc) || 0,
+        keterangan: String(action.keterangan || "Update via AI")
+      });
+      return;
+    }
+
+    if (action.type === "update_transaction") {
+      const txId = Number(action._id);
+      const existing = transactions.find((t) => Number(t._id) === txId);
+      if (!existing) {
+        throw new Error(`Transaksi #${txId} tidak ditemukan di database.`);
+      }
+      const patch = {
+        id_category:
+          action.id_category !== undefined
+            ? Number(action.id_category)
+            : Number(existing.id_category || 39),
+        desc:
+          action.desc !== undefined ? String(action.desc) : String(existing.desc || "")
+      };
+      if (action.amount !== undefined && Number(action.amount) >= 0) {
+        patch.amount = Math.round((Number(action.amount) || 0) * 100) / 100;
+      }
+      if (action.tx_type !== undefined || action.flow_type !== undefined) {
+        patch.type = Number(action.tx_type ?? action.flow_type) === 1 ? 1 : 0;
+      }
+      if (action.source !== undefined) {
+        patch.source = String(action.source);
+      }
+      if (action.allocation !== undefined) {
+        patch.allocation = String(action.allocation);
+      }
+      await handleUpdateTransaction(txId, patch);
+      return;
+    }
+
+    if (action.type === "batch_update_transactions" && Array.isArray(action.updates)) {
+      const validUpdates = action.updates
+        .map((u) => {
+          const txId = Number(u?._id);
+          if (!Number.isFinite(txId) || txId <= 0) return null;
+          if (!transactions.some((t) => Number(t._id) === txId)) return null;
+          const out = { _id: txId };
+          if (u.id_category !== undefined) out.id_category = Number(u.id_category);
+          if (u.desc !== undefined) out.desc = String(u.desc);
+          if (u.amount !== undefined && Number(u.amount) >= 0) {
+            out.amount = Math.round((Number(u.amount) || 0) * 100) / 100;
+          }
+          if (u.tx_type !== undefined || u.flow_type !== undefined) {
+            out.type = Number(u.tx_type ?? u.flow_type) === 1 ? 1 : 0;
+          }
+          if (u.source !== undefined) out.source = String(u.source);
+          if (u.allocation !== undefined) out.allocation = String(u.allocation);
+          return out;
+        })
+        .filter(Boolean);
+      if (!validUpdates.length) {
+        throw new Error("Tidak ada transaksi valid untuk diperbarui.");
+      }
+      await handleBatchUpdateTransactions(validUpdates);
+      return;
+    }
+
+    if (action.type === "set_context_session") {
+      if (action.enabled === false || String(action.allocation || "").toUpperCase() === "SELF") {
+        await handleClearContextSession();
+      } else {
+        await handleSetContextSession({
+          allocation: action.allocation || "PARTNER",
+          start_iso: action.start_iso || "",
+          end_iso: action.end_iso || "",
+          note: action.note || ""
+        });
+      }
+      return;
+    }
+
+    if (action.type === "delete_transactions" || action.type === "delete_transaction") {
+      const rawIds = Array.isArray(action.ids)
+        ? action.ids
+        : action._id !== undefined
+        ? [action._id]
+        : [];
+      const validIds = Array.from(
+        new Set(
+          rawIds
+            .map((id) => Number(id))
+            .filter((id) => Number.isFinite(id) && id > 0 && transactions.some((t) => Number(t._id) === id))
+        )
+      );
+      if (!validIds.length) {
+        throw new Error("Transaksi target tidak ditemukan atau sudah terhapus.");
+      }
+      if (validIds.length === 1) {
+        await handleDeleteTransaction(validIds[0]);
+      } else {
+        await handleBatchDeleteTransactions(validIds);
+      }
+      return;
+    }
+
+    throw new Error(`Aksi tidak didukung: ${action.type}`);
+  }
+
+  const effectiveZenLocked = zenLocked && activeTab === "overview" && !loginVisible;
+
+  useEffect(() => {
+    setTopbarHidden(false);
+    lastScrollYRef.current = window.scrollY || 0;
+  }, [activeTab, effectiveZenLocked]);
+
+  useEffect(() => {
+    if (effectiveZenLocked) {
+      setTopbarHidden(false);
+      return;
+    }
+    let ticking = false;
+    function onScroll() {
+      if (ticking) return;
+      ticking = true;
+      window.requestAnimationFrame(() => {
+        const y = Math.max(0, window.scrollY || 0);
+        const prev = lastScrollYRef.current;
+        const delta = y - prev;
+        if (y <= 24) {
+          setTopbarHidden(false);
+        } else if (delta > 6 && y > 44) {
+          setTopbarHidden(true);
+        } else if (delta < -12) {
+          setTopbarHidden(false);
+        }
+        lastScrollYRef.current = y;
+        ticking = false;
+      });
+    }
+    window.addEventListener("scroll", onScroll, { passive: true });
+    return () => window.removeEventListener("scroll", onScroll);
+  }, [effectiveZenLocked]);
+
+  function handleUnlockZen() {
+    setZenLocked(false);
+    setTopbarHidden(false);
+  }
+
+  function handleRelockZen() {
+    setAiOpen(false);
+    setActiveTab("overview");
+    setZenLocked(true);
+    setTopbarHidden(false);
+    window.scrollTo({ top: 0, behavior: "smooth" });
+  }
+
+  return (
+    <div className={`app-shell ${effectiveZenLocked ? "is-zen-locked" : ""}`}>
+      <LoginOverlay
+        visible={loginVisible}
+        initialUrl={creds.apiUrl}
+        initialPassword={creds.password}
+        errorMessage={loginError}
+        onLogin={handleLogin}
+        onEnterDemo={() => enterDemoMode(false)}
+      />
+
+      <Topbar
+        tabs={TABS}
+        activeTab={activeTab}
+        onSelectTab={(tabId) => {
+          playSoftClick();
+          setZenLocked(false);
+          setActiveTab(tabId);
+        }}
+        zenLocked={effectiveZenLocked}
+        hiddenOnScroll={topbarHidden}
+        syncStatus={syncStatus}
+        syncing={syncing}
+        theme={theme}
+        soundEnabled={soundEnabled}
+        onToggleSound={handleToggleSound}
+        onSync={() => (demoMode ? enterDemoMode(true) : loadAllData(false))}
+        onToggleTheme={() => {
+          playSoftClick();
+          setTheme((t) => (t === "dark" ? "light" : "dark"));
+        }}
+        onOpenBackup={() => {
+          playSoftClick();
+          setBackupOpen(true);
+        }}
+        onLogout={handleLogout}
+        onOpenAi={() => {
+          playSoftClick();
+          setAiOpen(true);
+        }}
+      />
+
+      <main className="container">
+        <AnimatePresence mode="wait">
+          {activeTab === "overview" && (
+            <motion.div
+              key="tab-overview"
+              initial={{ opacity: 0, y: 8 }}
+              animate={{ opacity: 1, y: 0 }}
+              exit={{ opacity: 0, y: -6 }}
+              transition={{ duration: 0.18, ease: [0.16, 1, 0.3, 1] }}
+            >
+              <OverviewTab
+                transactions={transactions}
+                categories={categories}
+                cashPosition={effectiveCashPosition}
+                liveCashState={liveCashState}
+                cashTransfers={cashTransfers}
+                monthlyBudgets={monthlyBudgets}
+                budgetConfig={budgetConfig}
+                contextSession={contextSession}
+                onClearContextSession={handleClearContextSession}
+                stockPortfolio={stockPortfolio}
+                mutualFunds={mutualFunds}
+                selectedMonth={selectedOverviewMonth}
+                onSelectMonth={setSelectedOverviewMonth}
+                theme={theme}
+                onSaveCashPosition={handleSaveCashPosition}
+                onSaveCashAnchors={handleSaveCashAnchors}
+                onAddCashTransfer={handleAddCashTransfer}
+                onDeleteCashTransfer={handleDeleteCashTransfer}
+                zenLocked={effectiveZenLocked}
+                onUnlockZen={handleUnlockZen}
+                onRelockZen={handleRelockZen}
+                onNavigateToBudget={(monthKey) => {
+                  setZenLocked(false);
+                  if (monthKey) setTxInitialFilter({ month: monthKey, date: "", categoryId: "all", source: "all", allocation: "all", type: "all" });
+                  setOpenBudgetOnTx(true);
+                  setActiveTab("transactions");
+                }}
+                onNavigateToTransactions={(filterObj) => {
+                  setZenLocked(false);
+                  if (filterObj && typeof filterObj === "object") {
+                    setTxInitialFilter({
+                      month: filterObj.month ?? "all",
+                      date: filterObj.date ?? "",
+                      categoryId: filterObj.categoryId ?? "all",
+                      source: filterObj.source ?? "all",
+                      allocation: filterObj.allocation ?? "all",
+                      type: filterObj.type ?? "0"
+                    });
+                  }
+                  setActiveTab("transactions");
+                }}
+                onNavigateToPortfolio={() => {
+                  setZenLocked(false);
+                  setActiveTab("portfolio");
+                }}
+              />
+            </motion.div>
+          )}
+
+          {activeTab === "transactions" && (
+            <motion.div
+              key="tab-transactions"
+              initial={{ opacity: 0, y: 8 }}
+              animate={{ opacity: 1, y: 0 }}
+              exit={{ opacity: 0, y: -6 }}
+              transition={{ duration: 0.18, ease: [0.16, 1, 0.3, 1] }}
+            >
+              <TransactionsTab
+                transactions={transactions}
+                accountSettings={accountSettings}
+                categories={categories}
+                categoryRules={categoryRules}
+                cashPosition={effectiveCashPosition}
+                onSaveCashPosition={handleSaveCashPosition}
+                onSaveCashAnchors={handleSaveCashAnchors}
+                onAddCashTransfer={handleAddCashTransfer}
+                monthlyBudgets={monthlyBudgets}
+                budgetConfig={budgetConfig}
+                contextSession={contextSession}
+                onSaveBudgets={handleSaveBudgets}
+                onSaveCategories={handleSaveCategories}
+                onSaveCategoryRule={handleSaveCategoryRule}
+                onDeleteCategoryRule={handleDeleteCategoryRule}
+                defaultMonth={selectedOverviewMonth}
+                initialOpenBudget={openBudgetOnTx}
+                onClearInitialOpenBudget={() => setOpenBudgetOnTx(false)}
+                initialFilter={txInitialFilter}
+                onClearInitialFilter={() => setTxInitialFilter(null)}
+                onUpdateTransaction={handleUpdateTransaction}
+                onBatchUpdateTransactions={handleBatchUpdateTransactions}
+                onDeleteTransaction={handleDeleteTransaction}
+                onBatchDeleteTransactions={handleBatchDeleteTransactions}
+                onAddTransactions={handleAddTransactions}
+                showToast={showToast}
+              />
+            </motion.div>
+          )}
+
+          {activeTab === "portfolio" && (
+            <motion.div
+              key="tab-portfolio"
+              initial={{ opacity: 0, y: 8 }}
+              animate={{ opacity: 1, y: 0 }}
+              exit={{ opacity: 0, y: -6 }}
+              transition={{ duration: 0.18, ease: [0.16, 1, 0.3, 1] }}
+            >
+              <PortfolioTab
+                stockPortfolio={stockPortfolio}
+                stockTransactions={stockTransactions}
+                stockbitCashflow={stockbitCashflow}
+                mutualFunds={mutualFunds}
+                transactions={transactions}
+                cashPosition={effectiveCashPosition}
+                budgetConfig={budgetConfig}
+                theme={theme}
+                onUpsertStockPeriod={handleUpsertStockPeriod}
+                onUpsertStockPeriodsBatch={handleUpsertStockPeriodsBatch}
+                onReconcileCashRdn={handleReconcileCashRdn}
+                onRunDeskAction={(deskPayload) => post(deskPayload)}
+                showToast={showToast}
+              />
+            </motion.div>
+          )}
+        </AnimatePresence>
+      </main>
+
+      <BackupModal
+        open={backupOpen}
+        onClose={() => setBackupOpen(false)}
+        categories={categories}
+        transactions={transactions}
+        cashPosition={effectiveCashPosition}
+        monthlyBudgets={monthlyBudgets}
+        budgetConfig={budgetConfig}
+        stockPortfolio={stockPortfolio}
+        stockTransactions={stockTransactions}
+        stockbitCashflow={stockbitCashflow}
+        mutualFunds={mutualFunds}
+        selectedOverviewMonth={selectedOverviewMonth}
+        showToast={showToast}
+      />
+
+      <AiChatWidget
+        open={aiOpen}
+        onSetOpen={setAiOpen}
+        accountKey={creds.apiUrl || ""}
+        aiConfig={aiConfig}
+        postFn={post}
+        onSaveAiConfig={handleSaveAiConfig}
+        contextSession={contextSession}
+        onClearContextSession={handleClearContextSession}
+        liveState={{
+          transactions,
+          categories,
+          cashPosition: effectiveCashPosition,
+          monthlyBudgets,
+          budgetConfig,
+          contextSession,
+          stockPortfolio,
+          stockTransactions,
+          stockbitCashflow,
+          mutualFunds,
+          activeOverviewMonth: selectedOverviewMonth
+        }}
+        onExecuteAction={handleExecuteAiAction}
+      />
+
+      <Toast toast={toast} />
+    </div>
+  );
+}
