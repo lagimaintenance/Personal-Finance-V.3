@@ -1900,7 +1900,7 @@ function saveAiConfig_(payload) {
   };
 }
 
-function callOpenAiCompatibleChat_(providerLabel, apiKey, apiUrl, modelName, systemPrompt, messagesIn, temperature) {
+function buildOpenAiChatSpec_(brainId, providerLabel, apiKey, apiUrl, modelName, systemPrompt, messagesIn, temperature) {
   const fullMessages = [];
   if (systemPrompt) {
     fullMessages.push({ role: "system", content: systemPrompt });
@@ -1929,50 +1929,187 @@ function callOpenAiCompatibleChat_(providerLabel, apiKey, apiUrl, modelName, sys
     headers["X-Title"] = "Personal Finance";
   }
 
-  const res = UrlFetchApp.fetch(apiUrl, {
-    method: "post",
-    headers: headers,
-    payload: JSON.stringify(body),
-    muteHttpExceptions: true
+  return {
+    brain: brainId,
+    label: providerLabel,
+    kind: "openai",
+    model: modelName,
+    request: {
+      url: apiUrl,
+      method: "post",
+      headers: headers,
+      payload: JSON.stringify(body),
+      muteHttpExceptions: true
+    }
+  };
+}
+
+function buildGeminiChatSpec_(geminiKey, cleanModel, systemPrompt, messagesIn, temperature) {
+  const contents = [];
+  messagesIn.forEach(function (m) {
+    const role = m && m.role === "assistant" ? "model" : "user";
+    const text = String((m && m.content) || "");
+    if (text) contents.push({ role: role, parts: [{ text: text }] });
   });
 
+  const url =
+    "https://generativelanguage.googleapis.com/v1beta/models/" +
+    encodeURIComponent(cleanModel) +
+    ":generateContent";
+  const body = {
+    contents: contents,
+    generationConfig: {
+      temperature: typeof temperature === "number" ? temperature : 0.4
+    }
+  };
+  if (systemPrompt) {
+    body.systemInstruction = { parts: [{ text: systemPrompt }] };
+  }
+
+  return {
+    brain: "gemini",
+    label: "Gemini",
+    kind: "gemini",
+    model: cleanModel,
+    request: {
+      url: url,
+      method: "post",
+      contentType: "application/json",
+      headers: { "x-goog-api-key": geminiKey },
+      payload: JSON.stringify(body),
+      muteHttpExceptions: true
+    }
+  };
+}
+
+function parseChatSpecResponse_(spec, res, startedMs) {
+  const latencyMs = Math.max(0, Date.now() - (startedMs || Date.now()));
   const code = res.getResponseCode();
-  const txt = res.getContentText();
-  let json = null;
-  try {
-    json = JSON.parse(txt);
-  } catch (_) {}
+  const rawTxt = res.getContentText();
 
   if (code < 200 || code >= 300) {
     const errMsg =
-      (json && json.error && (json.error.message || json.error)) ||
-      ("HTTP " + code + ": " + txt.slice(0, 180));
+      typeof tdParseHttpErrorMessage_ === "function"
+        ? tdParseHttpErrorMessage_(rawTxt, code)
+        : "HTTP " + code + ": " + String(rawTxt || "").slice(0, 180);
+    const isQuota =
+      typeof tdIsQuotaError_ === "function"
+        ? tdIsQuotaError_(errMsg, code)
+        : code === 429 || /quota|rate\s*limit|resource_exhausted/i.test(errMsg);
     return {
-      status: "error",
-      code: code === 429 ? "AI_QUOTA_EXCEEDED" : "AI_UPSTREAM_ERROR",
-      message: "Error dari " + providerLabel + " (" + code + "): " + errMsg
+      ok: false,
+      brain: spec.brain,
+      label: spec.label,
+      model: spec.model,
+      httpCode: code,
+      isQuota: isQuota,
+      code: isQuota ? "AI_QUOTA_EXCEEDED" : "AI_UPSTREAM_ERROR",
+      error: errMsg,
+      latencyMs: latencyMs
+    };
+  }
+
+  let parsed = null;
+  try {
+    parsed = JSON.parse(rawTxt);
+  } catch (_) {}
+
+  if (spec.kind === "gemini") {
+    const parts =
+      parsed &&
+      parsed.candidates &&
+      parsed.candidates[0] &&
+      parsed.candidates[0].content &&
+      parsed.candidates[0].content.parts
+        ? parsed.candidates[0].content.parts
+        : [];
+    const answerParts = parts.filter(function (p) { return p && !p.thought && p.text; });
+    const textOut = (answerParts.length ? answerParts : parts)
+      .map(function (p) { return p && p.text ? p.text : ""; })
+      .join("")
+      .trim();
+    if (!textOut) {
+      return {
+        ok: false,
+        brain: spec.brain,
+        label: spec.label,
+        model: spec.model,
+        httpCode: code,
+        isQuota: false,
+        code: "AI_EMPTY_RESPONSE",
+        error: "Respon kosong dari Gemini (" + spec.model + ").",
+        latencyMs: latencyMs
+      };
+    }
+    return {
+      ok: true,
+      brain: spec.brain,
+      label: spec.label,
+      model: spec.model,
+      text: textOut,
+      latencyMs: latencyMs
     };
   }
 
   const reply =
-    json &&
-    json.choices &&
-    json.choices[0] &&
-    json.choices[0].message &&
-    json.choices[0].message.content
-      ? String(json.choices[0].message.content)
+    parsed &&
+    parsed.choices &&
+    parsed.choices[0] &&
+    parsed.choices[0].message &&
+    parsed.choices[0].message.content
+      ? String(parsed.choices[0].message.content).trim()
       : "";
-
   if (!reply) {
-    return { status: "error", message: "Respon kosong dari server " + providerLabel + "." };
+    return {
+      ok: false,
+      brain: spec.brain,
+      label: spec.label,
+      model: spec.model,
+      httpCode: code,
+      isQuota: false,
+      code: "AI_EMPTY_RESPONSE",
+      error: "Respon kosong dari " + spec.label + ".",
+      latencyMs: latencyMs
+    };
   }
 
   return {
+    ok: true,
+    brain: spec.brain,
+    label: spec.label,
+    model: (parsed && parsed.model) || spec.model,
+    text: reply,
+    latencyMs: latencyMs
+  };
+}
+
+function callOpenAiCompatibleChat_(providerLabel, apiKey, apiUrl, modelName, systemPrompt, messagesIn, temperature) {
+  const spec = buildOpenAiChatSpec_(
+    providerLabel.toLowerCase(),
+    providerLabel,
+    apiKey,
+    apiUrl,
+    modelName,
+    systemPrompt,
+    messagesIn,
+    temperature
+  );
+  const t0 = Date.now();
+  const res = UrlFetchApp.fetch(spec.request.url, spec.request);
+  const out = parseChatSpecResponse_(spec, res, t0);
+  if (!out.ok) {
+    return {
+      status: "error",
+      code: out.code,
+      message: "Error dari " + providerLabel + ": " + out.error
+    };
+  }
+  return {
     status: "ok",
     data: {
-      text: reply,
-      provider: providerLabel.toLowerCase(),
-      model: (json && json.model) || modelName
+      text: out.text,
+      provider: out.brain,
+      model: out.model
     }
   };
 }
@@ -1987,85 +2124,29 @@ function callGeminiNativeChat_(geminiKey, primaryModel, systemPrompt, messagesIn
           "gemini-3.5-flash-lite"
         ].filter(Boolean);
 
-  const contents = [];
-  messagesIn.forEach(function (m) {
-    const role = m && m.role === "assistant" ? "model" : "user";
-    const text = String((m && m.content) || "");
-    if (text) contents.push({ role: role, parts: [{ text: text }] });
-  });
-
   let lastErrMsg = "Gemini gagal dihubungi.";
   let sawQuota = false;
 
   for (let i = 0; i < models.length; i++) {
-    const cleanModel = models[i];
-    const url =
-      "https://generativelanguage.googleapis.com/v1beta/models/" +
-      encodeURIComponent(cleanModel) +
-      ":generateContent";
-    const body = {
-      contents: contents,
-      generationConfig: {
-        temperature: typeof temperature === "number" ? temperature : 0.4
-      }
-    };
-    if (systemPrompt) {
-      body.systemInstruction = { parts: [{ text: systemPrompt }] };
+    const spec = buildGeminiChatSpec_(geminiKey, models[i], systemPrompt, messagesIn, temperature);
+    const t0 = Date.now();
+    const res = UrlFetchApp.fetch(spec.request.url, spec.request);
+    const out = parseChatSpecResponse_(spec, res, t0);
+    if (out.ok) {
+      return {
+        status: "ok",
+        data: {
+          text: out.text,
+          provider: "gemini",
+          model: out.model
+        }
+      };
     }
 
-    const res = UrlFetchApp.fetch(url, {
-      method: "post",
-      contentType: "application/json",
-      headers: { "x-goog-api-key": geminiKey },
-      payload: JSON.stringify(body),
-      muteHttpExceptions: true
-    });
+    lastErrMsg = out.error;
+    if (out.isQuota) sawQuota = true;
 
-    const code = res.getResponseCode();
-    const rawTxt = res.getContentText();
-    if (code >= 200 && code < 300) {
-      let parsed = null;
-      try {
-        parsed = JSON.parse(rawTxt);
-      } catch (_) {}
-      const parts =
-        parsed &&
-        parsed.candidates &&
-        parsed.candidates[0] &&
-        parsed.candidates[0].content &&
-        parsed.candidates[0].content.parts
-          ? parsed.candidates[0].content.parts
-          : [];
-      const answerParts = parts.filter(function (p) { return p && !p.thought && p.text; });
-      const textOut = (answerParts.length ? answerParts : parts)
-        .map(function (p) { return p && p.text ? p.text : ""; })
-        .join("")
-        .trim();
-      if (textOut) {
-        return {
-          status: "ok",
-          data: {
-            text: textOut,
-            provider: "gemini",
-            model: cleanModel
-          }
-        };
-      }
-      lastErrMsg = "Respon kosong dari Gemini (" + cleanModel + ").";
-      continue;
-    }
-
-    lastErrMsg =
-      typeof tdParseHttpErrorMessage_ === "function"
-        ? tdParseHttpErrorMessage_(rawTxt, code)
-        : "HTTP " + code + ": " + rawTxt.slice(0, 180);
-    const isQuota =
-      typeof tdIsQuotaError_ === "function"
-        ? tdIsQuotaError_(lastErrMsg, code)
-        : code === 429 || /quota|rate\s*limit|resource_exhausted/i.test(lastErrMsg);
-    if (isQuota) sawQuota = true;
-
-    if (!(isQuota || code === 404 || code === 500 || code === 503)) {
+    if (!(out.isQuota || out.httpCode === 404 || out.httpCode === 500 || out.httpCode === 503 || out.code === "AI_EMPTY_RESPONSE")) {
       break;
     }
   }
@@ -2074,6 +2155,236 @@ function callGeminiNativeChat_(geminiKey, primaryModel, systemPrompt, messagesIn
     status: "error",
     code: sawQuota ? "AI_QUOTA_EXCEEDED" : "AI_UPSTREAM_ERROR",
     message: "Error dari Gemini: " + lastErrMsg
+  };
+}
+
+function callTriBrainDebateChat_(cfg, payload, systemPrompt, messagesIn, temperature) {
+  const tStart = Date.now();
+  const specs = [];
+  const statuses = [];
+  const nvKey = cfg.nvidiaKey || cfg.apiKey;
+  const nvUrl = cfg.nvidiaApiUrl || cfg.apiUrl || "https://integrate.api.nvidia.com/v1/chat/completions";
+  const nvModel = cfg.nvidiaModel || cfg.model || "nvidia/nemotron-3-ultra-550b-a55b";
+
+  if (cfg.deepseekKey) {
+    specs.push(
+      buildOpenAiChatSpec_(
+        "deepseek",
+        "DeepSeek",
+        cfg.deepseekKey,
+        cfg.deepseekApiUrl,
+        cfg.deepseekModel || "deepseek-chat",
+        systemPrompt,
+        messagesIn,
+        temperature
+      )
+    );
+  } else {
+    statuses.push({ brain: "deepseek", label: "DeepSeek", model: cfg.deepseekModel, ok: false, skipped: true, error: "API Key belum diisi." });
+  }
+
+  if (nvKey) {
+    specs.push(
+      buildOpenAiChatSpec_(
+        "nvidia",
+        "NVIDIA",
+        nvKey,
+        nvUrl,
+        nvModel,
+        systemPrompt,
+        messagesIn,
+        temperature
+      )
+    );
+  } else {
+    statuses.push({ brain: "nvidia", label: "NVIDIA", model: nvModel, ok: false, skipped: true, error: "API Key belum diisi." });
+  }
+
+  if (cfg.geminiKey) {
+    const cleanGemini = String(cfg.geminiModel || "gemini-4-hydrogen").trim().replace(/^models\//i, "");
+    specs.push(
+      buildGeminiChatSpec_(cfg.geminiKey, cleanGemini, systemPrompt, messagesIn, temperature)
+    );
+  } else {
+    statuses.push({ brain: "gemini", label: "Gemini", model: cfg.geminiModel, ok: false, skipped: true, error: "API Key belum diisi." });
+  }
+
+  if (!specs.length) {
+    return {
+      status: "error",
+      code: "AI_NOT_CONFIGURED",
+      message: "Minimal 1 API Key (DeepSeek / NVIDIA / Gemini) harus diatur dulu di ikon gear."
+    };
+  }
+
+  // Round 1: Parallel call to all configured AI agents
+  const tRound1 = Date.now();
+  const responses = UrlFetchApp.fetchAll(specs.map(function (s) { return s.request; }));
+  const succeeded = [];
+  const brainOrder = { deepseek: 1, nvidia: 2, gemini: 3 };
+
+  for (let i = 0; i < specs.length; i++) {
+    let parsedOut = parseChatSpecResponse_(specs[i], responses[i], tRound1);
+
+    // Quick 1-step Gemini fallback if primary model hit quota/404/503 and time budget permits
+    if (
+      !parsedOut.ok &&
+      specs[i].brain === "gemini" &&
+      (parsedOut.isQuota || parsedOut.httpCode === 404 || parsedOut.httpCode === 503) &&
+      Date.now() - tStart < 14000
+    ) {
+      const gList =
+        typeof tdBuildGeminiModelList_ === "function"
+          ? tdBuildGeminiModelList_(cfg.geminiModel)
+          : [specs[i].model, "gemini-3.8-flash", "gemini-3.5-flash-lite"];
+      for (let g = 1; g < gList.length; g++) {
+        if (gList[g] === specs[i].model) continue;
+        const fbSpec = buildGeminiChatSpec_(cfg.geminiKey, gList[g], systemPrompt, messagesIn, temperature);
+        const fbT0 = Date.now();
+        const fbRes = UrlFetchApp.fetch(fbSpec.request.url, fbSpec.request);
+        const fbOut = parseChatSpecResponse_(fbSpec, fbRes, fbT0);
+        if (fbOut.ok) {
+          parsedOut = fbOut;
+          break;
+        }
+        parsedOut = fbOut;
+        if (!fbOut.isQuota && fbOut.httpCode !== 404 && fbOut.httpCode !== 503) break;
+      }
+    }
+
+    statuses.push({
+      brain: parsedOut.brain,
+      label: parsedOut.label,
+      model: parsedOut.model,
+      ok: parsedOut.ok,
+      skipped: false,
+      isQuota: Boolean(parsedOut.isQuota),
+      latencyMs: parsedOut.latencyMs,
+      text: parsedOut.ok ? parsedOut.text : "",
+      error: parsedOut.ok ? "" : parsedOut.error
+    });
+    if (parsedOut.ok) {
+      succeeded.push(parsedOut);
+    }
+  }
+
+  statuses.sort(function (a, b) {
+    return (brainOrder[a.brain] || 9) - (brainOrder[b.brain] || 9);
+  });
+
+  if (!succeeded.length) {
+    const errSummary = statuses
+      .filter(function (s) { return !s.skipped; })
+      .map(function (s) { return s.label + ": " + s.error; })
+      .join(" | ");
+    return {
+      status: "error",
+      message: "Semua agen panel gagal merespons. " + errSummary
+    };
+  }
+
+  // Round 2: Debate & Crosscheck synthesis when >= 2 brains replied and time budget allows
+  let finalText = succeeded[0].text;
+  let judgeInfo = null;
+  let round2Error = "";
+
+  if (succeeded.length >= 2 && Date.now() - tStart < 17000) {
+    const latestUserContent = String(messagesIn[messagesIn.length - 1].content || "");
+    const agentBlocks = succeeded
+      .map(function (a) {
+        return "=== PENDAPAT " + a.label.toUpperCase() + " (" + a.model + ") ===\n" + a.text;
+      })
+      .join("\n\n");
+
+    const debateUserPrompt =
+      latestUserContent +
+      "\n\n[HASIL ROUND 1 PANEL " + succeeded.length + " AI — TUGAS CROSSCHECK & DEBAT]\n" +
+      agentBlocks +
+      "\n\n[INSTRUKSI MODERATOR DEBAT]\n" +
+      "Bandingkan ketiga/kedua pendapat di atas secara kritis terhadap [KONTEKS DATA KEUANGAN LIVE] asli milik pengguna.\n" +
+      "1) Cek ulang semua nominal Rp, persentase, _id transaksi, dan logika risiko — koreksi jika ada agen yang keliru atau meleset.\n" +
+      "2) Tulis jawaban ringkas, tajam, dan terstruktur dengan bagian:\n" +
+      "**Kesimpulan Crosscheck:** (jawaban terbaik & paling akurat setelah verifikasi silang)\n" +
+      "**Poin Sepakat:** (bullet singkat hal yang disetujui panel)\n" +
+      "**Perbedaan / Koreksi Antar Agen:** (sebut spesifik agen mana yang dikoreksi/berbeda pandangan, atau tulis 'Semua agen sejalan' bila konsisten)\n" +
+      "3) ATURAN BLOK ACTION: Jika pengguna meminta mencatat/edit/hapus transaksi, update posisi kas, atau atur Mode Jalan dan mayoritas panel setuju, taruh MAKSIMAL SATU blok ```action ... ``` valid di baris paling bawah (pastikan _id benar-benar ada di data live). Jika pengguna hanya bertanya/minta analisis, JANGAN sertakan blok ```action```.";
+
+    const judgeSys =
+      systemPrompt +
+      "\n\nPERAN TAMBAHAN ROUND 2: Kamu adalah Moderator Crosscheck Dewan AI. Utamakan akurasi angka nyata daripada basa-basi.";
+
+    // Prefer DeepSeek -> NVIDIA -> Gemini from active succeeded brains
+    const judgeBrain =
+      succeeded.find(function (a) { return a.brain === "deepseek"; }) ||
+      succeeded.find(function (a) { return a.brain === "nvidia"; }) ||
+      succeeded[0];
+
+    const judgeMsgs = [{ role: "user", content: debateUserPrompt }];
+    let judgeRes = null;
+    try {
+      if (judgeBrain.brain === "deepseek") {
+        judgeRes = callOpenAiCompatibleChat_(
+          "DeepSeek",
+          cfg.deepseekKey,
+          cfg.deepseekApiUrl,
+          cfg.deepseekModel || "deepseek-chat",
+          judgeSys,
+          judgeMsgs,
+          0.2
+        );
+      } else if (judgeBrain.brain === "nvidia") {
+        judgeRes = callOpenAiCompatibleChat_(
+          "NVIDIA",
+          nvKey,
+          nvUrl,
+          nvModel,
+          judgeSys,
+          judgeMsgs,
+          0.2
+        );
+      } else {
+        judgeRes = callGeminiNativeChat_(
+          cfg.geminiKey,
+          judgeBrain.model || cfg.geminiModel,
+          judgeSys,
+          judgeMsgs,
+          0.2
+        );
+      }
+
+      if (judgeRes && judgeRes.status === "ok" && judgeRes.data && judgeRes.data.text) {
+        finalText = judgeRes.data.text;
+        judgeInfo = {
+          brain: judgeBrain.brain,
+          label: judgeBrain.label,
+          model: judgeRes.data.model || judgeBrain.model,
+          latencyMs: Date.now() - tStart
+        };
+      } else if (judgeRes && judgeRes.message) {
+        round2Error = judgeRes.message;
+      }
+    } catch (err) {
+      round2Error = err && err.message ? err.message : String(err);
+    }
+  }
+
+  const activeNames = succeeded.map(function (a) { return a.label; }).join(" + ");
+  return {
+    status: "ok",
+    data: {
+      text: finalText,
+      provider: "council",
+      model: judgeInfo
+        ? "Panel " + succeeded.length + " AI (" + activeNames + ") · Moderator: " + judgeInfo.label
+        : "Panel " + succeeded.length + " AI (" + activeNames + ")",
+      council: {
+        synthesized: Boolean(judgeInfo),
+        round2Error: round2Error,
+        moderator: judgeInfo,
+        agents: statuses,
+        totalLatencyMs: Date.now() - tStart
+      }
+    }
   };
 }
 
@@ -2090,6 +2401,10 @@ function callExternalAiChat_(payload) {
   const temperature = typeof p.temperature === "number" ? p.temperature : 0.4;
 
   try {
+    if (reqProvider === "council" || reqProvider === "debat" || reqProvider === "triple" || reqProvider === "3ai") {
+      return callTriBrainDebateChat_(cfg, p, systemPrompt, messagesIn, temperature);
+    }
+
     if (reqProvider === "gemini") {
       if (!cfg.geminiKey) {
         return {

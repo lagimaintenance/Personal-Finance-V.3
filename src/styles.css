@@ -2678,15 +2678,16 @@ textarea:focus {
 .ai-eng-btn {
   display: inline-flex;
   align-items: center;
-  gap: 0.28rem;
+  gap: 0.25rem;
   background: transparent;
   border: none;
   border-radius: 999px;
   color: var(--text-muted);
   font-family: inherit;
-  font-size: 0.68rem;
+  font-size: 0.66rem;
   font-weight: 600;
-  padding: 0.18rem 0.5rem;
+  padding: 0.16rem 0.44rem;
+  white-space: nowrap;
   cursor: pointer;
   transition: all 0.14s ease;
 }
@@ -3445,11 +3446,114 @@ body,
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 0.5rem;
+  flex-wrap: wrap;
+  gap: 0.35rem 0.5rem;
   padding: 0.4rem 0.85rem;
   background: var(--bg-card);
   border-bottom: 1px solid var(--border);
   flex-shrink: 0;
+}
+
+.ai-council-box {
+  margin-top: 0.35rem;
+  padding: 0.45rem 0.55rem;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--bg-elevated, var(--bg-subtle));
+  display: flex;
+  flex-direction: column;
+  gap: 0.38rem;
+  max-width: 100%;
+}
+
+.ai-council-pills {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.25rem;
+}
+
+.ai-council-pill {
+  font-size: 0.62rem;
+  font-weight: 600;
+  padding: 0.12rem 0.38rem;
+  border-radius: 999px;
+  border: 1px solid var(--border);
+  color: var(--text-muted);
+  background: var(--bg);
+}
+
+.ai-council-pill.ok {
+  color: var(--success, #22c55e);
+  border-color: rgba(34, 197, 94, 0.3);
+}
+
+.ai-council-pill.warn {
+  color: #f59e0b;
+  border-color: rgba(245, 158, 11, 0.35);
+}
+
+.ai-council-pill.err {
+  color: var(--danger, #ef4444);
+  border-color: rgba(239, 68, 68, 0.3);
+}
+
+.ai-council-pill.mod {
+  color: var(--text);
+  border-color: var(--border-strong);
+}
+
+.ai-council-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.3rem;
+  background: transparent;
+  border: none;
+  padding: 0.1rem 0;
+  color: var(--text-muted);
+  font-family: inherit;
+  font-size: 0.67rem;
+  font-weight: 600;
+  cursor: pointer;
+  align-self: flex-start;
+}
+
+.ai-council-toggle:hover {
+  color: var(--text);
+}
+
+.ai-council-list {
+  display: flex;
+  flex-direction: column;
+  gap: 0.42rem;
+  padding-top: 0.25rem;
+  border-top: 1px solid var(--border);
+}
+
+.ai-council-item {
+  background: var(--bg);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: 0.45rem 0.55rem;
+  font-size: 0.72rem;
+}
+
+.ai-council-item-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.4rem;
+  margin-bottom: 0.25rem;
+  font-size: 0.68rem;
+}
+
+.ai-council-item-body {
+  font-size: 0.73rem;
+  line-height: 1.42;
+}
+
+.ai-council-item-err {
+  color: var(--danger, #ef4444);
+  font-size: 0.69rem;
 }
 
 .ai-model-pill {

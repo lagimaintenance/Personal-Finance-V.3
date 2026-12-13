@@ -576,8 +576,9 @@ export async function kirimPesanKeAgen(pesanUser, liveState, options = {}) {
     { role: "user", content: promptLengkap }
   ];
 
-  // Route DeepSeek, NVIDIA, or server-key Gemini through Apps Script proxy
+  // Route DeepSeek, NVIDIA, 3-AI Debate Council, or server-key Gemini through Apps Script proxy
   if (
+    normalizedProvider === "council" ||
     normalizedProvider === "deepseek" ||
     normalizedProvider === "nvidia" ||
     (normalizedProvider === "gemini" && geminiServerConfigured && typeof postFn === "function")
@@ -598,19 +599,33 @@ export async function kirimPesanKeAgen(pesanUser, liveState, options = {}) {
       const rawReply = res?.data?.text || "";
       const parsed = parseAgentResponse(rawReply);
 
+      let council = null;
+      if (res?.data?.council && Array.isArray(res.data.council.agents)) {
+        council = {
+          ...res.data.council,
+          agents: res.data.council.agents.map((ag) => ({
+            ...ag,
+            cleanText: ag.ok && ag.text ? parseAgentResponse(ag.text).replyText : ""
+          }))
+        };
+      }
+
       externalChatHistory.push({ role: "user", content: pesanUser });
       externalChatHistory.push({ role: "assistant", content: parsed.replyText });
 
       return {
         ...parsed,
+        council,
         usedProvider: normalizedProvider,
         usedModel:
           res?.data?.model ||
-          (normalizedProvider === "deepseek"
-            ? "deepseek-chat"
-            : normalizedProvider === "nvidia"
-              ? "nvidia/nemotron-3-ultra-550b-a55b"
-              : AI_MODEL_NAME)
+          (normalizedProvider === "council"
+            ? "Panel 3 AI"
+            : normalizedProvider === "deepseek"
+              ? "deepseek-chat"
+              : normalizedProvider === "nvidia"
+                ? "nvidia/nemotron-3-ultra-550b-a55b"
+                : AI_MODEL_NAME)
       };
     } catch (err) {
       // If server-side Gemini key hits quota/unconfigured, gracefully fall back to Firebase AI below
