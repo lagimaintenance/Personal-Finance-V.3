@@ -121,6 +121,9 @@ body {
 .brand-sub {
   font-size: 0.72rem;
   color: var(--text-muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .topbar-actions {
@@ -1458,6 +1461,55 @@ textarea:focus {
   flex-wrap: nowrap;
 }
 
+@media (min-width: 769px) {
+  .topbar-inner {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+    align-items: center;
+    gap: 1rem;
+  }
+
+  .topbar-left {
+    justify-self: start;
+    min-width: 0;
+  }
+
+  .ed-nav.nav-desktop {
+    justify-self: center;
+  }
+
+  .topbar-actions {
+    justify-self: end;
+  }
+}
+
+.brand-silhouette-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 32px;
+  height: 32px;
+  padding: 0;
+  border: none;
+  border-radius: 9px;
+  background: transparent;
+  color: var(--text);
+  cursor: pointer;
+  opacity: 0.9;
+  transition: opacity 0.15s ease, transform 0.15s ease, background 0.15s ease;
+  flex-shrink: 0;
+}
+
+.brand-silhouette-btn:hover {
+  opacity: 1;
+  background: var(--bg-subtle);
+  transform: translateY(-1px);
+}
+
+.brand-silhouette-svg {
+  display: block;
+}
+
 .icon-btn {
   border-radius: 10px;
   border-color: transparent;
@@ -2248,6 +2300,7 @@ textarea:focus {
   font-size: 0.83rem;
   font-weight: 500;
   padding: 0.42rem 0.1rem;
+  white-space: nowrap;
   cursor: pointer;
   transition: color 0.15s ease, border-color 0.15s ease;
 }

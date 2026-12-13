@@ -32,17 +32,62 @@ export default function Topbar({
       <header className={`topbar ${zenLocked ? "is-zen-hidden" : ""} ${!zenLocked && hiddenOnScroll ? "is-scroll-hidden" : ""}`}>
         <div className="topbar-inner">
           <div className="topbar-left">
-            <img
-              src="/favicon.svg"
-              alt=""
-              className="brand-logo-img"
-              width="26"
-              height="26"
-            />
-            <div className="brand-stack">
-              <span className="brand-title">Personal Finance</span>
-              <span className="brand-sub">{syncStatus}</span>
-            </div>
+            <button
+              type="button"
+              className="brand-silhouette-btn"
+              onClick={() => onSelectTab("overview")}
+              title={`Personal Finance · ${syncStatus}`}
+              aria-label="Personal Finance — Ke Ringkasan"
+            >
+              <svg
+                className="brand-silhouette-svg"
+                viewBox="96 88 320 340"
+                width="24"
+                height="24"
+                aria-hidden="true"
+              >
+                <defs>
+                  <mask id="pf-silhouette-mask">
+                    <rect x="0" y="0" width="512" height="512" fill="#000" />
+                    <path
+                      d="M 214 174 C 206 154 190 134 196 118 C 202 104 228 108 242 118 C 250 124 262 124 270 118 C 284 108 310 104 316 118 C 322 134 306 154 298 174 C 296 178 216 178 214 174 Z"
+                      fill="#fff"
+                    />
+                    <rect x="204" y="183" width="104" height="20" rx="10" fill="#a1a1aa" />
+                    <path
+                      d="M 210 212 L 302 212 C 324 224 392 268 392 328 C 392 382 350 408 296 408 L 216 408 C 162 408 120 382 120 328 C 120 268 188 224 210 212 Z"
+                      fill="#fff"
+                    />
+                    <line
+                      x1="256"
+                      y1="254"
+                      x2="256"
+                      y2="370"
+                      stroke="#000"
+                      strokeWidth="16"
+                      strokeLinecap="round"
+                    />
+                    <path
+                      d="M 280 286 C 276 272 262 266 250 268 C 234 270 228 282 232 294 C 236 306 252 310 264 314 C 280 320 286 332 280 344 C 274 356 258 360 242 356 C 234 354 229 348 228 342"
+                      fill="none"
+                      stroke="#000"
+                      strokeWidth="18"
+                      strokeLinecap="round"
+                      strokeLinejoin="round"
+                    />
+                  </mask>
+                </defs>
+                <rect
+                  x="0"
+                  y="0"
+                  width="512"
+                  height="512"
+                  fill="currentColor"
+                  mask="url(#pf-silhouette-mask)"
+                />
+              </svg>
+            </button>
+            <span className="brand-sub">{syncStatus}</span>
           </div>
 
           <nav className="ed-nav nav-desktop" aria-label="Dashboard">
