@@ -1,5 +1,4 @@
 import React, { useState } from "react";
-import { Flame } from "lucide-react";
 import { formatRpWhole, formatCompactRp } from "../utils/formatters";
 import { playSoftClick } from "../utils/soundFx";
 
@@ -16,44 +15,51 @@ export default function DailySpendHeatmap({
     return <div className="ed-empty">Belum ada data harian untuk bulan ini.</div>;
   }
 
-  const streakCount =
-    heatmapData.currentNoSpendStreak > 0
-      ? heatmapData.currentNoSpendStreak
-      : heatmapData.longestNoSpendStreak;
-
-  const streakLabel =
-    heatmapData.currentNoSpendStreak > 0
-      ? `${heatmapData.currentNoSpendStreak} hari berturut puasa jajan`
-      : heatmapData.longestNoSpendStreak > 0
-      ? `Rekor ${heatmapData.longestNoSpendStreak} hari puasa jajan`
-      : "Belum ada hari tanpa jajan";
-
   return (
     <div className="hm-wrap" data-testid="daily-spend-heatmap">
-      {/* Top Insight Bar: No-Spend Streak & Weekend Delta */}
-      <div className="hm-summary-row">
-        <div className="hm-streak-info">
-          <Flame size={14} className={streakCount >= 2 ? "text-success" : "muted-icon"} />
-          <span className="hm-streak-text">{streakLabel}</span>
-          <span className="muted">· {heatmapData.noSpendDays} hari Rp 0</span>
-        </div>
-
-        <div className="hm-weekend-meta num-cell muted">
-          {heatmapData.weekdayAvg > 0 || heatmapData.weekendAvg > 0 ? (
+      {/* Top Interactive Readout Strip (mirrors Arus Kas readout bar) */}
+      <div className="sankey-readout hm-top-readout num-cell" aria-live="polite">
+        {hoveredCell ? (
+          hoveredCell.total > 0 ? (
             <>
-              <span>Hari kerja {mask(formatCompactRp(heatmapData.weekdayAvg))}/hr</span>
-              <span>·</span>
+              <span className="sankey-readout-title">
+                {hoveredCell.day} {heatmapData.monthLabel}
+              </span>
+              <span className="sankey-readout-val">
+                <strong>{mask(formatRpWhole(hoveredCell.total))}</strong>
+                <span className="muted">
+                  · {hoveredCell.count}×{hoveredCell.topDesc ? ` (${hoveredCell.topDesc})` : ""}
+                </span>
+              </span>
+            </>
+          ) : (
+            <>
+              <span className="sankey-readout-title">
+                {hoveredCell.day} {heatmapData.monthLabel}
+              </span>
+              <span className="sankey-readout-val text-success">
+                <strong>Rp 0</strong>
+                <span className="muted">· Hari tanpa konsumsi</span>
+              </span>
+            </>
+          )
+        ) : heatmapData.weekdayAvg > 0 || heatmapData.weekendAvg > 0 ? (
+          <>
+            <span className="muted">
+              Kerja {mask(formatCompactRp(heatmapData.weekdayAvg))}/hr
+            </span>
+            <span className="sankey-readout-val">
               <span className={heatmapData.weekendSpikePct > 30 ? "text-warning" : ""}>
                 Akhir pekan {mask(formatCompactRp(heatmapData.weekendAvg))}/hr
                 {heatmapData.weekendSpikePct !== 0
                   ? ` (${heatmapData.weekendSpikePct > 0 ? "+" : ""}${heatmapData.weekendSpikePct}%)`
                   : ""}
               </span>
-            </>
-          ) : (
-            <span>Klik tanggal untuk filter transaksi harian</span>
-          )}
-        </div>
+            </span>
+          </>
+        ) : (
+          <span className="muted">Arahkan kursor atau sentuh tanggal untuk detail harian</span>
+        )}
       </div>
 
       {/* Calendar Grid */}
@@ -115,35 +121,17 @@ export default function DailySpendHeatmap({
         </div>
       </div>
 
-      {/* Interactive Footer Readout + Legend */}
-      <div className="hm-foot">
-        <div className="hm-readout num-cell" aria-live="polite">
-          {hoveredCell ? (
-            hoveredCell.total > 0 ? (
-              <>
-                <strong>{hoveredCell.day} {heatmapData.monthLabel}</strong>
-                <span>·</span>
-                <strong>{mask(formatRpWhole(hoveredCell.total))}</strong>
-                <span className="muted">
-                  ({hoveredCell.count}×{hoveredCell.topDesc ? ` · ${hoveredCell.topDesc}` : ""})
-                </span>
-              </>
-            ) : (
-              <>
-                <strong>{hoveredCell.day} {heatmapData.monthLabel}</strong>
-                <span>·</span>
-                <span className="text-success">Rp 0 — Hari tanpa konsumsi</span>
-              </>
-            )
-          ) : heatmapData.peakDay ? (
+      {/* Footer Legend (aligned with Arus Kas footer baseline) */}
+      <div className="ov-twin-foot hm-foot">
+        <div className="hm-readout num-cell">
+          {heatmapData.peakDay ? (
             <>
-              <span className="muted">Puncak belanja:</span>
+              <span className="muted">Puncak:</span>
               <strong>Tgl {heatmapData.peakDay.day}</strong>
               <strong>{mask(formatCompactRp(heatmapData.peakDay.total))}</strong>
-              <span className="muted">· klik tanggal untuk detail</span>
             </>
           ) : (
-            <span className="muted">Klik tanggal mana saja untuk melihat transaksi hari itu</span>
+            <span className="muted">Klik tanggal untuk detail</span>
           )}
         </div>
 

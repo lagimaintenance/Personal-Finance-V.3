@@ -2,11 +2,11 @@ import React, { useMemo, useState } from "react";
 import { formatRpWhole, formatCompactRp } from "../utils/formatters";
 import { playSoftClick } from "../utils/soundFx";
 
-const NODE_WIDTH = 12;
-const SVG_WIDTH = 680;
-const SVG_HEIGHT = 304;
-const PAD_Y = 20;
-const NODE_GAP = 14;
+const NODE_WIDTH = 10;
+const SVG_WIDTH = 540;
+const SVG_HEIGHT = 286;
+const PAD_Y = 18;
+const NODE_GAP = 12;
 
 function computeSankeyGeometry(sankeyData) {
   const cols = sankeyData?.columns || [[], [], []];
@@ -288,6 +288,28 @@ export default function CashflowSankey({
             })}
           </g>
         </svg>
+      </div>
+
+      <div className="ov-twin-foot sankey-foot">
+        <div className="sankey-legend" aria-hidden="true">
+          <span className="sankey-leg-item">
+            <i className="sankey-leg-dot kind-income" />
+            <span>Masuk</span>
+          </span>
+          <span className="sankey-leg-item">
+            <i className="sankey-leg-dot kind-invest" />
+            <span>Invest</span>
+          </span>
+          <span className="sankey-leg-item">
+            <i className="sankey-leg-dot kind-shared" />
+            <span>Berbagi</span>
+          </span>
+          <span className="sankey-leg-item">
+            <i className="sankey-leg-dot kind-expense" />
+            <span>Konsumsi</span>
+          </span>
+        </div>
+        <span className="muted">Klik kategori untuk transaksi</span>
       </div>
     </div>
   );

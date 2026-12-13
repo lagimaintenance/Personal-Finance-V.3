@@ -5650,7 +5650,118 @@ body,
   animation: ovBounce 2.2s ease-in-out infinite;
 }
 
-/* Stage 2: Swipeable Detail Deck */
+/* Stage 2: Equal Analytical Twin Cards (Arus Kas + Kalender) & Compact Breakdown */
+.ov-inline-anchor-drawer {
+  margin-bottom: 1.15rem;
+}
+
+.ov-visual-stage {
+  padding-top: 1.25rem;
+  border-top: 1px solid var(--border);
+  scroll-margin-top: 72px;
+  display: flex;
+  flex-direction: column;
+  gap: 1.15rem;
+}
+
+.ov-twin-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 1.15rem;
+  align-items: stretch;
+}
+
+.ov-twin-card,
+.ov-breakdown-card {
+  background: var(--bg-card);
+  border: 1px solid var(--border);
+  border-radius: 16px;
+  padding: 1.1rem 1.2rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.78rem;
+  min-width: 0;
+}
+
+.ov-breakdown-card {
+  scroll-margin-top: 72px;
+}
+
+.ov-twin-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.65rem;
+  padding-bottom: 0.65rem;
+  border-bottom: 1px solid var(--border);
+}
+
+.ov-twin-title-wrap {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5rem;
+  min-width: 0;
+}
+
+.ov-twin-head h3 {
+  margin: 0;
+  font-size: 0.96rem;
+  font-weight: 700;
+  letter-spacing: -0.015em;
+  color: var(--text);
+}
+
+.ov-twin-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.28rem;
+  padding: 0.16rem 0.52rem;
+  border-radius: 999px;
+  border: 1px solid var(--border);
+  background: var(--bg-subtle);
+  color: var(--text-muted);
+  font-size: 0.68rem;
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+.ov-twin-badge.is-positive {
+  color: var(--accent-green);
+  background: var(--accent-green-soft);
+  border-color: var(--accent-green-border);
+}
+
+.ov-twin-badge.is-negative {
+  color: var(--danger);
+  background: rgba(239, 68, 68, 0.1);
+  border-color: rgba(239, 68, 68, 0.28);
+}
+
+.ov-twin-meta {
+  font-size: 0.78rem;
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+.ov-twin-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  margin-top: auto;
+  padding-top: 0.55rem;
+  border-top: 1px solid var(--border);
+  font-size: 0.74rem;
+}
+
+@media (max-width: 960px) {
+  .ov-twin-grid {
+    grid-template-columns: 1fr;
+  }
+}
+
+/* Legacy swipeable deck styles preserved for compatibility */
 .ov-detail-deck {
   padding-top: 1.25rem;
   border-top: 1px solid var(--border);
@@ -6430,8 +6541,8 @@ body,
 .sankey-wrap {
   display: flex;
   flex-direction: column;
-  gap: 0.75rem;
-  margin-top: 0.25rem;
+  gap: 0.72rem;
+  flex: 1;
 }
 
 .sankey-readout {
@@ -6439,12 +6550,13 @@ body,
   align-items: center;
   justify-content: space-between;
   flex-wrap: wrap;
-  gap: 0.5rem;
-  padding: 0.55rem 0.75rem;
+  gap: 0.45rem;
+  min-height: 36px;
+  padding: 0.48rem 0.72rem;
   border-radius: 10px;
   background: var(--bg-subtle);
   border: 1px solid var(--border);
-  font-size: 0.79rem;
+  font-size: 0.77rem;
 }
 
 .sankey-readout-title {
@@ -6460,16 +6572,54 @@ body,
 
 .sankey-svg-shell {
   width: 100%;
+  flex: 1;
+  display: flex;
+  align-items: center;
+  justify-content: center;
   overflow-x: auto;
   -webkit-overflow-scrolling: touch;
-  padding: 0.35rem 0;
+  padding: 0.2rem 0;
 }
 
 .sankey-svg {
   width: 100%;
-  min-width: 520px;
+  min-width: 0;
   height: auto;
   display: block;
+}
+
+.sankey-legend {
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.65rem;
+}
+
+.sankey-leg-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.28rem;
+  color: var(--text-muted);
+  font-size: 0.71rem;
+  font-weight: 500;
+}
+
+.sankey-leg-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 2px;
+  display: inline-block;
+}
+
+.sankey-leg-dot.kind-income { background: var(--accent-green); }
+.sankey-leg-dot.kind-invest { background: var(--accent-blue); }
+.sankey-leg-dot.kind-shared { background: var(--warning); }
+.sankey-leg-dot.kind-expense { background: #a1a1aa; }
+
+@media (max-width: 520px) {
+  .sankey-svg {
+    min-width: 440px;
+  }
 }
 
 .sankey-link {
@@ -6558,7 +6708,7 @@ body,
 }
 
 .sankey-label {
-  font-size: 11px;
+  font-size: 11.5px;
   font-weight: 600;
   fill: var(--text);
   pointer-events: none;
@@ -6569,12 +6719,12 @@ body,
 }
 
 .sankey-label.is-center {
-  font-size: 10.5px;
+  font-size: 11px;
   stroke-width: 4.5px;
 }
 
 .sankey-sublabel {
-  font-size: 9.5px;
+  font-size: 9.8px;
   fill: var(--text-muted);
   pointer-events: none;
   paint-order: stroke;
@@ -6586,41 +6736,16 @@ body,
 .hm-wrap {
   display: flex;
   flex-direction: column;
-  gap: 0.75rem;
-  margin-top: 0.25rem;
-}
-
-.hm-summary-row {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  flex-wrap: wrap;
-  gap: 0.5rem;
-  font-size: 0.78rem;
-}
-
-.hm-streak-info {
-  display: inline-flex;
-  align-items: center;
-  gap: 0.4rem;
-}
-
-.hm-streak-text {
-  font-weight: 600;
-  color: var(--text);
-}
-
-.hm-weekend-meta {
-  display: inline-flex;
-  align-items: center;
-  gap: 0.35rem;
-  flex-wrap: wrap;
+  gap: 0.72rem;
+  flex: 1;
 }
 
 .hm-grid-shell {
   display: flex;
   flex-direction: column;
-  gap: 0.35rem;
+  justify-content: center;
+  gap: 0.32rem;
+  flex: 1;
 }
 
 .hm-dow-row,
@@ -6747,14 +6872,7 @@ body,
 }
 
 .hm-foot {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  flex-wrap: wrap;
-  gap: 0.6rem;
-  padding-top: 0.35rem;
-  border-top: 1px solid var(--border);
-  font-size: 0.76rem;
+  font-size: 0.74rem;
 }
 
 .hm-readout {

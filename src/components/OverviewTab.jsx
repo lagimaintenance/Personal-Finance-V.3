@@ -4,10 +4,8 @@ import {
   Check,
   Pencil,
   ArrowUpRight,
-  ChevronLeft,
   ChevronRight,
   ChevronDown,
-  LayoutGrid,
   X,
   Eye,
   EyeOff,
@@ -16,6 +14,7 @@ import {
   Trash2,
   RefreshCw,
   Sparkles,
+  Flame,
   AlertTriangle,
   ShieldAlert,
   Info
@@ -54,7 +53,6 @@ import {
 import RollingNumber from "./RollingNumber";
 import CashflowSankey from "./CashflowSankey";
 import DailySpendHeatmap from "./DailySpendHeatmap";
-import RunwayAndSandboxPanel from "./RunwayAndSandboxPanel";
 import MonthlyStoryModal from "./MonthlyStoryModal";
 
 const PRIVACY_KEY = "rifqi_fin_privacy_mode";
@@ -168,38 +166,6 @@ function getBudgetPulseQuote(budgetData, seedOffset = 0) {
   return { tone, text: list[idx] };
 }
 
-function SubtleSparkline({ values = [] }) {
-  if (!values || values.length < 2) return null;
-  const W = 72;
-  const H = 20;
-  const pad = 2.5;
-  const min = Math.min(...values);
-  const max = Math.max(...values);
-  const span = Math.max(max - min, 1);
-
-  const pts = values.map((v, i) => ({
-    x: pad + (i / (values.length - 1)) * (W - pad * 2),
-    y: pad + (1 - (v - min) / span) * (H - pad * 2)
-  }));
-  const d = pts
-    .map((p, i) => `${i === 0 ? "M" : "L"} ${p.x.toFixed(1)} ${p.y.toFixed(1)}`)
-    .join(" ");
-  const last = pts[pts.length - 1];
-  const isUp = values[values.length - 1] >= values[0];
-
-  return (
-    <svg viewBox={`0 0 ${W} ${H}`} className="ed-spark" aria-hidden="true">
-      <path d={d} className={`ed-spark-line ${isUp ? "is-up" : "is-down"}`} fill="none" />
-      <circle
-        cx={last.x}
-        cy={last.y}
-        r="2"
-        className={`ed-spark-dot ${isUp ? "is-up" : "is-down"}`}
-      />
-    </svg>
-  );
-}
-
 export default function OverviewTab({
   transactions,
   categories,
@@ -231,7 +197,6 @@ export default function OverviewTab({
   const [editingCash, setEditingCash] = useState(false);
   const [spendScope, setSpendScope] = useState("konsumsi"); // "konsumsi" | "semua"
   const [spendDim, setSpendDim] = useState("category"); // "category" | "source" | "allocation"
-  const [spendView, setSpendView] = useState("breakdown"); // "breakdown" | "sankey" | "heatmap"
   const [storyOpen, setStoryOpen] = useState(false);
   const [showAllCats, setShowAllCats] = useState(false);
   const [hoveredCatId, setHoveredCatId] = useState(null);
@@ -783,92 +748,25 @@ export default function OverviewTab({
   const previewNetCash =
     (Number(saldoBca) || 0) + (Number(cashRdn) || 0) - (Number(tagihanCc) || 0);
 
-  // Zen First-Screen + Swipeable/Scrollable Detail Deck state
-  const DECK_SLIDES = [
-    { id: "liquidity", label: "Likuiditas & Kas" },
-    { id: "spending", label: "Pengeluaran & Peta" },
-    { id: "runway", label: "Runway & Simulasi" },
-    { id: "allocation", label: "Alokasi & Posisi" }
-  ];
-  const [activeDeckSlide, setActiveDeckSlide] = useState(0);
-  const [showAllDecks, setShowAllDecks] = useState(false);
-  const [deckHeight, setDeckHeight] = useState(null);
-  const deckSectionRef = useRef(null);
-  const deckTrackRef = useRef(null);
+  const visualsSectionRef = useRef(null);
+  const breakdownSectionRef = useRef(null);
+  const cashEditorRef = useRef(null);
 
-  useEffect(() => {
-    if (showAllDecks) {
-      setDeckHeight(null);
-      return;
-    }
-    const track = deckTrackRef.current;
-    const activeSlide = track?.children?.[activeDeckSlide];
-    if (!activeSlide) return;
-
-    const measure = () => {
-      const h = activeSlide.offsetHeight;
-      if (h > 0) setDeckHeight(h);
-    };
-    measure();
-
-    let ro = null;
-    if (typeof ResizeObserver !== "undefined") {
-      ro = new ResizeObserver(measure);
-      ro.observe(activeSlide);
-    }
-    window.addEventListener("resize", measure);
-    return () => {
-      if (ro) ro.disconnect();
-      window.removeEventListener("resize", measure);
-    };
-  }, [activeDeckSlide, showAllDecks, zenLocked, editingCash, ccPayOpen, spendView, spendDim, spendScope, showAllCats]);
-
-  function scrollTrackToSlide(idx) {
+  function jumpToSection(targetRef) {
     playSoftClick();
-    const clamped = Math.max(0, Math.min(DECK_SLIDES.length - 1, idx));
-    setActiveDeckSlide(clamped);
-    const el = deckTrackRef.current;
-    if (el && el.children && el.children[clamped]) {
-      el.scrollTo({
-        left: el.children[clamped].offsetLeft,
-        behavior: "smooth"
-      });
-    }
-  }
-
-  function jumpToDeckSlide(idx) {
-    playSoftClick();
-    const clamped = Math.max(0, Math.min(DECK_SLIDES.length - 1, idx));
-    setActiveDeckSlide(clamped);
-    if (deckSectionRef.current) {
-      deckSectionRef.current.scrollIntoView({ behavior: "smooth", block: "start" });
-    }
-    window.setTimeout(() => {
-      const el = deckTrackRef.current;
-      if (el && el.children && el.children[clamped]) {
-        el.scrollTo({
-          left: el.children[clamped].offsetLeft,
-          behavior: "smooth"
-        });
-      }
-    }, 140);
-  }
-
-  function handleDeckScroll(e) {
-    if (showAllDecks) return;
-    const el = e.currentTarget;
-    if (!el || !el.clientWidth) return;
-    const idx = Math.round(el.scrollLeft / el.clientWidth);
-    if (idx >= 0 && idx < DECK_SLIDES.length && idx !== activeDeckSlide) {
-      setActiveDeckSlide(idx);
+    if (targetRef?.current) {
+      targetRef.current.scrollIntoView({ behavior: "smooth", block: "start" });
     }
   }
 
   function openLiquidityEditor() {
+    playSoftClick();
     setEditingCash((prev) => {
       const next = !prev;
       if (next) {
-        jumpToDeckSlide(0);
+        window.setTimeout(() => {
+          cashEditorRef.current?.scrollIntoView({ behavior: "smooth", block: "nearest" });
+        }, 60);
       }
       return next;
     });
@@ -926,6 +824,15 @@ export default function OverviewTab({
                   <X size={11} />
                 </button>
               )}
+              <button
+                type="button"
+                className={`ed-icon-ghost ${editingCash ? "is-active" : ""}`}
+                onClick={openLiquidityEditor}
+                title="Samakan Saldo Kas (BCA / RDN / CC) & Bayar CC"
+                aria-label="Edit Saldo Kas"
+              >
+                {editingCash ? <X size={14} /> : <Pencil size={14} />}
+              </button>
               <button
                 type="button"
                 className="ov-story-trigger"
@@ -1359,26 +1266,30 @@ export default function OverviewTab({
           </div>
         </div>
 
-        {/* 3. CREATIVE INTERACTIVE REVEAL DOCK (CLICK OR SCROLL/SWIPE DOWN) */}
+        {/* 3. CREATIVE INTERACTIVE REVEAL DOCK */}
         <div className="ov-reveal-dock">
-          <div className="ov-reveal-pills" role="navigation" aria-label="Lompat ke ringkasan detail">
-            {DECK_SLIDES.map((sl, idx) => (
-              <button
-                key={sl.id}
-                type="button"
-                className={`ov-reveal-pill ${activeDeckSlide === idx ? "is-active" : ""}`}
-                onClick={() => jumpToDeckSlide(idx)}
-              >
-                <span>{sl.label}</span>
-              </button>
-            ))}
+          <div className="ov-reveal-pills" role="navigation" aria-label="Lompat ke analitik">
+            <button
+              type="button"
+              className="ov-reveal-pill is-active"
+              onClick={() => jumpToSection(visualsSectionRef)}
+            >
+              <span>Arus Kas &amp; Kalender</span>
+            </button>
+            <button
+              type="button"
+              className="ov-reveal-pill"
+              onClick={() => jumpToSection(breakdownSectionRef)}
+            >
+              <span>Rincian Pengeluaran</span>
+            </button>
           </div>
           <button
             type="button"
             className="ov-scroll-cue"
-            onClick={() => jumpToDeckSlide(activeDeckSlide)}
+            onClick={() => jumpToSection(visualsSectionRef)}
           >
-            <span>Scroll atau geser untuk ringkasan lengkap</span>
+            <span>Scroll ke Arus Kas &amp; Kalender</span>
             <ChevronDown size={14} className="ov-cue-chevron" />
           </button>
         </div>
@@ -1424,173 +1335,9 @@ export default function OverviewTab({
         </div>
       )}
 
-      {/* ==================== STAGE 2: SWIPEABLE / SCROLLABLE RINGKASAN DETAIL DECK ==================== */}
-      <div className="ov-detail-deck" ref={deckSectionRef}>
-        <div className="ov-deck-header">
-          <div className="ov-deck-tabs" role="tablist" aria-label="Panel Ringkasan Detail">
-            {DECK_SLIDES.map((sl, idx) => (
-              <button
-                key={sl.id}
-                type="button"
-                role="tab"
-                aria-selected={!showAllDecks && activeDeckSlide === idx}
-                className={`ov-deck-tab ${!showAllDecks && activeDeckSlide === idx ? "is-active" : ""}`}
-                onClick={() => {
-                  setShowAllDecks(false);
-                  scrollTrackToSlide(idx);
-                }}
-              >
-                {sl.label}
-              </button>
-            ))}
-          </div>
-
-          <div className="ov-deck-actions">
-            {!showAllDecks && (
-              <div className="ov-deck-arrows">
-                <button
-                  type="button"
-                  className="icon-btn"
-                  onClick={() => scrollTrackToSlide(activeDeckSlide - 1)}
-                  disabled={activeDeckSlide === 0}
-                  aria-label="Ringkasan sebelumnya"
-                  title="Sebelumnya"
-                >
-                  <ChevronLeft size={14} />
-                </button>
-                <button
-                  type="button"
-                  className="icon-btn"
-                  onClick={() => scrollTrackToSlide(activeDeckSlide + 1)}
-                  disabled={activeDeckSlide === DECK_SLIDES.length - 1}
-                  aria-label="Ringkasan berikutnya"
-                  title="Berikutnya"
-                >
-                  <ChevronRight size={14} />
-                </button>
-              </div>
-            )}
-
-            <button
-              type="button"
-              className={`ov-deck-mode-btn ${showAllDecks ? "is-active" : ""}`}
-              onClick={() => setShowAllDecks((v) => !v)}
-              title={showAllDecks ? "Kembali ke mode geser/swipe" : "Buka semua panel sekaligus"}
-            >
-              <LayoutGrid size={13} />
-              <span>{showAllDecks ? "Mode Geser" : "Semua"}</span>
-            </button>
-          </div>
-        </div>
-
-        <div
-          className={`ov-deck-track ${showAllDecks ? "is-expanded-all" : ""}`}
-          ref={deckTrackRef}
-          onScroll={handleDeckScroll}
-          style={!showAllDecks && deckHeight ? { height: `${deckHeight}px` } : undefined}
-        >
-          {/* SLIDE 1: LIKUIDITAS, ARUS KAS & INVESTASI (+ ANCHOR EDITOR) */}
-          <div className="ov-deck-slide">
-            <div className="ov-slide-kicker">
-              <span className="ov-slide-num">01</span>
-              <span className="ov-slide-title">Likuiditas, Arus Kas &amp; Investasi</span>
-            </div>
-
-            <div className="ov-kpi-trio">
-              {/* Cash Bersih */}
-              <div className="ov-kpi-tile">
-                <div className="ed-metric-top">
-                  <span className="ed-lbl">
-                    Cash Bersih
-                    {liveCashState?.anyAnchored && (
-                      <span className="ed-live-chip" title="Dihitung otomatis dari Anchor + transaksi setelahnya">
-                        Live
-                      </span>
-                    )}
-                  </span>
-                  <button
-                    type="button"
-                    className="ed-inline-icon"
-                    onClick={() => setEditingCash((v) => !v)}
-                    title="Edit BCA, RDN & CC"
-                    aria-label="Edit Cash Bersih"
-                  >
-                    {editingCash ? <X size={13} /> : <Pencil size={12} />}
-                  </button>
-                </div>
-                <div className={`ed-val num-cell ${metrics.aktualCash < 0 ? "text-danger" : ""}`}>
-                  <RollingNumber
-                    value={metrics.aktualCash}
-                    formatter={formatRpWhole}
-                    masked={isMasked}
-                    maskFn={mask}
-                  />
-                </div>
-                <div className="ed-sub num-cell">
-                  BCA {mask(formatCompactRp(metrics.saldoBcaNum))}
-                  {metrics.cashRdnNum > 0 ? ` · RDN ${mask(formatCompactRp(metrics.cashRdnNum))}` : ""} · CC{" "}
-                  {mask(formatCompactRp(metrics.tagihanCcNum))}
-                </div>
-              </div>
-
-              {/* Arus Kas */}
-              <div className="ov-kpi-tile">
-                <div className="ed-metric-top">
-                  <span className="ed-lbl">Arus Kas</span>
-                  <span className="ed-lbl-muted num-cell" title={`Savings rate: ${metrics.savingsRate}%`}>
-                    {metrics.savingsRateDisplay}
-                  </span>
-                </div>
-                <div className={`ed-val num-cell ${metrics.net >= 0 ? "text-success" : "text-danger"}`}>
-                  <RollingNumber
-                    value={metrics.net}
-                    prefix={metrics.net >= 0 ? "+" : ""}
-                    formatter={formatRpWhole}
-                    masked={isMasked}
-                    maskFn={mask}
-                  />
-                </div>
-                <div className="ed-sub num-cell">
-                  ↑ {mask(formatCompactRp(metrics.income))} · ↓ {mask(formatCompactRp(metrics.expense))}
-                </div>
-              </div>
-
-              {/* Investasi */}
-              <button
-                type="button"
-                className="ov-kpi-tile ed-metric-link"
-                onClick={onNavigateToPortfolio}
-                title="Buka tab Portofolio"
-              >
-                <div className="ed-metric-top">
-                  <span className="ed-lbl">Investasi</span>
-                  <ArrowUpRight size={14} className="ed-arrow" />
-                </div>
-                <div className="ed-val num-cell">
-                  <RollingNumber
-                    value={metrics.totalInvestasi}
-                    formatter={formatRpWhole}
-                    masked={isMasked}
-                    maskFn={mask}
-                  />
-                </div>
-                <div className="ed-sub-spark">
-                  <span
-                    className={`ed-sub num-cell ${
-                      metrics.investUnrealizedRp >= 0 ? "text-success" : "text-danger"
-                    }`}
-                  >
-                    {metrics.investUnrealizedRp >= 0 ? "+" : ""}
-                    {mask(formatCompactRp(metrics.investUnrealizedRp))} ({metrics.investUnrealizedPct}%)
-                  </span>
-                  <SubtleSparkline values={metrics.sparklineValues} />
-                </div>
-              </button>
-            </div>
-
-            {/* BORDERLESS INLINE LIQUIDITY EDITOR (ONLY WHEN EDITING) */}
+      {/* ==================== OPTIONAL INLINE ANCHOR EDITOR (ON DEMAND) ==================== */}
       {editingCash && (
-        <div className="ed-edit-strip ed-anchor-panel">
+        <div ref={cashEditorRef} className="ed-edit-strip ed-anchor-panel ov-inline-anchor-drawer">
           {liveCashState?.anyAnchored && (
             <div className="anchor-breakdown-grid">
               {[
@@ -1815,381 +1562,230 @@ export default function OverviewTab({
           )}
         </div>
       )}
-          </div>
 
-          {/* SLIDE 2: PENGELUARAN, ARUS KAS SANKEY & HEATMAP KALENDER */}
-          <div className="ov-deck-slide">
-            <div className="ov-slide-kicker">
-              <span className="ov-slide-num">02</span>
-              <span className="ov-slide-title">Pengeluaran, Aliran Dana &amp; Kalender</span>
-            </div>
-            <div className="ed-sec-head ed-spend-head">
-              <div className="ed-sec-title">
-                <h3>Pengeluaran</h3>
-                <span className="ed-sec-sum num-cell">{mask(formatRpWhole(activeSpendTotal))}</span>
-              </div>
-
-              <div className="ov-spend-head-right">
-                <div className="ed-scope-pill" role="tablist" aria-label="Tampilan Pengeluaran">
-                  {[
-                    { id: "breakdown", label: "Rincian" },
-                    { id: "sankey", label: "Arus Kas" },
-                    { id: "heatmap", label: "Kalender" }
-                  ].map((v) => (
-                    <button
-                      key={v.id}
-                      type="button"
-                      role="tab"
-                      aria-selected={spendView === v.id}
-                      className={`ed-scope-btn ${spendView === v.id ? "active" : ""}`}
-                      onClick={() => {
-                        playSoftClick();
-                        setSpendView(v.id);
-                      }}
-                    >
-                      {v.label}
-                    </button>
-                  ))}
-                </div>
-
-                <button
-                  type="button"
-                  className="ed-text-link ed-budget-link"
-                  onClick={() => onNavigateToBudget(selectedMonth)}
-                  title="Buka Budget di tab Transaksi"
+      {/* ==================== STAGE 2: EQUAL ANALYTICAL TWINS (ARUS KAS + KALENDER) ==================== */}
+      <div className="ov-visual-stage" ref={visualsSectionRef}>
+        <div className="ov-twin-grid">
+          {/* Twin 1: Arus Kas Sankey Flow */}
+          <section className="ov-twin-card" aria-label="Diagram Aliran Arus Kas">
+            <div className="ov-twin-head">
+              <div className="ov-twin-title-wrap">
+                <h3>Arus Kas</h3>
+                <span
+                  className={`ov-twin-badge num-cell ${
+                    metrics.net >= 0 ? "is-positive" : "is-negative"
+                  }`}
+                  title={`Savings rate: ${metrics.savingsRate}%`}
                 >
-                  <span>Budget</span>
-                  <ArrowUpRight size={13} />
-                </button>
+                  {metrics.savingsRateDisplay}
+                </span>
+              </div>
+              <div className={`ov-twin-meta num-cell ${metrics.net >= 0 ? "text-success" : "text-danger"}`}>
+                {metrics.net >= 0 ? "+" : "−"}
+                {mask(formatCompactRp(Math.abs(metrics.net)))}
               </div>
             </div>
 
-            {spendView === "sankey" ? (
-              <CashflowSankey
-                sankeyData={sankeyData}
-                mask={mask}
-                onSelectCategory={(catId) =>
-                  onNavigateToTransactions({
-                    month: selectedMonth,
-                    categoryId: String(catId),
-                    type: "0"
-                  })
-                }
-              />
-            ) : spendView === "heatmap" ? (
-              <DailySpendHeatmap
-                heatmapData={heatmapData}
-                mask={mask}
-                onSelectDay={(isoDate) =>
-                  onNavigateToTransactions({
-                    month: heatmapData.focusMonth,
-                    date: isoDate,
-                    type: "0"
-                  })
-                }
-              />
-            ) : (
-              <>
-                {/* Single-Line Controls Row: Kategori · Sumber · Peruntukan (left) + Scope Pill (right) */}
-                <div className="ed-spend-controls">
-                  <div className="ed-dim-tabs" role="tablist" aria-label="Dimensi Pengeluaran">
-                    {[
-                      { id: "category", label: "Kategori" },
-                      { id: "source", label: "Sumber" },
-                      { id: "allocation", label: "Peruntukan" }
-                    ].map((d) => (
-                      <button
-                        key={d.id}
-                        type="button"
-                        role="tab"
-                        aria-selected={spendDim === d.id}
-                        className={`ed-dim-btn ${spendDim === d.id ? "active" : ""}`}
-                        onClick={() => {
-                          setSpendDim(d.id);
-                          setShowAllCats(false);
-                          setHoveredCatId(null);
-                        }}
-                      >
-                        {d.label}
-                      </button>
-                    ))}
-                  </div>
-
-                  <div className="ed-scope-pill" role="group" aria-label="Cakupan Pengeluaran">
-                    <button
-                      type="button"
-                      className={`ed-scope-btn ${spendScope === "konsumsi" ? "active" : ""}`}
-                      onClick={() => setSpendScope("konsumsi")}
-                    >
-                      Konsumsi
-                    </button>
-                    <button
-                      type="button"
-                      className={`ed-scope-btn ${spendScope === "semua" ? "active" : ""}`}
-                      onClick={() => setSpendScope("semua")}
-                    >
-                      Semua
-                    </button>
-                  </div>
-                </div>
-
-                {/* Single Sleek Segmented Monochrome Bar */}
-                {barSegments.length > 0 && (
-                  <div className="ed-seg-bar" aria-hidden="true">
-                    {barSegments.map((seg) => (
-                      <span
-                        key={seg.id}
-                        className={`ed-seg ${seg.shade} ${
-                          hoveredCatId !== null && hoveredCatId !== seg.id ? "is-dim" : ""
-                        }`}
-                        style={{ width: `${Math.max(1.5, seg.pct)}%` }}
-                        onMouseEnter={() => setHoveredCatId(seg.id)}
-                        onMouseLeave={() => setHoveredCatId(null)}
-                        title={`${seg.name} · ${seg.pct.toFixed(0)}%`}
-                      />
-                    ))}
-                  </div>
-                )}
-
-                {/* Clean Borderless Category Rows (click to drill down into Transaksi!) */}
-                <div className="ed-list">
-                  {!visibleCats.length ? (
-                    <div className="ed-empty">Belum ada pengeluaran.</div>
-                  ) : (
-                    visibleCats.map((cat, idx) => {
-                      const pct = activeSpendTotal > 0 ? (cat.total / activeSpendTotal) * 100 : 0;
-                      const shade = SHADE_CLASSES[Math.min(idx, SHADE_CLASSES.length - 1)];
-                      const isDim = hoveredCatId !== null && hoveredCatId !== cat.id;
-                      return (
-                        <button
-                          key={cat.id}
-                          type="button"
-                          className={`ed-row ${isDim ? "is-dim" : ""}`}
-                          onMouseEnter={() => setHoveredCatId(cat.id)}
-                          onMouseLeave={() => setHoveredCatId(null)}
-                          onClick={() => {
-                            if (spendDim === "source") {
-                              onNavigateToTransactions({
-                                month: selectedMonth,
-                                source: String(cat.id),
-                                type: "0"
-                              });
-                            } else if (spendDim === "allocation") {
-                              onNavigateToTransactions({
-                                month: selectedMonth,
-                                allocation: String(cat.id),
-                                type: "0"
-                              });
-                            } else {
-                              onNavigateToTransactions({
-                                month: selectedMonth,
-                                categoryId: String(cat.id),
-                                type: "0"
-                              });
-                            }
-                          }}
-                          title={`Lihat transaksi ${cat.name}`}
-                        >
-                          <span className="ed-row-left">
-                            <i className={`ed-dot ${shade}`} />
-                            <span className="ed-row-name">{cat.name}</span>
-                            <span className="ed-row-meta">{cat.count}×</span>
-                          </span>
-                          <span className="ed-row-right num-cell">
-                            <strong>{mask(formatRpWhole(cat.total))}</strong>
-                            <span className="ed-row-pct">{pct.toFixed(0)}%</span>
-                            <ChevronRight size={13} className="ed-row-chev" />
-                          </span>
-                        </button>
-                      );
-                    })
-                  )}
-                </div>
-
-                {activeCats.length > 5 && (
-                  <button
-                    type="button"
-                    className="ed-more-btn"
-                    onClick={() => setShowAllCats((s) => !s)}
-                  >
-                    {showAllCats ? "Ringkas" : `+${activeCats.length - 5} kategori`}
-                  </button>
-                )}
-              </>
-            )}
-          </div>
-
-          {/* SLIDE 3: RUNWAY DANA DARURAT, TARGET & SIMULASI MAMPU BELI */}
-          <div className="ov-deck-slide">
-            <div className="ov-slide-kicker">
-              <span className="ov-slide-num">03</span>
-              <span className="ov-slide-title">Runway Dana Darurat &amp; Simulasi Beli</span>
-            </div>
-            <RunwayAndSandboxPanel
-              cashPosition={cashPosition}
-              transactions={transactions}
-              stockPortfolio={stockPortfolio}
-              mutualFunds={mutualFunds}
-              budgetData={budgetData}
-              totalAsetBersih={metrics.totalAsetBersih}
+            <CashflowSankey
+              sankeyData={sankeyData}
               mask={mask}
+              onSelectCategory={(catId) =>
+                onNavigateToTransactions({
+                  month: selectedMonth,
+                  categoryId: String(catId),
+                  type: "0"
+                })
+              }
             />
-          </div>
+          </section>
 
-          {/* SLIDE 4: ALOKASI KEKAYAAN & POSISI UTAMA */}
-          <div className="ov-deck-slide">
-            <div className="ov-slide-kicker">
-              <span className="ov-slide-num">04</span>
-              <span className="ov-slide-title">Alokasi Kekayaan &amp; Posisi Utama</span>
-            </div>
-            {/* Sub-section A: Alokasi Kekayaan */}
-          <div className="ed-sec-head">
-            <div className="ed-sec-title">
-              <h3>Alokasi</h3>
-            </div>
-            <span className="ed-lbl-muted">{metrics.latestPeriodLabel}</span>
-          </div>
-
-          <div className="ed-list">
-            <button type="button" className="ed-row" onClick={onNavigateToPortfolio}>
-              <span className="ed-row-left">
-                <i className="ed-dot sh-0" />
-                <span className="ed-row-name">Saham</span>
-                <span className="ed-row-meta">{metrics.stockCount}</span>
-              </span>
-              <span className="ed-row-right num-cell">
-                <strong>{mask(formatRpWhole(metrics.stockAset))}</strong>
-                <span className="ed-row-pct">{metrics.stockPct.toFixed(0)}%</span>
-                <ChevronRight size={13} className="ed-row-chev" />
-              </span>
-            </button>
-
-            <button type="button" className="ed-row" onClick={onNavigateToPortfolio}>
-              <span className="ed-row-left">
-                <i className="ed-dot sh-4" />
-                <span className="ed-row-name">Reksa Dana</span>
-              </span>
-              <span className="ed-row-right num-cell">
-                <strong>{mask(formatRpWhole(metrics.mfAset))}</strong>
-                <span className="ed-row-pct">{metrics.mfPct.toFixed(0)}%</span>
-                <ChevronRight size={13} className="ed-row-chev" />
-              </span>
-            </button>
-
-            {metrics.bondAset > 0 && (
-              <button type="button" className="ed-row" onClick={onNavigateToPortfolio}>
-                <span className="ed-row-left">
-                  <i className="ed-dot sh-3" />
-                  <span className="ed-row-name">Obligasi</span>
-                </span>
-                <span className="ed-row-right num-cell">
-                  <strong>{mask(formatRpWhole(metrics.bondAset))}</strong>
-                  <span className="ed-row-pct">{metrics.bondPct.toFixed(0)}%</span>
-                  <ChevronRight size={13} className="ed-row-chev" />
-                </span>
-              </button>
-            )}
-
-            <button
-              type="button"
-              className="ed-row"
-              onClick={() => openLiquidityEditor()}
-              title="Edit Kas BCA & RDN"
-            >
-              <span className="ed-row-left">
-                <i className="ed-dot sh-2" />
-                <span className="ed-row-name">Kas</span>
-                <span className="ed-row-meta">BCA + RDN</span>
-              </span>
-              <span className="ed-row-right num-cell">
-                <strong>{mask(formatRpWhole(metrics.totalKas))}</strong>
-                <span className="ed-row-pct">{metrics.kasPct.toFixed(0)}%</span>
-                <Pencil size={11} className="ed-row-chev" />
-              </span>
-            </button>
-
-            {metrics.tagihanCcNum > 0 && (
-              <button
-                type="button"
-                className="ed-row ed-row-muted"
-                onClick={() => openLiquidityEditor()}
-              >
-                <span className="ed-row-left">
-                  <i className="ed-dot ed-dot-danger" />
-                  <span className="ed-row-name">Tagihan CC</span>
-                </span>
-                <span className="ed-row-right num-cell">
-                  <span className="text-danger">−{mask(formatRpWhole(metrics.tagihanCcNum))}</span>
-                  <span className="ed-row-pct" />
-                  <Pencil size={11} className="ed-row-chev" />
-                </span>
-              </button>
-            )}
-          </div>
-
-          {/* Sub-section B: Posisi Saham Terbesar */}
-          {metrics.topStocks.length > 0 && (
-            <div className="ed-subblock">
-              <div className="ed-sec-head">
-                <div className="ed-sec-title">
-                  <h3>Posisi Utama</h3>
-                </div>
-                <button
-                  type="button"
-                  className="ed-text-link"
-                  onClick={onNavigateToPortfolio}
-                >
-                  <span>Portofolio</span>
-                  <ArrowUpRight size={13} />
-                </button>
+          {/* Twin 2: Kalender Pengeluaran Harian */}
+          <section className="ov-twin-card" aria-label="Kalender Pengeluaran Harian">
+            <div className="ov-twin-head">
+              <div className="ov-twin-title-wrap">
+                <h3>Kalender</h3>
+                {(() => {
+                  const streak =
+                    heatmapData.currentNoSpendStreak > 0
+                      ? heatmapData.currentNoSpendStreak
+                      : heatmapData.longestNoSpendStreak;
+                  const label =
+                    heatmapData.currentNoSpendStreak > 0
+                      ? `${heatmapData.currentNoSpendStreak}h puasa jajan`
+                      : heatmapData.longestNoSpendStreak > 0
+                      ? `Rekor ${heatmapData.longestNoSpendStreak}h`
+                      : "Aktif";
+                  return (
+                    <span className={`ov-twin-badge ${streak >= 2 ? "is-positive" : ""}`}>
+                      <Flame size={11} />
+                      <span>{label}</span>
+                    </span>
+                  );
+                })()}
               </div>
-
-              <div className="ed-list">
-                {metrics.topStocks.map((st) => (
-                  <button
-                    key={st.symbol}
-                    type="button"
-                    className="ed-row"
-                    onClick={onNavigateToPortfolio}
-                  >
-                    <span className="ed-row-left">
-                      <strong className="ed-ticker">{st.symbol}</strong>
-                      <span className="ed-row-meta">{st.weight.toFixed(0)}%</span>
-                    </span>
-                    <span className="ed-row-right num-cell">
-                      <span>{mask(formatCompactRp(st.marketValue))}</span>
-                      <span
-                        className={`ed-pl-col ${
-                          st.pct >= 0 ? "text-success" : "text-danger"
-                        }`}
-                      >
-                        {st.pct >= 0 ? "+" : ""}
-                        {st.pct.toFixed(1)}%
-                      </span>
-                    </span>
-                  </button>
-                ))}
+              <div className="ov-twin-meta muted num-cell">
+                {heatmapData.noSpendDays || 0} hari Rp 0
               </div>
             </div>
-          )}
-          </div>
+
+            <DailySpendHeatmap
+              heatmapData={heatmapData}
+              mask={mask}
+              onSelectDay={(isoDate) =>
+                onNavigateToTransactions({
+                  month: heatmapData.focusMonth,
+                  date: isoDate,
+                  type: "0"
+                })
+              }
+            />
+          </section>
         </div>
 
-        {!showAllDecks && (
-          <div className="ov-deck-dots" role="tablist" aria-label="Indikator slide ringkasan">
-            {DECK_SLIDES.map((sl, idx) => (
+        {/* Full-Width Compact Expense Breakdown Card */}
+        <section className="ov-breakdown-card" ref={breakdownSectionRef} aria-label="Rincian Pengeluaran">
+          <div className="ed-sec-head ed-spend-head">
+            <div className="ed-sec-title">
+              <h3>Rincian Pengeluaran</h3>
+              <span className="ed-sec-sum num-cell">{mask(formatRpWhole(activeSpendTotal))}</span>
+            </div>
+
+            <div className="ov-spend-head-right">
+              <div className="ed-scope-pill" role="group" aria-label="Cakupan Pengeluaran">
+                <button
+                  type="button"
+                  className={`ed-scope-btn ${spendScope === "konsumsi" ? "active" : ""}`}
+                  onClick={() => setSpendScope("konsumsi")}
+                >
+                  Konsumsi
+                </button>
+                <button
+                  type="button"
+                  className={`ed-scope-btn ${spendScope === "semua" ? "active" : ""}`}
+                  onClick={() => setSpendScope("semua")}
+                >
+                  Semua
+                </button>
+              </div>
+
               <button
-                key={sl.id}
                 type="button"
-                className={`ov-deck-dot ${activeDeckSlide === idx ? "is-active" : ""}`}
-                onClick={() => scrollTrackToSlide(idx)}
-                aria-label={sl.label}
-                title={sl.label}
-              />
-            ))}
-            <span className="ov-swipe-hint muted">Geser samping ⇄</span>
+                className="ed-text-link ed-budget-link"
+                onClick={() => onNavigateToBudget(selectedMonth)}
+                title="Buka Budget di tab Transaksi"
+              >
+                <span>Budget</span>
+                <ArrowUpRight size={13} />
+              </button>
+            </div>
           </div>
-        )}
+
+          <div className="ed-spend-controls">
+            <div className="ed-dim-tabs" role="tablist" aria-label="Dimensi Pengeluaran">
+              {[
+                { id: "category", label: "Kategori" },
+                { id: "source", label: "Sumber" },
+                { id: "allocation", label: "Peruntukan" }
+              ].map((d) => (
+                <button
+                  key={d.id}
+                  type="button"
+                  role="tab"
+                  aria-selected={spendDim === d.id}
+                  className={`ed-dim-btn ${spendDim === d.id ? "active" : ""}`}
+                  onClick={() => {
+                    setSpendDim(d.id);
+                    setShowAllCats(false);
+                    setHoveredCatId(null);
+                  }}
+                >
+                  {d.label}
+                </button>
+              ))}
+            </div>
+          </div>
+
+          {barSegments.length > 0 && (
+            <div className="ed-seg-bar" aria-hidden="true">
+              {barSegments.map((seg) => (
+                <span
+                  key={seg.id}
+                  className={`ed-seg ${seg.shade} ${
+                    hoveredCatId !== null && hoveredCatId !== seg.id ? "is-dim" : ""
+                  }`}
+                  style={{ width: `${Math.max(1.5, seg.pct)}%` }}
+                  onMouseEnter={() => setHoveredCatId(seg.id)}
+                  onMouseLeave={() => setHoveredCatId(null)}
+                  title={`${seg.name} · ${seg.pct.toFixed(0)}%`}
+                />
+              ))}
+            </div>
+          )}
+
+          <div className="ed-list">
+            {!visibleCats.length ? (
+              <div className="ed-empty">Belum ada pengeluaran.</div>
+            ) : (
+              visibleCats.map((cat, idx) => {
+                const pct = activeSpendTotal > 0 ? (cat.total / activeSpendTotal) * 100 : 0;
+                const shade = SHADE_CLASSES[Math.min(idx, SHADE_CLASSES.length - 1)];
+                const isDim = hoveredCatId !== null && hoveredCatId !== cat.id;
+                return (
+                  <button
+                    key={cat.id}
+                    type="button"
+                    className={`ed-row ${isDim ? "is-dim" : ""}`}
+                    onMouseEnter={() => setHoveredCatId(cat.id)}
+                    onMouseLeave={() => setHoveredCatId(null)}
+                    onClick={() => {
+                      if (spendDim === "source") {
+                        onNavigateToTransactions({
+                          month: selectedMonth,
+                          source: String(cat.id),
+                          type: "0"
+                        });
+                      } else if (spendDim === "allocation") {
+                        onNavigateToTransactions({
+                          month: selectedMonth,
+                          allocation: String(cat.id),
+                          type: "0"
+                        });
+                      } else {
+                        onNavigateToTransactions({
+                          month: selectedMonth,
+                          categoryId: String(cat.id),
+                          type: "0"
+                        });
+                      }
+                    }}
+                    title={`Lihat transaksi ${cat.name}`}
+                  >
+                    <span className="ed-row-left">
+                      <i className={`ed-dot ${shade}`} />
+                      <span className="ed-row-name">{cat.name}</span>
+                      <span className="ed-row-meta">{cat.count}×</span>
+                    </span>
+                    <span className="ed-row-right num-cell">
+                      <strong>{mask(formatRpWhole(cat.total))}</strong>
+                      <span className="ed-row-pct">{pct.toFixed(0)}%</span>
+                      <ChevronRight size={13} className="ed-row-chev" />
+                    </span>
+                  </button>
+                );
+              })
+            )}
+          </div>
+
+          {activeCats.length > 5 && (
+            <button
+              type="button"
+              className="ed-more-btn"
+              onClick={() => setShowAllCats((s) => !s)}
+            >
+              {showAllCats ? "Ringkas" : `+${activeCats.length - 5} kategori`}
+            </button>
+          )}
+        </section>
       </div>
 
       {/* CREATOR CREDIT TOGGLE WIDGET (Under Ringkasan on Web, Bottom of Dashboard on Mobile) */}
