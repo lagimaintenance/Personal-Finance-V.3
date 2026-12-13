@@ -1,6 +1,8 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" fill="none">
-  <rect width="64" height="64" rx="16" fill="#0c0c0f"/>
-  <rect x="2" y="2" width="60" height="60" rx="14" stroke="#6366f1" stroke-opacity="0.35" stroke-width="2"/>
-  <path d="M16 42L27 31L35 37L48 22" stroke="#6366f1" stroke-width="4.5" stroke-linecap="round" stroke-linejoin="round"/>
-  <path d="M40 22H48V30" stroke="#10b981" stroke-width="4.5" stroke-linecap="round" stroke-linejoin="round"/>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
+  <rect width="512" height="512" rx="112" fill="#0c0c0f"/>
+  <path d="M 214 174 C 206 154 190 134 196 118 C 202 104 228 108 242 118 C 250 124 262 124 270 118 C 284 108 310 104 316 118 C 322 134 306 154 298 174 C 296 178 216 178 214 174 Z" fill="#f4f4f6"/>
+  <rect x="204" y="183" width="104" height="20" rx="10" fill="#8a8a96"/>
+  <path d="M 210 212 L 302 212 C 324 224 392 268 392 328 C 392 382 350 408 296 408 L 216 408 C 162 408 120 382 120 328 C 120 268 188 224 210 212 Z" fill="#f4f4f6"/>
+  <line x1="256" y1="254" x2="256" y2="370" stroke="#0c0c0f" stroke-width="14" stroke-linecap="round"/>
+  <path d="M 280 286 C 276 272 262 266 250 268 C 234 270 228 282 232 294 C 236 306 252 310 264 314 C 280 320 286 332 280 344 C 274 356 258 360 242 356 C 234 354 229 348 228 342" fill="none" stroke="#0c0c0f" stroke-width="16" stroke-linecap="round" stroke-linejoin="round"/>
 </svg>
