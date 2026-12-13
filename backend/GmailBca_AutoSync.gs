@@ -324,31 +324,114 @@ function buildMyBcaLineItems_(fields, bodyText, txTypeLabel, baseRefNo, flags = 
   return items;
 }
 
+function extractCurrencyTokens_(str) {
+  const s = String(str || '')
+    .replace(/\|/g, ' ')
+    .replace(/(\d)\s+([.,])\s*(\d)/g, '$1$2$3')
+    .replace(/(\d)([.,])\s+(\d)/g, '$1$2$3')
+    .replace(/\s+/g, ' ')
+    .trim();
+  if (!s) return [];
+
+  const tokens = [];
+  const usedRanges = [];
+  const markUsed = (start, end) => usedRanges.push([start, end]);
+  const isUsed = (start, end) => usedRanges.some(([a, b]) => start < b && end > a);
+
+  // 1) Currency BEFORE number: "USD 5,30", "USD5.3", "Rp 50.000", "IDR: 88,907"
+  const ccyFirstRe = /(?:^|[^A-Za-z])(RP|IDR|USD|HKD|SGD|EUR|JPY|MYR|THB|AUD|GBP|CNY|KRW|TWD)\s*:?\s*([0-9][0-9.,]*)/gi;
+  let m;
+  while ((m = ccyFirstRe.exec(s)) !== null) {
+    const rawCcy = m[1].toUpperCase();
+    const currency = rawCcy === 'RP' ? 'IDR' : rawCcy;
+    const matchStart = m.index + m[0].indexOf(m[1]);
+    const matchEnd = m.index + m[0].length;
+    const val = parseLocalizedNumber_(m[2], currency);
+    if (isFinite(val) && val > 0) {
+      tokens.push({ currency, val, rawNum: m[2], index: matchStart });
+      markUsed(matchStart, matchEnd);
+    }
+  }
+
+  // 2) Number BEFORE currency: "5,3 USD", "5.30 USD", "5,30USD"
+  const numFirstRe = /([0-9][0-9.,]*)\s*(RP|IDR|USD|HKD|SGD|EUR|JPY|MYR|THB|AUD|GBP|CNY|KRW|TWD)(?![A-Za-z])/gi;
+  while ((m = numFirstRe.exec(s)) !== null) {
+    const start = m.index;
+    const end = m.index + m[0].length;
+    if (isUsed(start, end)) continue;
+    const rawCcy = m[2].toUpperCase();
+    const currency = rawCcy === 'RP' ? 'IDR' : rawCcy;
+    const val = parseLocalizedNumber_(m[1], currency);
+    if (isFinite(val) && val > 0) {
+      tokens.push({ currency, val, rawNum: m[1], index: start });
+      markUsed(start, end);
+    }
+  }
+
+  tokens.sort((a, b) => a.index - b.index);
+  return tokens;
+}
+
 function parseMoneyToIdr_(rawStr, fields = {}, bodyText = '') {
   if (!rawStr) return null;
-  const normalized = String(rawStr).replace(/\|/g, ' ').replace(/\s+/g, ' ').trim();
+  const normalized = String(rawStr)
+    .replace(/\|/g, ' ')
+    .replace(/(\d)\s+([.,])\s*(\d)/g, '$1$2$3')
+    .replace(/(\d)([.,])\s+(\d)/g, '$1$2$3')
+    .replace(/\s+/g, ' ')
+    .trim();
 
-  const ccyMatch = normalized.match(/\b(RP|IDR|USD|HKD|SGD|EUR|JPY|MYR|THB|AUD|GBP|CNY|KRW|TWD)\b/i);
-  const currency = ccyMatch ? (ccyMatch[1].toUpperCase() === 'RP' ? 'IDR' : ccyMatch[1].toUpperCase()) : 'IDR';
+  const tokens = extractCurrencyTokens_(normalized);
+  let currency = 'IDR';
+  let numericVal = NaN;
+  let idrFromRaw = 0;
 
-  const numMatch = normalized.match(/([0-9][0-9.,]*)/);
-  if (!numMatch) return null;
+  if (tokens.length > 0) {
+    const foreignTok = tokens.find(t => t.currency !== 'IDR');
+    const idrTok = tokens.find(t => t.currency === 'IDR');
+    if (foreignTok) {
+      currency = foreignTok.currency;
+      numericVal = foreignTok.val;
+      if (idrTok) idrFromRaw = Math.round(idrTok.val);
+    } else {
+      currency = 'IDR';
+      numericVal = tokens[0].val;
+    }
+  } else {
+    const numMatch = normalized.match(/([0-9][0-9.,]*)/);
+    if (!numMatch) return null;
+    numericVal = parseLocalizedNumber_(numMatch[1], 'IDR');
+  }
 
-  const numericVal = parseLocalizedNumber_(numMatch[1]);
   if (isNaN(numericVal) || numericVal <= 0) return null;
 
   if (currency === 'IDR') {
     return { currency: 'IDR', originalAmount: numericVal, amountIdr: Math.round(numericVal), forexInfo: '-' };
   }
 
-  const explicitIdrMatch = bodyText.match(/(?:Amount|Total Payment|equals to)\s*:?\s*(?:IDR|Rp)\s*([0-9][0-9.,]*)/i);
+  const fieldIdrCandidate =
+    fields['Amount in IDR'] ||
+    fields['Equivalent Amount'] ||
+    fields['Nominal IDR'] ||
+    fields['Debit Amount'] ||
+    '';
+  const fieldIdrTokens = fieldIdrCandidate ? extractCurrencyTokens_(fieldIdrCandidate) : [];
+  const fieldIdrVal = (fieldIdrTokens.find(t => t.currency === 'IDR') || {}).val || 0;
+
+  const explicitIdrMatch = !idrFromRaw && !fieldIdrVal
+    ? String(bodyText || '').match(
+        /(?:Equivalent(?:\s+to)?|Total\s+Payment|Amount\s+in\s+IDR|Nominal\s+IDR|equals\s+to)\s*:?\s*(?:IDR|Rp)\s*([0-9][0-9.,]*)/i
+      )
+    : null;
   const rateInfo = extractAndCacheExchangeRate_(fields, bodyText, currency);
 
-  let amountIdr = 0;
+  let amountIdr = idrFromRaw || Math.round(fieldIdrVal) || 0;
   let usedRate = rateInfo.rate;
 
-  if (explicitIdrMatch) {
-    amountIdr = Math.round(parseLocalizedNumber_(explicitIdrMatch[1]));
+  if (amountIdr > 0) {
+    if (!usedRate && numericVal > 0) usedRate = +(amountIdr / numericVal).toFixed(2);
+  } else if (explicitIdrMatch) {
+    amountIdr = Math.round(parseLocalizedNumber_(explicitIdrMatch[1], 'IDR'));
     if (!usedRate && numericVal > 0) usedRate = +(amountIdr / numericVal).toFixed(2);
   } else {
     if (!usedRate) usedRate = getFxRateToIdr_(currency);
@@ -364,19 +447,28 @@ function parseMoneyToIdr_(rawStr, fields = {}, bodyText = '') {
 }
 
 function extractAndCacheExchangeRate_(fields, bodyText, fallbackCcy = '') {
-  const rateSource = (fields['Exchange Rate'] || fields['Forex Pockets Details'] || bodyText || '');
-  const m = rateSource.match(/\b([A-Z]{3})\s*1(?:\.00)?\s*=\s*(?:IDR|Rp)\s*([0-9][0-9.,]*)/i);
+  const rateSource = (fields['Exchange Rate'] || fields['Kurs'] || fields['Forex Pockets Details'] || bodyText || '');
+  const m =
+    rateSource.match(/\b([A-Z]{3})\s*1(?:[.,]00)?\s*=\s*(?:IDR|Rp)\s*([0-9][0-9.,]*)/i) ||
+    rateSource.match(/\b1(?:[.,]00)?\s*([A-Z]{3})\s*=\s*(?:IDR|Rp)\s*([0-9][0-9.,]*)/i);
   if (m) {
     const ccy = m[1].toUpperCase();
-    const rate = parseLocalizedNumber_(m[2]);
-    if (rate > 0) {
-      PropertiesService.getScriptProperties().setProperty(`FX_RATE_${ccy}`, String(rate));
+    const rate = parseLocalizedNumber_(m[2], 'IDR');
+    if (rate > 100) {
+      const props = PropertiesService.getScriptProperties();
+      props.setProperty(`FX_RATE_${ccy}`, String(rate));
+      props.setProperty(`FX_RATE_${ccy}_TS`, String(Date.now()));
       return { currency: ccy, rate: rate };
     }
   }
   if (fallbackCcy) {
-    const cached = Number(PropertiesService.getScriptProperties().getProperty(`FX_RATE_${fallbackCcy}`));
-    if (cached > 0) return { currency: fallbackCcy, rate: cached };
+    const props = PropertiesService.getScriptProperties();
+    const cached = Number(props.getProperty(`FX_RATE_${fallbackCcy}`));
+    const cachedTs = Number(props.getProperty(`FX_RATE_${fallbackCcy}_TS`)) || 0;
+    // Reuse email-extracted rate only if reasonably fresh (<= 24 hours)
+    if (cached > 0 && cachedTs > 0 && Date.now() - cachedTs < 24 * 3600 * 1000) {
+      return { currency: fallbackCcy, rate: cached };
+    }
   }
   return { currency: fallbackCcy, rate: 0 };
 }
@@ -384,7 +476,11 @@ function extractAndCacheExchangeRate_(fields, bodyText, fallbackCcy = '') {
 function getFxRateToIdr_(currency) {
   const props = PropertiesService.getScriptProperties();
   const cached = Number(props.getProperty(`FX_RATE_${currency}`));
-  if (cached > 0) return cached;
+  const cachedTs = Number(props.getProperty(`FX_RATE_${currency}_TS`)) || 0;
+  // Refresh live FX rate every 12 hours instead of pinning a stale cached rate forever
+  if (cached > 0 && cachedTs > 0 && Date.now() - cachedTs < 12 * 3600 * 1000) {
+    return cached;
+  }
 
   try {
     const res = UrlFetchApp.fetch(`https://open.er-api.com/v6/latest/${currency}`, { muteHttpExceptions: true });
@@ -393,11 +489,12 @@ function getFxRateToIdr_(currency) {
       const liveRate = json && json.rates && Number(json.rates.IDR);
       if (liveRate > 0) {
         props.setProperty(`FX_RATE_${currency}`, String(liveRate));
+        props.setProperty(`FX_RATE_${currency}_TS`, String(Date.now()));
         return liveRate;
       }
     }
   } catch (e) {}
-  return CONFIG_MYBCA.DEFAULT_FX_RATES[currency] || 1;
+  return cached > 0 ? cached : (CONFIG_MYBCA.DEFAULT_FX_RATES[currency] || 1);
 }
 
 // ==================== SCRIPT 2: BCA CREDIT CARD EMAIL SYNC ====================
@@ -430,12 +527,12 @@ function syncBcaCreditCardEmailsCore_() {
       const fields = extractHtmlAndTextFields_(msg);
       const bodyText = msg.getPlainBody() || '';
 
-      const cardNo = (fields['Nomor Kartu'] || '').trim();
+      const cardNo = (fields['Nomor Kartu'] || fields['Card Number'] || '').trim();
       const cardLast4 = cardNo.slice(-4) || 'CC';
-      const rawMerchant = (fields['Merchant / ATM'] || fields['Merchant'] || '').trim();
-      const jenisTx = (fields['Jenis Transaksi'] || '').trim();
-      const rawTanggal = (fields['Pada Tanggal'] || '').trim();
-      const rawSejumlah = (fields['Sejumlah'] || '').trim();
+      const rawMerchant = (fields['Merchant / ATM'] || fields['Merchant/ATM'] || fields['Merchant'] || '').trim();
+      const jenisTx = (fields['Jenis Transaksi'] || fields['Transaction Type'] || '').trim();
+      const rawTanggal = (fields['Pada Tanggal'] || fields['Transaction Date'] || fields['Date / Time'] || '').trim();
+      const rawSejumlah = (fields['Sejumlah'] || fields['Amount'] || fields['Total Amount'] || '').trim();
 
       if (!rawMerchant || !rawSejumlah) {
         newLogRows.push([msgId, '', '', 'skipped (cc unparseable fields)', '', importedAt]);
@@ -697,7 +794,8 @@ function computeTokenSimilarity_(a, b) {
 function extractHtmlAndTextFields_(msg) {
   const map = {};
   const html = msg.getBody() || '';
-  const trRegex = /<tr[^>]*>([\s\S]*?)<\/tr>/gi;
+  // Match leaf <tr> elements first so outer wrapper layout tables don't swallow inner rows
+  const trRegex = /<tr[^>]*>((?:(?!<tr\b)[\s\S])*?)<\/tr>/gi;
   let trMatch;
   while ((trMatch = trRegex.exec(html)) !== null) {
     const rowHtml = trMatch[1];
@@ -706,9 +804,12 @@ function extractHtmlAndTextFields_(msg) {
     let tdMatch;
     while ((tdMatch = tdRegex.exec(rowHtml)) !== null) {
       const cleanCell = tdMatch[1]
-        .replace(/<[^>]+>/g, ' ')
-        .replace(/&nbsp;/gi, ' ')
+        .replace(/<\/?(?:br|p|div|li|tr)[^>]*>/gi, ' ')
+        .replace(/<[^>]+>/g, '')
+        .replace(/&nbsp;|&#160;/gi, ' ')
         .replace(/&amp;/gi, '&')
+        .replace(/&lt;/gi, '<')
+        .replace(/&gt;/gi, '>')
         .replace(/\s+/g, ' ')
         .trim();
       if (cleanCell && cleanCell !== ':') cells.push(cleanCell);
@@ -732,10 +833,18 @@ function extractHtmlAndTextFields_(msg) {
   return map;
 }
 
-function parseLocalizedNumber_(numStr) {
-  let s = String(numStr).trim();
+function parseLocalizedNumber_(numStr, currency = 'IDR') {
+  let s = String(numStr || '')
+    .trim()
+    .replace(/(\d)\s+([.,])\s*(\d)/g, '$1$2$3')
+    .replace(/(\d)([.,])\s+(\d)/g, '$1$2$3')
+    .replace(/[^0-9.,]/g, '');
+  if (!s) return NaN;
+
   const hasComma = s.includes(',');
   const hasDot = s.includes('.');
+  const ccy = String(currency || 'IDR').toUpperCase();
+
   if (hasComma && hasDot) {
     if (s.lastIndexOf(',') > s.lastIndexOf('.')) {
       s = s.replace(/\./g, '').replace(',', '.');
@@ -744,14 +853,25 @@ function parseLocalizedNumber_(numStr) {
     }
   } else if (hasComma) {
     const parts = s.split(',');
-    if (parts[parts.length - 1].length === 2) {
-      s = s.replace(',', '.');
+    if (parts.length === 2) {
+      const decLen = parts[1].length;
+      // "5,3" (len 1), "5,30" (len 2), "0,125" (int 0), or >=4 decimals -> decimal comma
+      if (decLen <= 2 || decLen >= 4 || (parts[0] === '0' && decLen === 3)) {
+        s = s.replace(',', '.');
+      } else {
+        s = s.replace(/,/g, '');
+      }
     } else {
       s = s.replace(/,/g, '');
     }
   } else if (hasDot) {
     const parts = s.split('.');
-    if (parts[parts.length - 1].length === 3) {
+    if (parts.length === 2) {
+      const decLen = parts[1].length;
+      if (decLen === 3 && (parts[0] !== '0' || ccy === 'IDR' || ccy === 'JPY' || ccy === 'KRW')) {
+        s = s.replace(/\./g, '');
+      }
+    } else {
       s = s.replace(/\./g, '');
     }
   }
