@@ -789,8 +789,36 @@ export default function OverviewTab({
   ];
   const [activeDeckSlide, setActiveDeckSlide] = useState(0);
   const [showAllDecks, setShowAllDecks] = useState(false);
+  const [deckHeight, setDeckHeight] = useState(null);
   const deckSectionRef = useRef(null);
   const deckTrackRef = useRef(null);
+
+  useEffect(() => {
+    if (showAllDecks) {
+      setDeckHeight(null);
+      return;
+    }
+    const track = deckTrackRef.current;
+    const activeSlide = track?.children?.[activeDeckSlide];
+    if (!activeSlide) return;
+
+    const measure = () => {
+      const h = activeSlide.offsetHeight;
+      if (h > 0) setDeckHeight(h);
+    };
+    measure();
+
+    let ro = null;
+    if (typeof ResizeObserver !== "undefined") {
+      ro = new ResizeObserver(measure);
+      ro.observe(activeSlide);
+    }
+    window.addEventListener("resize", measure);
+    return () => {
+      if (ro) ro.disconnect();
+      window.removeEventListener("resize", measure);
+    };
+  }, [activeDeckSlide, showAllDecks, zenLocked, editingCash, ccPayOpen, spendView, spendDim, spendScope, showAllCats]);
 
   function scrollTrackToSlide(idx) {
     playSoftClick();
@@ -1456,6 +1484,7 @@ export default function OverviewTab({
           className={`ov-deck-track ${showAllDecks ? "is-expanded-all" : ""}`}
           ref={deckTrackRef}
           onScroll={handleDeckScroll}
+          style={!showAllDecks && deckHeight ? { height: `${deckHeight}px` } : undefined}
         >
           {/* SLIDE 1: LIKUIDITAS, ARUS KAS & INVESTASI (+ ANCHOR EDITOR) */}
           <div className="ov-deck-slide">

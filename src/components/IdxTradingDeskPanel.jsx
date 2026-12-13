@@ -28,20 +28,24 @@ import {
 
 const MODE_OPTIONS = [
   {
+    value: "triple",
+    label: "Tri-Brain Consensus (DeepSeek + NVIDIA + Gemini, Auto-Fallback)"
+  },
+  {
     value: "dual",
-    label: "Dual-Brain (Gemini Strategist + Nemotron Judge)"
+    label: "Dual-Brain (Gemini Strategist + External Judge)"
   },
   {
     value: "dual_reverse",
-    label: "Dual-Brain Reverse (Nemotron Strategist + Gemini Judge)"
+    label: "Dual-Brain Reverse (External Strategist + Gemini Judge)"
   },
   {
     value: "external_first",
-    label: "Nemotron / OpenRouter Utama -> Fallback Gemini"
+    label: "External Utama -> Fallback Gemini"
   },
   {
     value: "gemini_first",
-    label: "Gemini Utama -> Fallback Nemotron / OpenRouter"
+    label: "Gemini Utama -> Fallback External"
   }
 ];
 
@@ -53,6 +57,18 @@ const GEMINI_MODEL_PRESETS = [
   { id: "gemini-3.8-flash", label: "gemini-3.8-flash (Free Tier)" },
   { id: "gemini-3.5-flash-lite", label: "gemini-3.5-flash-lite (Free Cepat)" },
   { id: "gemini-4-neon", label: "gemini-4-neon (Reasoning)" }
+];
+
+const DEEPSEEK_MODEL_PRESETS = [
+  { id: "deepseek-chat", label: "deepseek-chat (V3 Cepat)" },
+  { id: "deepseek-reasoner", label: "deepseek-reasoner (R1)" }
+];
+
+const NVIDIA_MODEL_PRESETS = [
+  { id: "nvidia/nemotron-3-ultra-550b-a55b", label: "Nemotron 3 Ultra (NIM)" },
+  { id: "nvidia/nemotron-3-super-120b-a12b", label: "Nemotron 3 Super (NIM)" },
+  { id: "nvidia/llama-3.3-nemotron-super-49b-v1.5", label: "Llama 3.3 Nemotron 49B (NIM)" },
+  { id: "nvidia/nemotron-3-ultra-550b-a55b:free", label: "Nemotron 3 Ultra (OpenRouter)" }
 ];
 
 function getVerdictToneClass(v) {
@@ -137,26 +153,35 @@ export default function IdxTradingDeskPanel({
   const [runAnalysisMode, setRunAnalysisMode] = useState("new_trade");
   const [savingJournal, setSavingJournal] = useState(false);
 
-  // Dual-Brain API Config Drawer
+  // Tri-Brain API Config Drawer (DeepSeek + NVIDIA + Gemini)
   const [cfgOpen, setCfgOpen] = useState(false);
   const [cfgState, setCfgState] = useState({
     configured: null,
+    activeBrainCount: 0,
     geminiConfigured: false,
+    deepseekConfigured: false,
+    nvidiaConfigured: false,
     externalConfigured: false,
     usingSharedAiKey: false,
     geminiModel: "gemini-4-hydrogen",
+    deepseekApiUrl: "https://api.deepseek.com/chat/completions",
+    deepseekModel: "deepseek-chat",
+    nvidiaApiUrl: "https://integrate.api.nvidia.com/v1/chat/completions",
+    nvidiaModel: "nvidia/nemotron-3-ultra-550b-a55b",
     externalApiUrl: "https://openrouter.ai/api/v1/chat/completions",
     externalModel: "nvidia/nemotron-3-ultra-550b-a55b:free",
     externalFallbackModel: "",
-    mode: "dual"
+    mode: "triple"
   });
+  const [cfgDeepseekKey, setCfgDeepseekKey] = useState("");
+  const [cfgDeepseekUrl, setCfgDeepseekUrl] = useState("https://api.deepseek.com/chat/completions");
+  const [cfgDeepseekModel, setCfgDeepseekModel] = useState("deepseek-chat");
+  const [cfgNvidiaKey, setCfgNvidiaKey] = useState("");
+  const [cfgNvidiaUrl, setCfgNvidiaUrl] = useState("https://integrate.api.nvidia.com/v1/chat/completions");
+  const [cfgNvidiaModel, setCfgNvidiaModel] = useState("nvidia/nemotron-3-ultra-550b-a55b");
   const [cfgGeminiKey, setCfgGeminiKey] = useState("");
   const [cfgGeminiModel, setCfgGeminiModel] = useState("gemini-4-hydrogen");
-  const [cfgExtKey, setCfgExtKey] = useState("");
-  const [cfgExtUrl, setCfgExtUrl] = useState("https://openrouter.ai/api/v1/chat/completions");
-  const [cfgExtModel, setCfgExtModel] = useState("nvidia/nemotron-3-ultra-550b-a55b:free");
-  const [cfgExtFallback, setCfgExtFallback] = useState("");
-  const [cfgMode, setCfgMode] = useState("dual");
+  const [cfgMode, setCfgMode] = useState("triple");
   const [savingCfg, setSavingCfg] = useState(false);
   const [testingModels, setTestingModels] = useState(false);
   const [testResults, setTestResults] = useState(null);
@@ -185,9 +210,10 @@ export default function IdxTradingDeskPanel({
     if (!d) return;
     setCfgState((prev) => ({ ...prev, ...d }));
     if (d.geminiModel || d.model) setCfgGeminiModel(d.geminiModel || d.model);
-    if (d.externalApiUrl) setCfgExtUrl(d.externalApiUrl);
-    if (d.externalModel) setCfgExtModel(d.externalModel);
-    if (d.externalFallbackModel !== undefined) setCfgExtFallback(d.externalFallbackModel || "");
+    if (d.deepseekApiUrl) setCfgDeepseekUrl(d.deepseekApiUrl);
+    if (d.deepseekModel) setCfgDeepseekModel(d.deepseekModel);
+    if (d.nvidiaApiUrl) setCfgNvidiaUrl(d.nvidiaApiUrl);
+    if (d.nvidiaModel) setCfgNvidiaModel(d.nvidiaModel);
     if (d.mode) setCfgMode(d.mode);
   }
 
@@ -222,19 +248,22 @@ export default function IdxTradingDeskPanel({
     try {
       const res = await onRunDeskAction({
         action: "td_save_config",
+        deepseekKey: cfgDeepseekKey.trim(),
+        deepseekApiUrl: cfgDeepseekUrl.trim(),
+        deepseekModel: cfgDeepseekModel.trim() || "deepseek-chat",
+        nvidiaKey: cfgNvidiaKey.trim(),
+        nvidiaApiUrl: cfgNvidiaUrl.trim(),
+        nvidiaModel: cfgNvidiaModel.trim() || "nvidia/nemotron-3-ultra-550b-a55b",
         geminiKey: cfgGeminiKey.trim(),
         geminiModel: cfgGeminiModel.trim() || "gemini-4-hydrogen",
-        externalKey: cfgExtKey.trim(),
-        externalApiUrl: cfgExtUrl.trim(),
-        externalModel: cfgExtModel.trim(),
-        externalFallbackModel: cfgExtFallback.trim(),
         mode: cfgMode
       });
       if (res?.data) hydrateConfigFields(res.data);
+      setCfgDeepseekKey("");
+      setCfgNvidiaKey("");
       setCfgGeminiKey("");
-      setCfgExtKey("");
       setCfgOpen(false);
-      if (showToast) showToast(res?.message || "Pengaturan Dual-Brain tersimpan.", "success");
+      if (showToast) showToast(res?.message || "Pengaturan Tri-Brain tersimpan.", "success");
     } catch (err) {
       if (showToast) showToast(err.message || "Gagal menyimpan pengaturan.", "error");
     } finally {
@@ -249,11 +278,14 @@ export default function IdxTradingDeskPanel({
     try {
       const res = await onRunDeskAction({
         action: "td_test_models",
+        deepseekKey: cfgDeepseekKey.trim(),
+        deepseekApiUrl: cfgDeepseekUrl.trim(),
+        deepseekModel: cfgDeepseekModel.trim() || "deepseek-chat",
+        nvidiaKey: cfgNvidiaKey.trim(),
+        nvidiaApiUrl: cfgNvidiaUrl.trim(),
+        nvidiaModel: cfgNvidiaModel.trim() || "nvidia/nemotron-3-ultra-550b-a55b",
         geminiKey: cfgGeminiKey.trim(),
-        geminiModel: cfgGeminiModel.trim() || "gemini-4-hydrogen",
-        externalKey: cfgExtKey.trim(),
-        externalApiUrl: cfgExtUrl.trim(),
-        externalModel: cfgExtModel.trim()
+        geminiModel: cfgGeminiModel.trim() || "gemini-4-hydrogen"
       });
       if (res?.data) {
         setTestResults(res.data);
@@ -418,7 +450,11 @@ export default function IdxTradingDeskPanel({
       }
 
       setStepLabel(
-        activeMode === "audit_position"
+        cfgMode === "triple"
+          ? activeMode === "audit_position"
+            ? "2/3 Dewan Strategist (DeepSeek + NVIDIA + Gemini) mengaudit posisi..."
+            : "2/3 Dewan Strategist (DeepSeek + NVIDIA + Gemini) menyusun tesis..."
+          : activeMode === "audit_position"
           ? "2/3 Otak 1 — Strategist mengaudit posisi & berita emiten..."
           : "2/3 Otak 1 — Strategist menyusun tesis (+ berita & auto-fallback)..."
       );
@@ -431,17 +467,33 @@ export default function IdxTradingDeskPanel({
         mode: cfgMode
       });
       const planObj = sRes?.data?.plan || null;
+      const strategistViews = Array.isArray(sRes?.data?.strategistViews)
+        ? sRes.data.strategistViews
+        : [];
       setPlan(planObj);
       setPlanMeta({
         provider: sRes?.data?.provider || "",
         model: sRes?.data?.model || "",
         usedSearch: Boolean(sRes?.data?.usedSearch),
         fallbackUsed: Boolean(sRes?.data?.fallbackUsed),
+        activeBrains: Array.isArray(sRes?.data?.activeBrains) ? sRes.data.activeBrains : [],
+        skippedBrains: Array.isArray(sRes?.data?.skippedBrains) ? sRes.data.skippedBrains : [],
+        strategistViews,
+        geminiQuotaExhausted: Boolean(sRes?.data?.geminiQuotaExhausted),
+        geminiSkipReason: sRes?.data?.geminiSkipReason || "",
         attemptedErrors: Array.isArray(sRes?.data?.attemptedErrors) ? sRes.data.attemptedErrors : []
       });
 
       setStepLabel(
-        activeMode === "audit_position"
+        cfgMode === "triple"
+          ? activeMode === "audit_position"
+            ? "3/3 Dewan Komite (DeepSeek + NVIDIA" +
+              (sRes?.data?.geminiQuotaExhausted ? "" : " + Gemini") +
+              ") memutuskan posisi..."
+            : "3/3 Dewan Komite (DeepSeek + NVIDIA" +
+              (sRes?.data?.geminiQuotaExhausted ? "" : " + Gemini") +
+              ") voting final..."
+          : activeMode === "audit_position"
           ? "3/3 Otak 2 — Komite memutuskan HOLD / AVG DOWN / TRIM / EXIT..."
           : "3/3 Otak 2 — Komite & Final Judge menguji tesis (+ auto-fallback)..."
       );
@@ -450,6 +502,9 @@ export default function IdxTradingDeskPanel({
         symbol: activeSym.base,
         marketData: mData,
         plan: planObj,
+        strategistViews,
+        geminiQuotaExhausted: Boolean(sRes?.data?.geminiQuotaExhausted),
+        geminiSkipReason: sRes?.data?.geminiSkipReason || "",
         capital: activeCap,
         analysisMode: activeMode,
         existingPosition: existingPosPayload,
@@ -460,6 +515,9 @@ export default function IdxTradingDeskPanel({
         provider: jRes?.data?.provider || "",
         model: jRes?.data?.model || "",
         fallbackUsed: Boolean(jRes?.data?.fallbackUsed),
+        activeBrains: Array.isArray(jRes?.data?.activeBrains) ? jRes.data.activeBrains : [],
+        skippedBrains: Array.isArray(jRes?.data?.skippedBrains) ? jRes.data.skippedBrains : [],
+        judgeViews: Array.isArray(jRes?.data?.judgeViews) ? jRes.data.judgeViews : [],
         attemptedErrors: Array.isArray(jRes?.data?.attemptedErrors) ? jRes.data.attemptedErrors : []
       });
       setStepLabel("Selesai");
@@ -830,7 +888,7 @@ export default function IdxTradingDeskPanel({
             type="button"
             className={"btn btn-ghost btn-sm" + (cfgOpen ? " td-btn-active" : "")}
             onClick={() => setCfgOpen((v) => !v)}
-            title="Atur Dual-Brain (Gemini + Nemotron / OpenRouter) & Fallback"
+            title="Atur Tri-Brain (DeepSeek + NVIDIA + Gemini) & Auto-Fallback"
           >
             <Settings size={13} />
             <span>Model &amp; API</span>
@@ -838,12 +896,26 @@ export default function IdxTradingDeskPanel({
         </div>
       </div>
 
-      {/* DUAL-BRAIN MODEL & API SETTINGS DRAWER */}
+      {/* TRI-BRAIN MODEL & API SETTINGS DRAWER */}
       {cfgOpen && (
         <form onSubmit={handleSaveConfig} className="td-subbox">
           <div className="card-header">
-            <h3>Pengaturan Dual-Brain &amp; Auto-Fallback (Server Apps Script)</h3>
+            <h3>Pengaturan Tri-Brain (DeepSeek + NVIDIA + Gemini)</h3>
             <div className="btn-row">
+              <span
+                className={
+                  "rule-pill " + (cfgState.deepseekConfigured ? "rule-profit" : "rule-warn")
+                }
+              >
+                DeepSeek: {cfgState.deepseekConfigured ? "Aktif" : "Kosong"}
+              </span>
+              <span
+                className={
+                  "rule-pill " + (cfgState.nvidiaConfigured ? "rule-profit" : "rule-warn")
+                }
+              >
+                NVIDIA: {cfgState.nvidiaConfigured ? "Aktif" : "Kosong"}
+              </span>
               <span
                 className={
                   "rule-pill " + (cfgState.geminiConfigured ? "rule-profit" : "rule-warn")
@@ -851,23 +923,11 @@ export default function IdxTradingDeskPanel({
               >
                 Gemini: {cfgState.geminiConfigured ? "Aktif" : "Kosong"}
               </span>
-              <span
-                className={
-                  "rule-pill " + (cfgState.externalConfigured ? "rule-profit" : "rule-warn")
-                }
-              >
-                OpenRouter/Ext:{" "}
-                {cfgState.externalConfigured
-                  ? cfgState.usingSharedAiKey
-                    ? "Pakai Key AI Chat"
-                    : "Aktif"
-                  : "Kosong"}
-              </span>
             </div>
           </div>
 
           <div className="td-field">
-            <span>Mode Eksekusi &amp; Fallback</span>
+            <span>Mode Eksekusi &amp; Konsensus</span>
             <select
               className="select-control"
               value={cfgMode}
@@ -881,91 +941,194 @@ export default function IdxTradingDeskPanel({
             </select>
           </div>
 
-          <div className="td-cfg-grid mt-2">
-            <label className="td-field">
-              <span>GEMINI_API_KEY (Google AI Studio)</span>
-              <input
-                type="password"
-                value={cfgGeminiKey}
-                onChange={(e) => setCfgGeminiKey(e.target.value)}
-                placeholder={
-                  cfgState.geminiConfigured
-                    ? "Tersimpan aman (kosongkan jika tidak ganti)"
-                    : "Tempel AIzaSy..."
-                }
-                autoComplete="off"
-              />
-            </label>
+          <div className="td-tri-cfg-grid mt-2">
+            {/* BRAIN 1: DEEPSEEK */}
+            <div className="td-brain-card">
+              <div className="td-brain-head">
+                <strong>1. DeepSeek</strong>
+                <span className={"rule-pill " + (cfgState.deepseekConfigured ? "rule-profit" : "rule-warn")}>
+                  {cfgState.deepseekConfigured ? "Tersimpan" : "Belum diisi"}
+                </span>
+              </div>
+              <label className="td-field">
+                <span>DeepSeek API Key</span>
+                <input
+                  type="password"
+                  value={cfgDeepseekKey}
+                  onChange={(e) => setCfgDeepseekKey(e.target.value)}
+                  placeholder={
+                    cfgState.deepseekConfigured
+                      ? "Tersimpan aman (kosongkan jika tidak ganti)"
+                      : "Tempel sk-..."
+                  }
+                  autoComplete="off"
+                />
+              </label>
+              <div className="td-field">
+                <span>Model DeepSeek</span>
+                <input
+                  type="text"
+                  value={cfgDeepseekModel}
+                  onChange={(e) => setCfgDeepseekModel(e.target.value)}
+                  placeholder="deepseek-chat"
+                />
+                <div className="td-quick-row mt-1">
+                  {DEEPSEEK_MODEL_PRESETS.map((pm) => (
+                    <button
+                      key={pm.id}
+                      type="button"
+                      className={"td-ticker-chip" + (cfgDeepseekModel === pm.id ? " is-active" : "")}
+                      onClick={() => setCfgDeepseekModel(pm.id)}
+                      title={pm.label}
+                    >
+                      {pm.id}
+                    </button>
+                  ))}
+                </div>
+              </div>
+              <label className="td-field">
+                <span>Endpoint DeepSeek</span>
+                <input
+                  type="url"
+                  value={cfgDeepseekUrl}
+                  onChange={(e) => setCfgDeepseekUrl(e.target.value)}
+                  placeholder="https://api.deepseek.com/chat/completions"
+                />
+              </label>
+            </div>
 
-            <div className="td-field">
-              <span>Model Gemini (Ketik Bebas / Pilih Preset)</span>
-              <input
-                type="text"
-                value={cfgGeminiModel}
-                onChange={(e) => setCfgGeminiModel(e.target.value)}
-                placeholder="gemini-4-hydrogen"
-              />
-              <div className="td-quick-row mt-1">
-                {GEMINI_MODEL_PRESETS.map((pm) => (
+            {/* BRAIN 2: NVIDIA */}
+            <div className="td-brain-card">
+              <div className="td-brain-head">
+                <strong>2. NVIDIA (NIM / OpenRouter)</strong>
+                <span className={"rule-pill " + (cfgState.nvidiaConfigured ? "rule-profit" : "rule-warn")}>
+                  {cfgState.nvidiaConfigured ? "Tersimpan" : "Belum diisi"}
+                </span>
+              </div>
+              <label className="td-field">
+                <span>NVIDIA / OpenRouter API Key</span>
+                <input
+                  type="password"
+                  value={cfgNvidiaKey}
+                  onChange={(e) => setCfgNvidiaKey(e.target.value)}
+                  placeholder={
+                    cfgState.nvidiaConfigured
+                      ? "Tersimpan aman (kosongkan jika tidak ganti)"
+                      : "Tempel nvapi-... atau sk-or-v1-..."
+                  }
+                  autoComplete="off"
+                />
+              </label>
+              <div className="td-field">
+                <span>Model NVIDIA</span>
+                <input
+                  type="text"
+                  value={cfgNvidiaModel}
+                  onChange={(e) => setCfgNvidiaModel(e.target.value)}
+                  placeholder="nvidia/nemotron-3-ultra-550b-a55b"
+                />
+                <div className="td-quick-row mt-1">
+                  {NVIDIA_MODEL_PRESETS.map((pm) => (
+                    <button
+                      key={pm.id}
+                      type="button"
+                      className={"td-ticker-chip" + (cfgNvidiaModel === pm.id ? " is-active" : "")}
+                      onClick={() => {
+                        setCfgNvidiaModel(pm.id);
+                        if (pm.id.endsWith(":free")) {
+                          setCfgNvidiaUrl("https://openrouter.ai/api/v1/chat/completions");
+                        } else {
+                          setCfgNvidiaUrl("https://integrate.api.nvidia.com/v1/chat/completions");
+                        }
+                      }}
+                      title={pm.label}
+                    >
+                      {shortModelLabel(pm.id)}
+                    </button>
+                  ))}
+                </div>
+              </div>
+              <div className="td-field">
+                <span>Endpoint NVIDIA</span>
+                <input
+                  type="url"
+                  value={cfgNvidiaUrl}
+                  onChange={(e) => setCfgNvidiaUrl(e.target.value)}
+                  placeholder="https://integrate.api.nvidia.com/v1/chat/completions"
+                />
+                <div className="td-quick-row mt-1">
                   <button
-                    key={pm.id}
                     type="button"
-                    className={"td-ticker-chip" + (cfgGeminiModel === pm.id ? " is-active" : "")}
-                    onClick={() => setCfgGeminiModel(pm.id)}
-                    title={pm.label}
+                    className={
+                      "td-ticker-chip" +
+                      (cfgNvidiaUrl.includes("integrate.api.nvidia.com") ? " is-active" : "")
+                    }
+                    onClick={() => setCfgNvidiaUrl("https://integrate.api.nvidia.com/v1/chat/completions")}
                   >
-                    {pm.id}
+                    NVIDIA NIM Direct
                   </button>
-                ))}
+                  <button
+                    type="button"
+                    className={
+                      "td-ticker-chip" + (cfgNvidiaUrl.includes("openrouter.ai") ? " is-active" : "")
+                    }
+                    onClick={() => setCfgNvidiaUrl("https://openrouter.ai/api/v1/chat/completions")}
+                  >
+                    OpenRouter
+                  </button>
+                </div>
               </div>
             </div>
 
-            <label className="td-field">
-              <span>OpenRouter / External API Key (opsional)</span>
-              <input
-                type="password"
-                value={cfgExtKey}
-                onChange={(e) => setCfgExtKey(e.target.value)}
-                placeholder={
-                  cfgState.externalConfigured
-                    ? cfgState.usingSharedAiKey
-                      ? "Otomatis pakai AI_API_KEY dari AI Chat"
-                      : "Tersimpan aman (kosongkan jika tidak ganti)"
-                    : "Tempel sk-or-v1-..."
-                }
-                autoComplete="off"
-              />
-            </label>
-
-            <label className="td-field">
-              <span>Model External Utama (NVIDIA Nemotron / lainnya)</span>
-              <input
-                type="text"
-                value={cfgExtModel}
-                onChange={(e) => setCfgExtModel(e.target.value)}
-                placeholder="nvidia/nemotron-3-ultra-550b-a55b:free"
-              />
-            </label>
-
-            <label className="td-field">
-              <span>Endpoint External (OpenRouter / Groq / DeepSeek)</span>
-              <input
-                type="url"
-                value={cfgExtUrl}
-                onChange={(e) => setCfgExtUrl(e.target.value)}
-                placeholder="https://openrouter.ai/api/v1/chat/completions"
-              />
-            </label>
-
-            <label className="td-field">
-              <span>Model Cadangan #3 di Endpoint Sama (opsional)</span>
-              <input
-                type="text"
-                value={cfgExtFallback}
-                onChange={(e) => setCfgExtFallback(e.target.value)}
-                placeholder="Contoh: deepseek/deepseek-r1-0528:free"
-              />
-            </label>
+            {/* BRAIN 3: GEMINI */}
+            <div className="td-brain-card">
+              <div className="td-brain-head">
+                <strong>3. Gemini (Google AI Studio)</strong>
+                <span className={"rule-pill " + (cfgState.geminiConfigured ? "rule-profit" : "rule-warn")}>
+                  {cfgState.geminiConfigured ? "Tersimpan" : "Belum diisi"}
+                </span>
+              </div>
+              <label className="td-field">
+                <span>GEMINI_API_KEY</span>
+                <input
+                  type="password"
+                  value={cfgGeminiKey}
+                  onChange={(e) => setCfgGeminiKey(e.target.value)}
+                  placeholder={
+                    cfgState.geminiConfigured
+                      ? "Tersimpan aman (kosongkan jika tidak ganti)"
+                      : "Tempel AIzaSy..."
+                  }
+                  autoComplete="off"
+                />
+              </label>
+              <div className="td-field">
+                <span>Model Gemini</span>
+                <input
+                  type="text"
+                  value={cfgGeminiModel}
+                  onChange={(e) => setCfgGeminiModel(e.target.value)}
+                  placeholder="gemini-4-hydrogen"
+                />
+                <div className="td-quick-row mt-1">
+                  {GEMINI_MODEL_PRESETS.map((pm) => (
+                    <button
+                      key={pm.id}
+                      type="button"
+                      className={"td-ticker-chip" + (cfgGeminiModel === pm.id ? " is-active" : "")}
+                      onClick={() => setCfgGeminiModel(pm.id)}
+                      title={pm.label}
+                    >
+                      {pm.id}
+                    </button>
+                  ))}
+                </div>
+              </div>
+              <div className="muted" style={{ fontSize: "0.71rem", lineHeight: 1.45 }}>
+                Jika Gemini out of quota (429), desk &amp; audit otomatis jalan terus dengan{" "}
+                <strong>DeepSeek + NVIDIA</strong>.
+              </div>
+            </div>
           </div>
 
           <div className="btn-row mt-2">
@@ -978,13 +1141,13 @@ export default function IdxTradingDeskPanel({
               className="btn btn-ghost btn-sm"
               onClick={handleTestModels}
               disabled={testingModels}
-              title="Uji koneksi & lihat kode error asli (400/403/404/429) untuk Gemini dan OpenRouter"
+              title="Uji koneksi DeepSeek, NVIDIA, dan Gemini sekaligus"
             >
               <RefreshCw size={13} className={testingModels ? "spin" : ""} />
-              <span>{testingModels ? "Menguji..." : "Tes Koneksi Model"}</span>
+              <span>{testingModels ? "Menguji 3 AI..." : "Tes Koneksi 3 AI"}</span>
             </button>
             <span className="muted">
-              Rantai auto-fallback Gemini: {cfgGeminiModel || "gemini-4-hydrogen"} → gemini-3.8-flash → gemini-3.5-flash-lite → OpenRouter.
+              Dalam mode Tri-Brain, ketiga AI berjalan paralel untuk Analisis &amp; Audit Posisi.
             </span>
           </div>
 
@@ -998,7 +1161,7 @@ export default function IdxTradingDeskPanel({
           {testResults && Array.isArray(testResults.results) && (
             <div className="td-diag-box mt-2">
               <div className="card-header">
-                <strong>Hasil Diagnostik Koneksi Model</strong>
+                <strong>Hasil Diagnostik 3 AI</strong>
                 {testResults.recommendedGeminiModel &&
                   testResults.recommendedGeminiModel !== cfgGeminiModel && (
                     <button
@@ -1014,12 +1177,12 @@ export default function IdxTradingDeskPanel({
                 <div key={tr.provider + "-" + tr.model + "-" + i} className="td-diag-row">
                   <div>
                     <strong>
-                      {tr.provider === "gemini" ? "Gemini" : "External"} · {shortModelLabel(tr.model)}
+                      {tr.label || tr.provider} · {shortModelLabel(tr.model)}
                     </strong>
                     <div className="muted">{tr.message}</div>
                   </div>
-                  <span className={"rule-pill " + (tr.ok ? "rule-profit" : "rule-danger")}>
-                    {tr.ok ? "OK · " + tr.latencyMs + "ms" : "GAGAL"}
+                  <span className={"rule-pill " + (tr.ok ? "rule-profit" : tr.isQuota ? "rule-warn" : "rule-danger")}>
+                    {tr.ok ? "OK · " + tr.latencyMs + "ms" : tr.isQuota ? "QUOTA 429" : "GAGAL"}
                   </span>
                 </div>
               ))}
@@ -1845,28 +2008,47 @@ export default function IdxTradingDeskPanel({
           {(planMeta?.model || judgeMeta?.model) && (
             <div className="td-model-strip-wrap">
               <div className="td-model-strip">
-                {planMeta?.model && (
-                  <span className={"td-model-badge" + (planMeta.fallbackUsed ? " is-fallback" : "")}>
-                    Strategist: {shortModelLabel(planMeta.model)}
-                    {planMeta.usedSearch ? " + Search" : ""}
-                    {planMeta.fallbackUsed ? " (Fallback)" : ""}
-                  </span>
-                )}
-                {judgeMeta?.model && (
-                  <span className={"td-model-badge" + (judgeMeta.fallbackUsed ? " is-fallback" : "")}>
-                    Judge: {shortModelLabel(judgeMeta.model)}
-                    {judgeMeta.fallbackUsed ? " (Fallback)" : ""}
-                  </span>
+                {judgeMeta?.activeBrains && judgeMeta.activeBrains.length > 0 ? (
+                  <>
+                    {judgeMeta.activeBrains.map((b) => (
+                      <span key={b.brain} className="td-model-badge">
+                        {b.label} · {shortModelLabel(b.model)}
+                      </span>
+                    ))}
+                    {(judgeMeta.skippedBrains || []).map((sb) => (
+                      <span key={"skip-" + sb.brain} className="td-model-badge is-fallback">
+                        {sb.label}: {sb.isQuota ? "Out of Quota (Dilewati)" : "Gagal"}
+                      </span>
+                    ))}
+                  </>
+                ) : (
+                  <>
+                    {planMeta?.model && (
+                      <span className={"td-model-badge" + (planMeta.fallbackUsed ? " is-fallback" : "")}>
+                        Strategist: {shortModelLabel(planMeta.model)}
+                        {planMeta.usedSearch ? " + Search" : ""}
+                        {planMeta.fallbackUsed ? " (Fallback)" : ""}
+                      </span>
+                    )}
+                    {judgeMeta?.model && (
+                      <span className={"td-model-badge" + (judgeMeta.fallbackUsed ? " is-fallback" : "")}>
+                        Judge: {shortModelLabel(judgeMeta.model)}
+                        {judgeMeta.fallbackUsed ? " (Fallback)" : ""}
+                      </span>
+                    )}
+                  </>
                 )}
               </div>
               {((planMeta?.attemptedErrors && planMeta.attemptedErrors.length > 0) ||
                 (judgeMeta?.attemptedErrors && judgeMeta.attemptedErrors.length > 0)) && (
                 <div className="td-fallback-log">
-                  <strong>Catatan Fallback:</strong> 
-                  {[
-                    ...(planMeta?.attemptedErrors || []),
-                    ...(judgeMeta?.attemptedErrors || [])
-                  ].join(" | ")}
+                  <strong>Catatan AI Fallback:</strong>{" "}
+                  {Array.from(
+                    new Set([
+                      ...(planMeta?.attemptedErrors || []),
+                      ...(judgeMeta?.attemptedErrors || [])
+                    ])
+                  ).join(" | ")}
                 </div>
               )}
             </div>
@@ -2318,6 +2500,52 @@ export default function IdxTradingDeskPanel({
               {/* SUB-TAB 2: DEBAT AI & BERITA TERKINI */}
               {resultTab === "debate" && (
                 <div className="td-result-pane">
+                  {Array.isArray(judgeMeta?.judgeViews) && judgeMeta.judgeViews.length > 0 && (
+                    <div className="td-consensus-grid">
+                      {judgeMeta.judgeViews.map((jv) => {
+                        const voteText = jv.ok
+                          ? runAnalysisMode === "audit_position"
+                            ? jv.judge?.position_action || jv.judge?.verdict
+                            : jv.judge?.verdict
+                          : jv.isQuota
+                          ? "OUT OF QUOTA"
+                          : "SKIP";
+                        return (
+                          <div key={jv.brain} className={"td-brain-vote-card " + (!jv.ok ? "is-skipped" : "")}>
+                            <div className="td-brain-head">
+                              <strong>{jv.label}</strong>
+                              <span
+                                className={
+                                  "rule-pill " +
+                                  (!jv.ok
+                                    ? "rule-warn"
+                                    : voteText === "GO" || voteText === "HOLD" || String(voteText).startsWith("ADD")
+                                    ? "rule-profit"
+                                    : voteText === "GO SMALLER" || voteText === "TRIM"
+                                    ? "rule-warn"
+                                    : "rule-danger")
+                                }
+                              >
+                                {voteText}
+                              </span>
+                            </div>
+                            <div className="muted num-cell" style={{ fontSize: "0.7rem" }}>
+                              {shortModelLabel(jv.model)}
+                              {jv.ok && jv.judge?.p_win !== undefined
+                                ? " · p_win " + Math.round(Number(jv.judge.p_win) * 100) + "%"
+                                : ""}
+                            </div>
+                            <div className="muted" style={{ fontSize: "0.75rem", lineHeight: 1.45 }}>
+                              {jv.ok
+                                ? jv.judge?.avg_down_verdict || jv.judge?.thesis || "-"
+                                : jv.error || "Tidak tersedia"}
+                            </div>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  )}
+
                   <div className="td-debate-grid">
                     <div className="td-debate-col is-bull">
                       <strong className="text-success">Bull Case</strong>

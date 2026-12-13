@@ -40,7 +40,11 @@ function tdSanitizeGeminiModel_(rawModel) {
 }
 const TD_DEFAULT_EXT_URL = "https://openrouter.ai/api/v1/chat/completions";
 const TD_DEFAULT_EXT_MODEL = "nvidia/nemotron-3-ultra-550b-a55b:free";
-const TD_DEFAULT_MODE = "dual";
+const TD_DEFAULT_DEEPSEEK_URL = "https://api.deepseek.com/chat/completions";
+const TD_DEFAULT_DEEPSEEK_MODEL = "deepseek-chat";
+const TD_DEFAULT_NVIDIA_URL = "https://integrate.api.nvidia.com/v1/chat/completions";
+const TD_DEFAULT_NVIDIA_MODEL = "nvidia/nemotron-3-ultra-550b-a55b";
+const TD_DEFAULT_MODE = "triple";
 const TD_DEFAULT_WATCHLIST = [
   "BBCA", "BBRI", "BMRI", "BBNI", "TLKM", "ASII", "UNTR", "ADRO",
   "ANTM", "INDF", "ICBP", "KLBF", "AMRT", "BRIS", "PGAS", "PTBA"
@@ -56,26 +60,60 @@ function tdGetConfigInternal_() {
       ? rawSavedGemini
       : "";
 
+  const dedicatedDeepseekKey = String(props.getProperty("TD_DEEPSEEK_API_KEY") || "").trim();
+  const legacyDeepseekProp = String(props.getProperty("DEEPSEEK_API_KEY") || "").trim();
+  const dedicatedNvidiaKey = String(props.getProperty("TD_NVIDIA_API_KEY") || "").trim();
   const dedicatedExtKey = String(props.getProperty("TD_EXTERNAL_API_KEY") || "").trim();
-  const sharedAiKey = String(
-    props.getProperty("AI_API_KEY") || props.getProperty("DEEPSEEK_API_KEY") || ""
-  ).trim();
-  const externalKey = dedicatedExtKey || sharedAiKey;
+  const sharedAiKey = String(props.getProperty("AI_API_KEY") || "").trim();
+  const sharedAiProvider = String(props.getProperty("AI_PROVIDER") || "").trim().toLowerCase();
+  const sharedAiUrl = String(props.getProperty("AI_API_URL") || "").trim();
+  const sharedAiModel = String(props.getProperty("AI_MODEL") || "").trim();
 
+  const deepseekKey =
+    dedicatedDeepseekKey ||
+    legacyDeepseekProp ||
+    (sharedAiProvider === "deepseek" ? sharedAiKey : "");
+  const deepseekApiUrl =
+    String(
+      props.getProperty("TD_DEEPSEEK_API_URL") ||
+        (sharedAiProvider === "deepseek" && sharedAiUrl ? sharedAiUrl : "") ||
+        TD_DEFAULT_DEEPSEEK_URL
+    ).trim() || TD_DEFAULT_DEEPSEEK_URL;
+  const deepseekModel =
+    String(
+      props.getProperty("TD_DEEPSEEK_MODEL") ||
+        (sharedAiProvider === "deepseek" && sharedAiModel ? sharedAiModel : "") ||
+        TD_DEFAULT_DEEPSEEK_MODEL
+    ).trim() || TD_DEFAULT_DEEPSEEK_MODEL;
+
+  const nvidiaKey =
+    dedicatedNvidiaKey ||
+    dedicatedExtKey ||
+    (sharedAiProvider !== "deepseek" ? sharedAiKey : "");
+  const legacyExtUrl = String(props.getProperty("TD_EXTERNAL_API_URL") || "").trim();
+  const legacyExtModel = String(props.getProperty("TD_EXTERNAL_MODEL") || "").trim();
+  const nvidiaApiUrl =
+    String(
+      props.getProperty("TD_NVIDIA_API_URL") ||
+        legacyExtUrl ||
+        (sharedAiProvider !== "deepseek" && sharedAiUrl ? sharedAiUrl : "") ||
+        TD_DEFAULT_NVIDIA_URL
+    ).trim() || TD_DEFAULT_NVIDIA_URL;
+  const nvidiaModel =
+    String(
+      props.getProperty("TD_NVIDIA_MODEL") ||
+        legacyExtModel ||
+        (sharedAiProvider !== "deepseek" && sharedAiModel ? sharedAiModel : "") ||
+        TD_DEFAULT_NVIDIA_MODEL
+    ).trim() || TD_DEFAULT_NVIDIA_MODEL;
+
+  const externalKey = nvidiaKey || deepseekKey || dedicatedExtKey || sharedAiKey;
   const externalApiUrl =
-    String(
-      props.getProperty("TD_EXTERNAL_API_URL") ||
-        props.getProperty("AI_API_URL") ||
-        TD_DEFAULT_EXT_URL
-    ).trim() || TD_DEFAULT_EXT_URL;
-
+    legacyExtUrl ||
+    (nvidiaKey ? nvidiaApiUrl : deepseekKey ? deepseekApiUrl : TD_DEFAULT_EXT_URL);
   const externalModel =
-    String(
-      props.getProperty("TD_EXTERNAL_MODEL") ||
-        props.getProperty("AI_MODEL") ||
-        TD_DEFAULT_EXT_MODEL
-    ).trim() || TD_DEFAULT_EXT_MODEL;
-
+    legacyExtModel ||
+    (nvidiaKey ? nvidiaModel : deepseekKey ? deepseekModel : TD_DEFAULT_EXT_MODEL);
   const externalFallbackModel = String(
     props.getProperty("TD_EXTERNAL_FALLBACK_MODEL") || ""
   ).trim();
@@ -83,15 +121,27 @@ function tdGetConfigInternal_() {
   const rawMode = String(props.getProperty("TD_ENGINE_MODE") || TD_DEFAULT_MODE)
     .trim()
     .toLowerCase();
-  const validModes = { dual: 1, dual_reverse: 1, external_first: 1, gemini_first: 1 };
+  const validModes = {
+    triple: 1,
+    dual: 1,
+    dual_reverse: 1,
+    external_first: 1,
+    gemini_first: 1
+  };
   const mode = validModes[rawMode] ? rawMode : TD_DEFAULT_MODE;
 
   return {
     geminiKey: geminiKey,
     geminiModel: geminiModel,
     geminiMigratedFrom: geminiMigratedFrom,
+    deepseekKey: deepseekKey,
+    deepseekApiUrl: deepseekApiUrl,
+    deepseekModel: deepseekModel,
+    nvidiaKey: nvidiaKey,
+    nvidiaApiUrl: nvidiaApiUrl,
+    nvidiaModel: nvidiaModel,
     externalKey: externalKey,
-    usingSharedAiKey: Boolean(!dedicatedExtKey && sharedAiKey),
+    usingSharedAiKey: Boolean(!dedicatedExtKey && !dedicatedNvidiaKey && sharedAiKey),
     externalApiUrl: externalApiUrl,
     externalModel: externalModel,
     externalFallbackModel: externalFallbackModel,
@@ -101,16 +151,25 @@ function tdGetConfigInternal_() {
 
 function tdActionGetConfig_() {
   const cfg = tdGetConfigInternal_();
+  const activeBrainCount =
+    (cfg.deepseekKey ? 1 : 0) + (cfg.nvidiaKey ? 1 : 0) + (cfg.geminiKey ? 1 : 0);
   return {
     status: "ok",
     data: {
-      configured: Boolean(cfg.geminiKey || cfg.externalKey),
+      configured: activeBrainCount > 0,
+      activeBrainCount: activeBrainCount,
       geminiConfigured: Boolean(cfg.geminiKey),
+      deepseekConfigured: Boolean(cfg.deepseekKey),
+      nvidiaConfigured: Boolean(cfg.nvidiaKey),
       externalConfigured: Boolean(cfg.externalKey),
       usingSharedAiKey: cfg.usingSharedAiKey,
       model: cfg.geminiModel,
       geminiModel: cfg.geminiModel,
       geminiMigratedFrom: cfg.geminiMigratedFrom,
+      deepseekApiUrl: cfg.deepseekApiUrl,
+      deepseekModel: cfg.deepseekModel,
+      nvidiaApiUrl: cfg.nvidiaApiUrl,
+      nvidiaModel: cfg.nvidiaModel,
       externalApiUrl: cfg.externalApiUrl,
       externalModel: cfg.externalModel,
       externalFallbackModel: cfg.externalFallbackModel,
@@ -129,6 +188,18 @@ function tdActionSaveConfig_(payload) {
     props.setProperty("GEMINI_API_KEY", String(p.geminiKey || p.apiKey).trim());
   }
 
+  if (p.clearDeepseekKey === true) {
+    props.deleteProperty("TD_DEEPSEEK_API_KEY");
+  } else if (String(p.deepseekKey || "").trim()) {
+    props.setProperty("TD_DEEPSEEK_API_KEY", String(p.deepseekKey).trim());
+  }
+
+  if (p.clearNvidiaKey === true) {
+    props.deleteProperty("TD_NVIDIA_API_KEY");
+  } else if (String(p.nvidiaKey || "").trim()) {
+    props.setProperty("TD_NVIDIA_API_KEY", String(p.nvidiaKey).trim());
+  }
+
   if (p.clearExternalKey === true) {
     props.deleteProperty("TD_EXTERNAL_API_KEY");
   } else if (String(p.externalKey || "").trim()) {
@@ -137,6 +208,16 @@ function tdActionSaveConfig_(payload) {
 
   const gModelRaw = String(p.geminiModel || p.model || "").trim().replace(/^models\//i, "");
   if (gModelRaw) props.setProperty("GEMINI_DESK_MODEL", gModelRaw);
+
+  const dsUrl = String(p.deepseekApiUrl || "").trim();
+  if (dsUrl) props.setProperty("TD_DEEPSEEK_API_URL", dsUrl);
+  const dsModel = String(p.deepseekModel || "").trim();
+  if (dsModel) props.setProperty("TD_DEEPSEEK_MODEL", dsModel);
+
+  const nvUrl = String(p.nvidiaApiUrl || "").trim();
+  if (nvUrl) props.setProperty("TD_NVIDIA_API_URL", nvUrl);
+  const nvModel = String(p.nvidiaModel || "").trim();
+  if (nvModel) props.setProperty("TD_NVIDIA_MODEL", nvModel);
 
   const extUrl = String(p.externalApiUrl || "").trim();
   if (extUrl) props.setProperty("TD_EXTERNAL_API_URL", extUrl);
@@ -152,6 +233,7 @@ function tdActionSaveConfig_(payload) {
 
   const rawMode = String(p.mode || "").trim().toLowerCase();
   if (
+    rawMode === "triple" ||
     rawMode === "dual" ||
     rawMode === "dual_reverse" ||
     rawMode === "external_first" ||
@@ -164,7 +246,7 @@ function tdActionSaveConfig_(payload) {
   return {
     status: "ok",
     data: pub,
-    message: "Pengaturan Dual-Brain IDX Desk tersimpan aman di Script Properties."
+    message: "Pengaturan Tri-Brain (DeepSeek + NVIDIA + Gemini) tersimpan aman di Script Properties."
   };
 }
 
@@ -1055,9 +1137,11 @@ function tdCallExternalProvider_(apiKey, apiUrl, model, promptText, temperature)
       },
       { role: "user", content: promptText }
     ],
-    temperature: typeof temperature === "number" ? temperature : 0.25,
     stream: false
   };
+  if (!/reasoner/i.test(String(model || ""))) {
+    body.temperature = typeof temperature === "number" ? temperature : 0.25;
+  }
 
   const res = UrlFetchApp.fetch(apiUrl, {
     method: "post",
@@ -1069,7 +1153,9 @@ function tdCallExternalProvider_(apiKey, apiUrl, model, promptText, temperature)
   const code = res.getResponseCode();
   const rawTxt = res.getContentText();
   if (code < 200 || code >= 300) {
-    throw new Error("External AI (" + model + ") " + tdParseHttpErrorMessage_(rawTxt, code));
+    const err = new Error("External AI (" + model + ") " + tdParseHttpErrorMessage_(rawTxt, code));
+    err.httpCode = code;
+    throw err;
   }
 
   const json = JSON.parse(rawTxt);
@@ -1086,6 +1172,317 @@ function tdCallExternalProvider_(apiKey, apiUrl, model, promptText, temperature)
     model: usedModel,
     usedSearch: false
   };
+}
+
+function tdIsQuotaError_(errMsg, httpCode) {
+  if (Number(httpCode) === 429) return true;
+  return /\b429\b|resource_exhausted|quota|rate\s*limit|too\s+many\s+requests|exceeded/i.test(
+    String(errMsg || "")
+  );
+}
+
+function tdBuildOpenAiFetchRequest_(brain, label, apiKey, apiUrl, model, promptText, temperature) {
+  const headers = {
+    Authorization: "Bearer " + apiKey,
+    "Content-Type": "application/json"
+  };
+  if (apiUrl.indexOf("openrouter.ai") !== -1) {
+    headers["HTTP-Referer"] = "https://personalfinance-2980b.web.app";
+    headers["X-Title"] = "Personal Finance IDX Desk";
+  }
+  const body = {
+    model: model,
+    messages: [
+      {
+        role: "system",
+        content: "Kamu adalah analis quant saham IDX. Jawab HANYA dengan SATU JSON object valid dalam Bahasa Indonesia tanpa teks tambahan di luar JSON."
+      },
+      { role: "user", content: promptText }
+    ],
+    stream: false
+  };
+  if (!/reasoner/i.test(String(model || ""))) {
+    body.temperature = typeof temperature === "number" ? temperature : 0.25;
+  }
+  return {
+    brain: brain,
+    label: label,
+    kind: "openai",
+    model: model,
+    request: {
+      url: apiUrl,
+      method: "post",
+      headers: headers,
+      payload: JSON.stringify(body),
+      muteHttpExceptions: true
+    }
+  };
+}
+
+function tdBuildGeminiFetchRequest_(apiKey, cleanModel, promptText, responseSchema, temperature) {
+  const url =
+    "https://generativelanguage.googleapis.com/v1beta/models/" +
+    encodeURIComponent(cleanModel) +
+    ":generateContent";
+  const genConfig = {
+    temperature: typeof temperature === "number" ? temperature : 0.25,
+    responseMimeType: "application/json"
+  };
+  if (responseSchema) {
+    genConfig.responseSchema = responseSchema;
+  }
+  const body = {
+    contents: [{ role: "user", parts: [{ text: promptText }] }],
+    generationConfig: genConfig
+  };
+  return {
+    brain: "gemini",
+    label: "Gemini",
+    kind: "gemini",
+    model: cleanModel,
+    request: {
+      url: url,
+      method: "post",
+      contentType: "application/json",
+      headers: { "x-goog-api-key": apiKey },
+      payload: JSON.stringify(body),
+      muteHttpExceptions: true
+    }
+  };
+}
+
+function tdParseParallelItemResponse_(spec, res) {
+  const t0 = spec.t0 || Date.now();
+  const code = res.getResponseCode();
+  const rawTxt = res.getContentText();
+  if (code < 200 || code >= 300) {
+    const errMsg = tdParseHttpErrorMessage_(rawTxt, code);
+    return {
+      brain: spec.brain,
+      label: spec.label,
+      model: spec.model,
+      ok: false,
+      httpCode: code,
+      isQuota: tdIsQuotaError_(errMsg, code),
+      latencyMs: Date.now() - t0,
+      error: errMsg
+    };
+  }
+
+  try {
+    if (spec.kind === "gemini") {
+      const parsed = JSON.parse(rawTxt);
+      const parts =
+        parsed &&
+        parsed.candidates &&
+        parsed.candidates[0] &&
+        parsed.candidates[0].content &&
+        parsed.candidates[0].content.parts
+          ? parsed.candidates[0].content.parts
+          : [];
+      const answerParts = parts.filter(function (p) { return p && !p.thought && p.text; });
+      const textOut = (answerParts.length ? answerParts : parts)
+        .map(function (p) { return p && p.text ? p.text : ""; })
+        .join("")
+        .trim();
+      return {
+        brain: spec.brain,
+        label: spec.label,
+        model: spec.model,
+        ok: true,
+        latencyMs: Date.now() - t0,
+        data: tdExtractJsonObject_(textOut)
+      };
+    }
+
+    const json = JSON.parse(rawTxt);
+    const msgObj =
+      json && json.choices && json.choices[0] && json.choices[0].message
+        ? json.choices[0].message
+        : null;
+    const content = msgObj && msgObj.content ? String(msgObj.content) : "";
+    const usedModel = (json && json.model) || spec.model;
+    return {
+      brain: spec.brain,
+      label: spec.label,
+      model: usedModel,
+      ok: true,
+      latencyMs: Date.now() - t0,
+      data: tdExtractJsonObject_(content)
+    };
+  } catch (parseErr) {
+    return {
+      brain: spec.brain,
+      label: spec.label,
+      model: spec.model,
+      ok: false,
+      httpCode: code,
+      isQuota: false,
+      latencyMs: Date.now() - t0,
+      error: String((parseErr && parseErr.message) || parseErr)
+    };
+  }
+}
+
+function tdExecuteParallelSpecs_(specs) {
+  if (!specs || !specs.length) return [];
+  const startMs = Date.now();
+  specs.forEach(function (sp) { sp.t0 = startMs; });
+
+  const out = new Array(specs.length);
+  let responses = null;
+  try {
+    responses = UrlFetchApp.fetchAll(specs.map(function (sp) { return sp.request; }));
+  } catch (_) {
+    responses = null;
+  }
+
+  for (let i = 0; i < specs.length; i++) {
+    const sp = specs[i];
+    if (responses && responses[i]) {
+      out[i] = tdParseParallelItemResponse_(sp, responses[i]);
+    } else {
+      try {
+        const singleRes = UrlFetchApp.fetch(sp.request.url, sp.request);
+        out[i] = tdParseParallelItemResponse_(sp, singleRes);
+      } catch (fetchErr) {
+        out[i] = {
+          brain: sp.brain,
+          label: sp.label,
+          model: sp.model,
+          ok: false,
+          httpCode: 0,
+          isQuota: tdIsQuotaError_(fetchErr && fetchErr.message, 0),
+          latencyMs: Date.now() - startMs,
+          error: String((fetchErr && fetchErr.message) || fetchErr)
+        };
+      }
+    }
+  }
+  return out;
+}
+
+function tdRunTriplePanel_(cfg, promptText, schema, temperature, skipGeminiReason) {
+  const specs = [];
+  if (cfg.deepseekKey) {
+    specs.push(
+      tdBuildOpenAiFetchRequest_(
+        "deepseek",
+        "DeepSeek",
+        cfg.deepseekKey,
+        cfg.deepseekApiUrl,
+        cfg.deepseekModel,
+        promptText,
+        temperature
+      )
+    );
+  }
+  if (cfg.nvidiaKey) {
+    specs.push(
+      tdBuildOpenAiFetchRequest_(
+        "nvidia",
+        "NVIDIA",
+        cfg.nvidiaKey,
+        cfg.nvidiaApiUrl,
+        cfg.nvidiaModel,
+        promptText,
+        temperature
+      )
+    );
+  }
+
+  const skippedFromPrev = [];
+  if (cfg.geminiKey && !skipGeminiReason) {
+    specs.push(
+      tdBuildGeminiFetchRequest_(
+        cfg.geminiKey,
+        cfg.geminiModel,
+        promptText,
+        schema,
+        temperature
+      )
+    );
+  } else if (cfg.geminiKey && skipGeminiReason) {
+    skippedFromPrev.push({
+      brain: "gemini",
+      label: "Gemini",
+      model: cfg.geminiModel,
+      ok: false,
+      isQuota: true,
+      error: skipGeminiReason
+    });
+  }
+
+  if (!specs.length && !skippedFromPrev.length) {
+    throw new Error(
+      "Belum ada API Key aktif. Isi API Key DeepSeek, NVIDIA, atau Gemini di menu Model & API."
+    );
+  }
+
+  const results = tdExecuteParallelSpecs_(specs).concat(skippedFromPrev);
+
+  // Jika Gemini gagal karena schema (400) atau model pertama quota (429), coba 1 model cadangan cepat (gemini-3.8-flash)
+  const gIdx = results.findIndex(function (r) { return r.brain === "gemini"; });
+  if (gIdx !== -1 && !results[gIdx].ok && cfg.geminiKey && !skipGeminiReason) {
+    const gErr = results[gIdx];
+    const fbModel = cfg.geminiModel !== "gemini-3.8-flash" ? "gemini-3.8-flash" : "gemini-3.5-flash-lite";
+    try {
+      const retrySpec = tdBuildGeminiFetchRequest_(
+        cfg.geminiKey,
+        gErr.httpCode === 400 ? cfg.geminiModel : fbModel,
+        promptText,
+        gErr.httpCode === 400 ? null : schema,
+        temperature
+      );
+      const retryRes = tdExecuteParallelSpecs_([retrySpec])[0];
+      if (retryRes && retryRes.ok) {
+        results[gIdx] = retryRes;
+      } else if (retryRes) {
+        results[gIdx] = {
+          brain: "gemini",
+          label: "Gemini",
+          model: retryRes.model,
+          ok: false,
+          isQuota: Boolean(gErr.isQuota || retryRes.isQuota),
+          error: retryRes.isQuota ? "Out of Quota (" + retryRes.error + ")" : retryRes.error
+        };
+      }
+    } catch (_) {}
+  }
+
+  const okResults = results.filter(function (r) { return r.ok; });
+  if (!okResults.length) {
+    const errText = results
+      .map(function (r) { return r.label + " (" + r.model + "): " + r.error; })
+      .join(" | ");
+    throw new Error("Semua AI gagal merespons (" + errText + ")");
+  }
+
+  return results;
+}
+
+function tdMedianNum_(nums) {
+  const valid = (nums || [])
+    .map(function (n) { return Number(n); })
+    .filter(function (n) { return isFinite(n) && n > 0; })
+    .sort(function (a, b) { return a - b; });
+  if (!valid.length) return null;
+  const mid = Math.floor(valid.length / 2);
+  return valid.length % 2 === 1 ? valid[mid] : (valid[mid - 1] + valid[mid]) / 2;
+}
+
+function tdDedupeStrings_(arr, limit) {
+  const seen = {};
+  const out = [];
+  (arr || []).forEach(function (item) {
+    const s = String(item || "").trim();
+    const k = s.toLowerCase();
+    if (s && !seen[k]) {
+      seen[k] = true;
+      out.push(s);
+    }
+  });
+  return limit ? out.slice(0, limit) : out;
 }
 
 function tdBuildGeminiModelList_(primaryModel) {
@@ -1204,27 +1601,84 @@ function tdRunWithFallback_(stageRole, promptText, schema, temperature, override
 function tdActionTestModels_(payload) {
   const cfg = tdGetConfigInternal_();
   const p = payload || {};
+  const dsKey = String(p.deepseekKey || "").trim() || cfg.deepseekKey;
+  const dsUrl = String(p.deepseekApiUrl || "").trim() || cfg.deepseekApiUrl;
+  const dsModel = String(p.deepseekModel || "").trim() || cfg.deepseekModel;
+
+  const nvKey = String(p.nvidiaKey || "").trim() || cfg.nvidiaKey;
+  const nvUrl = String(p.nvidiaApiUrl || "").trim() || cfg.nvidiaApiUrl;
+  const nvModel = String(p.nvidiaModel || "").trim() || cfg.nvidiaModel;
+
   const gKey = String(p.geminiKey || "").trim() || cfg.geminiKey;
   const gPrimary = String(p.geminiModel || "").trim().replace(/^models\//i, "") || cfg.geminiModel;
-  const extKey = String(p.externalKey || "").trim() || cfg.externalKey;
-  const extUrl = String(p.externalApiUrl || "").trim() || cfg.externalApiUrl;
-  const extModel = String(p.externalModel || "").trim() || cfg.externalModel;
 
   const pingPrompt = 'Balas HANYA dengan JSON persis ini: {"ok":true,"status":"ready"}';
   const results = [];
   let recommendedGeminiModel = null;
 
-  // 1. Test Gemini chain
+  // Test DeepSeek + NVIDIA + Gemini utama secara paralel
+  const specs = [];
+  if (!dsKey) {
+    results.push({
+      provider: "deepseek",
+      label: "DeepSeek",
+      model: dsModel,
+      ok: false,
+      latencyMs: 0,
+      message: "API Key DeepSeek belum diisi."
+    });
+  } else {
+    specs.push(tdBuildOpenAiFetchRequest_("deepseek", "DeepSeek", dsKey, dsUrl, dsModel, pingPrompt, 0));
+  }
+
+  if (!nvKey) {
+    results.push({
+      provider: "nvidia",
+      label: "NVIDIA",
+      model: nvModel,
+      ok: false,
+      latencyMs: 0,
+      message: "API Key NVIDIA / OpenRouter belum diisi."
+    });
+  } else {
+    specs.push(tdBuildOpenAiFetchRequest_("nvidia", "NVIDIA", nvKey, nvUrl, nvModel, pingPrompt, 0));
+  }
+
   if (!gKey) {
     results.push({
       provider: "gemini",
+      label: "Gemini",
       model: gPrimary,
       ok: false,
       latencyMs: 0,
       message: "GEMINI_API_KEY belum diisi."
     });
   } else {
-    const gModels = tdBuildGeminiModelList_(gPrimary);
+    specs.push(tdBuildGeminiFetchRequest_(gKey, gPrimary, pingPrompt, null, 0));
+  }
+
+  const parallelRes = tdExecuteParallelSpecs_(specs);
+  parallelRes.forEach(function (r) {
+    if (r.brain === "gemini" && r.ok) {
+      recommendedGeminiModel = r.model;
+    }
+    results.push({
+      provider: r.brain,
+      label: r.label,
+      model: r.model,
+      ok: r.ok,
+      isQuota: Boolean(r.isQuota),
+      latencyMs: r.latencyMs,
+      message: r.ok
+        ? "Aktif & siap dipakai (" + r.latencyMs + " ms)"
+        : (r.isQuota ? "Out of Quota / 429: " : "") + r.error
+    });
+  });
+
+  // Jika Gemini utama gagal, probe model cadangan agar terlihat status quota per model
+  const gemPrimaryRes = parallelRes.find(function (r) { return r.brain === "gemini"; });
+  if (gKey && gemPrimaryRes && !gemPrimaryRes.ok) {
+    const gModels = tdBuildGeminiModelList_(gPrimary).slice(1);
     for (let i = 0; i < gModels.length; i++) {
       const m = gModels[i];
       const t0 = Date.now();
@@ -1233,56 +1687,26 @@ function tdActionTestModels_(payload) {
         const ms = Date.now() - t0;
         results.push({
           provider: "gemini",
+          label: "Gemini (Cadangan)",
           model: m,
           ok: true,
           latencyMs: ms,
           message: "Aktif & siap dipakai (" + ms + " ms)"
         });
         recommendedGeminiModel = m;
-        break; // sudah ketemu model Gemini yang bekerja
+        break;
       } catch (err) {
         const ms = Date.now() - t0;
         results.push({
           provider: "gemini",
+          label: "Gemini (Cadangan)",
           model: m,
           ok: false,
+          isQuota: tdIsQuotaError_(err && err.message, err && err.httpCode),
           latencyMs: ms,
-          message: String(err.message || err)
+          message: String((err && err.message) || err)
         });
       }
-    }
-  }
-
-  // 2. Test External AI (OpenRouter / Nemotron / Groq / DeepSeek)
-  if (!extKey) {
-    results.push({
-      provider: "external",
-      model: extModel,
-      ok: false,
-      latencyMs: 0,
-      message: "API Key External / AI Chat belum diisi."
-    });
-  } else {
-    const t0 = Date.now();
-    try {
-      const resExt = tdCallExternalProvider_(extKey, extUrl, extModel, pingPrompt, 0);
-      const ms = Date.now() - t0;
-      results.push({
-        provider: "external",
-        model: resExt.model || extModel,
-        ok: true,
-        latencyMs: ms,
-        message: "Aktif & siap dipakai (" + ms + " ms)"
-      });
-    } catch (err) {
-      const ms = Date.now() - t0;
-      results.push({
-        provider: "external",
-        model: extModel,
-        ok: false,
-        latencyMs: ms,
-        message: String(err.message || err)
-      });
     }
   }
 
@@ -1359,6 +1783,63 @@ function tdActionStrategist_(payload) {
     required: ["direction", "horizon", "thesis", "edge", "other_side", "invalidation", "news_summary", "key_risks"]
   };
 
+  const cfg = tdGetConfigInternal_();
+  const activeMode = String((payload && payload.mode) || cfg.mode || TD_DEFAULT_MODE).toLowerCase();
+
+  if (activeMode === "triple") {
+    const panelResults = tdRunTriplePanel_(cfg, prompt, schema, 0.3, "");
+    const okBrains = panelResults.filter(function (r) { return r.ok && r.data; });
+    const skippedBrains = panelResults
+      .filter(function (r) { return !r.ok; })
+      .map(function (r) {
+        return { brain: r.brain, label: r.label, model: r.model, isQuota: Boolean(r.isQuota), error: r.error };
+      });
+    const longVotes = okBrains.filter(function (r) {
+      return String(r.data.direction || "").toLowerCase() === "long";
+    }).length;
+    const primaryPlan = Object.assign({}, okBrains[0].data);
+    primaryPlan.direction = longVotes >= Math.ceil(okBrains.length / 2) ? "long" : "neutral";
+    const mergedRisks = [];
+    okBrains.forEach(function (r) {
+      if (Array.isArray(r.data.key_risks)) {
+        r.data.key_risks.forEach(function (k) { mergedRisks.push(k); });
+      }
+    });
+    primaryPlan.key_risks = tdDedupeStrings_(mergedRisks, 5);
+    const geminiSkipped = skippedBrains.find(function (s) { return s.brain === "gemini" && s.isQuota; });
+
+    return {
+      status: "ok",
+      data: {
+        plan: primaryPlan,
+        provider: okBrains.map(function (r) { return r.brain; }).join("+"),
+        model: okBrains.map(function (r) { return r.label + ": " + r.model; }).join(" | "),
+        usedSearch: false,
+        fallbackUsed: skippedBrains.length > 0,
+        geminiQuotaExhausted: Boolean(geminiSkipped),
+        geminiSkipReason: geminiSkipped ? geminiSkipped.error : "",
+        activeBrains: okBrains.map(function (r) {
+          return { brain: r.brain, label: r.label, model: r.model, latencyMs: r.latencyMs };
+        }),
+        skippedBrains: skippedBrains,
+        strategistViews: panelResults.map(function (r) {
+          return {
+            brain: r.brain,
+            label: r.label,
+            model: r.model,
+            ok: r.ok,
+            isQuota: Boolean(r.isQuota),
+            error: r.error || "",
+            plan: r.ok ? r.data : null
+          };
+        }),
+        attemptedErrors: skippedBrains.map(function (s) {
+          return s.label + " (" + s.model + "): " + s.error;
+        })
+      }
+    };
+  }
+
   const resObj = tdRunWithFallback_("strategist", prompt, schema, 0.3, payload && payload.mode);
 
   return {
@@ -1374,14 +1855,158 @@ function tdActionStrategist_(payload) {
   };
 }
 
+function tdAggregateTripleJudge_(panelResults, isAudit, marketMetrics) {
+  const okBrains = panelResults.filter(function (r) { return r.ok && r.data; });
+  const skippedBrains = panelResults
+    .filter(function (r) { return !r.ok; })
+    .map(function (r) {
+      return { brain: r.brain, label: r.label, model: r.model, isQuota: Boolean(r.isQuota), error: r.error };
+    });
+
+  // Conservative verdict consensus across active AI brains
+  const verdictCounts = { GO: 0, "GO SMALLER": 0, "NO-GO": 0 };
+  okBrains.forEach(function (r) {
+    const v = String(r.data.verdict || "NO-GO").toUpperCase();
+    if (verdictCounts[v] !== undefined) verdictCounts[v]++;
+    else verdictCounts["NO-GO"]++;
+  });
+  let consensusVerdict = "GO SMALLER";
+  const n = okBrains.length;
+  if (verdictCounts["NO-GO"] >= Math.ceil(n / 2)) {
+    consensusVerdict = "NO-GO";
+  } else if (verdictCounts["NO-GO"] > 0) {
+    consensusVerdict = "GO SMALLER";
+  } else if (verdictCounts.GO >= Math.ceil(n / 2) && verdictCounts["GO SMALLER"] === 0) {
+    consensusVerdict = "GO";
+  } else if (verdictCounts.GO > verdictCounts["GO SMALLER"]) {
+    consensusVerdict = "GO";
+  }
+
+  const pWinMed = tdMedianNum_(okBrains.map(function (r) { return r.data.p_win; }));
+  const bullJoined = okBrains
+    .map(function (r) { return r.data.bull_case ? "[" + r.label + "] " + r.data.bull_case : ""; })
+    .filter(Boolean)
+    .join(" • ");
+  const bearJoined = okBrains
+    .map(function (r) { return r.data.bear_case ? "[" + r.label + "] " + r.data.bear_case : ""; })
+    .filter(Boolean)
+    .join(" • ");
+  const riskJoined = okBrains
+    .map(function (r) { return r.data.risk_officer_note ? "[" + r.label + "] " + r.data.risk_officer_note : ""; })
+    .filter(Boolean)
+    .join(" • ");
+
+  const allReasons = [];
+  const allPaid = [];
+  const allUnpaid = [];
+  okBrains.forEach(function (r) {
+    if (Array.isArray(r.data.reasons)) r.data.reasons.forEach(function (x) { allReasons.push("[" + r.label + "] " + x); });
+    if (Array.isArray(r.data.paid_risks)) r.data.paid_risks.forEach(function (x) { allPaid.push(x); });
+    if (Array.isArray(r.data.unpaid_risks)) r.data.unpaid_risks.forEach(function (x) { allUnpaid.push(x); });
+  });
+
+  const primary = okBrains[0].data || {};
+  const merged = Object.assign({}, primary);
+  merged.verdict = consensusVerdict;
+  merged.p_win = pWinMed !== null ? Number(pWinMed.toFixed(2)) : Number(primary.p_win) || 0.5;
+  merged.bull_case = bullJoined || primary.bull_case || "";
+  merged.bear_case = bearJoined || primary.bear_case || "";
+  merged.risk_officer_note = riskJoined || primary.risk_officer_note || "";
+  merged.committee_text =
+    "BULL: " + merged.bull_case + " | BEAR: " + merged.bear_case + " | RISK: " + merged.risk_officer_note;
+  merged.reasons = tdDedupeStrings_(allReasons, 6);
+  merged.paid_risks = tdDedupeStrings_(allPaid, 5);
+  merged.unpaid_risks = tdDedupeStrings_(allUnpaid, 5);
+
+  if (isAudit) {
+    const actionPriority = { EXIT: 5, TRIM: 4, HOLD: 3, ADD_AVG_DOWN: 2, ADD_AVG_UP: 1 };
+    const counts = {};
+    okBrains.forEach(function (r) {
+      const act = String(r.data.position_action || "HOLD").toUpperCase();
+      counts[act] = (counts[act] || 0) + 1;
+    });
+    const sortedActs = Object.keys(counts).sort(function (a, b) {
+      if (counts[b] !== counts[a]) return counts[b] - counts[a];
+      return (actionPriority[b] || 0) - (actionPriority[a] || 0);
+    });
+    const chosenAct = sortedActs[0] || "HOLD";
+    merged.position_action = chosenAct;
+    merged.decision = chosenAct === "EXIT" ? "no trade" : "long";
+
+    const stopMed = tdMedianNum_(okBrains.map(function (r) { return r.data.trailing_stop; }));
+    const addMed = tdMedianNum_(okBrains.map(function (r) { return r.data.add_price; }));
+    const t1Med = tdMedianNum_(okBrains.map(function (r) { return r.data.target_1; }));
+    const t2Med = tdMedianNum_(okBrains.map(function (r) { return r.data.target_2; }));
+    const trimMed = tdMedianNum_(okBrains.map(function (r) { return r.data.trim_pct; }));
+    if (stopMed !== null) merged.trailing_stop = Math.round(stopMed);
+    if (addMed !== null) merged.add_price = Math.round(addMed);
+    if (t1Med !== null) merged.target_1 = Math.round(t1Med);
+    if (t2Med !== null) merged.target_2 = Math.round(t2Med);
+    if (trimMed !== null) merged.trim_pct = Math.round(trimMed);
+
+    merged.entry = merged.add_price || (marketMetrics && marketMetrics.last_close) || 0;
+    merged.stop = merged.trailing_stop;
+    merged.target = merged.target_2;
+    merged.avg_down_verdict = okBrains
+      .map(function (r) { return r.data.avg_down_verdict ? "[" + r.label + "] " + r.data.avg_down_verdict : ""; })
+      .filter(Boolean)
+      .join(" ");
+  } else {
+    const longVotes = okBrains.filter(function (r) {
+      return String(r.data.decision || "").toLowerCase() === "long";
+    }).length;
+    merged.decision =
+      consensusVerdict === "NO-GO" || longVotes < Math.ceil(n / 2) ? "no trade" : "long";
+
+    const entryMed = tdMedianNum_(okBrains.map(function (r) { return r.data.entry; }));
+    const stopMed = tdMedianNum_(okBrains.map(function (r) { return r.data.stop; }));
+    const targetMed = tdMedianNum_(okBrains.map(function (r) { return r.data.target; }));
+    if (entryMed !== null) merged.entry = Math.round(entryMed);
+    if (stopMed !== null) merged.stop = Math.round(stopMed);
+    if (targetMed !== null) merged.target = Math.round(targetMed);
+  }
+
+  return {
+    judge: merged,
+    provider: okBrains.map(function (r) { return r.brain; }).join("+"),
+    model: okBrains.map(function (r) { return r.label + ": " + r.model; }).join(" | "),
+    fallbackUsed: skippedBrains.length > 0,
+    activeBrains: okBrains.map(function (r) {
+      return { brain: r.brain, label: r.label, model: r.model, latencyMs: r.latencyMs };
+    }),
+    skippedBrains: skippedBrains,
+    judgeViews: panelResults.map(function (r) {
+      return {
+        brain: r.brain,
+        label: r.label,
+        model: r.model,
+        ok: r.ok,
+        isQuota: Boolean(r.isQuota),
+        error: r.error || "",
+        judge: r.ok ? r.data : null
+      };
+    }),
+    attemptedErrors: skippedBrains.map(function (s) {
+      return s.label + " (" + s.model + "): " + s.error;
+    })
+  };
+}
+
 function tdActionCommitteeJudge_(payload) {
   const symInfo = tdNormalizeSymbol_(payload.symbol);
   const market = (payload && payload.marketData) || tdFetchIdxHistory_(symInfo.base);
   const plan = (payload && payload.plan) || {};
+  const strategistViews = Array.isArray(payload && payload.strategistViews) ? payload.strategistViews : [];
   const capital = Number(payload && payload.capital) || 20000000;
   const analysisMode = String((payload && payload.analysisMode) || "new_trade").toLowerCase();
   const existingPos = payload && payload.existingPosition ? payload.existingPosition : null;
   const isAudit = analysisMode === "audit_position" && existingPos && Number(existingPos.shares) > 0;
+  const cfg = tdGetConfigInternal_();
+  const activeMode = String((payload && payload.mode) || cfg.mode || TD_DEFAULT_MODE).toLowerCase();
+  const skipGeminiReason =
+    payload && payload.geminiQuotaExhausted
+      ? "Gemini Out of Quota di tahap Strategist (" + (payload.geminiSkipReason || "429") + ")"
+      : "";
 
   const newsLines = (market.news || [])
     .map(function (n, idx) { return (idx + 1) + ". " + n.title; })
@@ -1409,7 +2034,13 @@ function tdActionCommitteeJudge_(payload) {
       "POSISI SAHAM USER SAAT INI:\n" + JSON.stringify(existingPos) + "\n\n" +
       "DATA METRIK, FUNDAMENTAL, REGIME IHSG & BACKTEST:\n" + JSON.stringify(compactData) + "\n\n" +
       "HEADLINE BERITA TERBARU:\n" + (newsLines || "(tidak ada berita RSS)") + "\n\n" +
-      "ANALISIS STRATEGIST:\n" + JSON.stringify(plan) + "\n\n" +
+      "ANALISIS STRATEGIST:\n" + JSON.stringify(
+        strategistViews.length
+          ? strategistViews.filter(function (v) { return v.ok; }).map(function (v) {
+              return { ai: v.label, direction: v.plan && v.plan.direction, thesis: v.plan && v.plan.thesis, invalidation: v.plan && v.plan.invalidation };
+            })
+          : plan
+      ) + "\n\n" +
       "Aturan ketat Audit Posisi:\n" +
       "- Jawab langsung pertanyaan inti user: HOLD (biarin aja), ADD_AVG_DOWN (average down terukur), ADD_AVG_UP (tambah saat tren kuat), TRIM (ambil profit/kurangi bobot), atau EXIT (cut loss / keluar penuh)?\n" +
       "- JANGAN anjurkan ADD_AVG_DOWN jika tren masih patah/jatuh tajam tanpa tanda stabilisasi, IHSG sedang DEFENSIVE di bawah SMA200 dengan risiko tinggi, atau bobot sudah mendekati/melewati 20% ekuitas.\n" +
@@ -1459,6 +2090,15 @@ function tdActionCommitteeJudge_(payload) {
       ]
     };
 
+    if (activeMode === "triple") {
+      const panelAudit = tdRunTriplePanel_(cfg, auditPrompt, auditSchema, 0.2, skipGeminiReason);
+      const aggAudit = tdAggregateTripleJudge_(panelAudit, true, market.metrics);
+      return {
+        status: "ok",
+        data: Object.assign({ analysisMode: "audit_position" }, aggAudit)
+      };
+    }
+
     const resAudit = tdRunWithFallback_("judge", auditPrompt, auditSchema, 0.2, payload && payload.mode);
     const outAudit = resAudit.data || {};
     if (!outAudit.committee_text) {
@@ -1491,7 +2131,13 @@ function tdActionCommitteeJudge_(payload) {
     "Total ekuitas trading user: Rp " + capital.toLocaleString("id-ID") + ".\n\n" +
     "DATA METRIK, FUNDAMENTAL, REGIME IHSG & BACKTEST:\n" + JSON.stringify(compactData) + "\n\n" +
     "HEADLINE BERITA TERBARU:\n" + (newsLines || "(tidak ada berita RSS)") + "\n\n" +
-    "RENCANA STRATEGIST:\n" + JSON.stringify(plan) + "\n\n" +
+    "RENCANA STRATEGIST:\n" + JSON.stringify(
+      strategistViews.length
+        ? strategistViews.filter(function (v) { return v.ok; }).map(function (v) {
+            return { ai: v.label, direction: v.plan && v.plan.direction, thesis: v.plan && v.plan.thesis, invalidation: v.plan && v.plan.invalidation };
+          })
+        : plan
+    ) + "\n\n" +
     "Aturan ketat:\n" +
     "- Hanya boleh 'long' atau 'no trade' (IDX ritel long-only).\n" +
     "- Pakai hanya angka dari data di atas. Last close = " + market.metrics.last_close + ", ATR14 = " + market.metrics.atr14 + ".\n" +
@@ -1532,6 +2178,15 @@ function tdActionCommitteeJudge_(payload) {
       "invalidation", "paid_risks", "unpaid_risks", "reasons"
     ]
   };
+
+  if (activeMode === "triple") {
+    const panelRes = tdRunTriplePanel_(cfg, prompt, schema, 0.2, skipGeminiReason);
+    const agg = tdAggregateTripleJudge_(panelRes, false, market.metrics);
+    return {
+      status: "ok",
+      data: Object.assign({ analysisMode: "new_trade" }, agg)
+    };
+  }
 
   const resObj = tdRunWithFallback_("judge", prompt, schema, 0.2, payload && payload.mode);
   const out = resObj.data || {};
