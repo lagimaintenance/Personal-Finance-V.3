@@ -17,11 +17,12 @@ export function getMonthEndMsFromYm(ym) {
 }
 
 export function getEndOfPreviousMonthMs(refDate = new Date()) {
-  const d = refDate instanceof Date ? refDate : new Date();
-  const prev = new Date(d.getFullYear(), d.getMonth(), 0);
-  const y = prev.getFullYear();
-  const mo = String(prev.getMonth() + 1).padStart(2, "0");
-  const dd = String(prev.getDate()).padStart(2, "0");
+  const ms = refDate instanceof Date ? refDate.getTime() : Number(refDate) || Date.now();
+  const wibNow = new Date(ms + 7 * 3600 * 1000);
+  const prev = new Date(Date.UTC(wibNow.getUTCFullYear(), wibNow.getUTCMonth(), 0));
+  const y = prev.getUTCFullYear();
+  const mo = String(prev.getUTCMonth() + 1).padStart(2, "0");
+  const dd = String(prev.getUTCDate()).padStart(2, "0");
   return new Date(`${y}-${mo}-${dd}T23:59:59+07:00`).getTime();
 }
 
@@ -29,6 +30,7 @@ export function formatAnchorShortLabel(ms) {
   const n = Number(ms);
   if (!Number.isFinite(n) || n <= 0) return "-";
   return new Date(n).toLocaleDateString("id-ID", {
+    timeZone: "Asia/Jakarta",
     day: "2-digit",
     month: "short",
     year: "numeric"
@@ -36,12 +38,14 @@ export function formatAnchorShortLabel(ms) {
 }
 
 export function toLocalDateTimeValueFromMs(ms) {
-  const d = ms ? new Date(Number(ms)) : new Date();
+  const n = ms ? Number(ms) : Date.now();
+  if (!Number.isFinite(n)) return "";
+  const d = new Date(n + 7 * 3600 * 1000);
   if (Number.isNaN(d.getTime())) return "";
   const pad = (v) => String(v).padStart(2, "0");
-  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(
-    d.getHours()
-  )}:${pad(d.getMinutes())}`;
+  return `${d.getUTCFullYear()}-${pad(d.getUTCMonth() + 1)}-${pad(d.getUTCDate())}T${pad(
+    d.getUTCHours()
+  )}:${pad(d.getUTCMinutes())}`;
 }
 
 export function isCreditCardTx(tx) {
@@ -57,6 +61,14 @@ export function isCashOnlyTx(tx) {
   if (!tx) return false;
   const src = String(tx.source || "").toLowerCase().trim();
   return /\btunai\b|\bcash\s*only\b|\bdompet\b/.test(src);
+}
+
+export function isRdnOnlyTx(tx) {
+  if (!tx) return false;
+  const srcLower = String(tx.source || "").toLowerCase().trim();
+  const refUpper = String(tx.ref_no || "").toUpperCase().trim();
+  if (/stockbit\s*withdrawal/i.test(srcLower) || /^SB_WD_/.test(refUpper)) return false;
+  return /\bstockbit\s*rdn\b|\bstockbit\s*dividend\b|^rdn$/i.test(srcLower) || /^DIV_/.test(refUpper);
 }
 
 /**
@@ -76,10 +88,17 @@ export function getTxSourceBadge(tx) {
     return { code: "CC", label: "CC", title: detail, variant: "cc" };
   }
 
-  if (
-    /stockbit|\brdn\b/i.test(srcLower) ||
-    /^(SB_WD_|DIV_)/.test(refUpper)
-  ) {
+  // Pencairan RDN -> Rekening BCA masuk sebagai mutasi RK BCA
+  if (/stockbit\s*withdrawal/i.test(srcLower) || /^SB_WD_/.test(refUpper)) {
+    return {
+      code: "RK",
+      label: "RK",
+      title: rawSrc || "Rekening BCA (Withdraw RDN)",
+      variant: "rk"
+    };
+  }
+
+  if (/stockbit|\brdn\b/i.test(srcLower) || /^DIV_/.test(refUpper)) {
     return { code: "RDN", label: "RDN", title: rawSrc || "RDN Stockbit", variant: "rdn" };
   }
 
@@ -121,14 +140,15 @@ export function sourceCodeToCanonicalValue(code) {
 export function isDepositRdnTx(tx, accountSettings = null) {
   if (!tx) return false;
   if (Number(tx.type) !== 0) return false;
-  if (isCreditCardTx(tx) || isCashOnlyTx(tx)) return false;
+  if (isCreditCardTx(tx) || isCashOnlyTx(tx) || isRdnOnlyTx(tx)) return false;
   const d = String(tx.desc || "").toLowerCase();
   if (!d) return false;
   if (/^biaya\s+transfer|^biaya\s+bi-fast|^biaya\s+adm/i.test(d)) return false;
   if (/\bbibit\b|\bbareksa\b|\breksa\s*dana\b/i.test(d)) return false;
   const rdnAcc = String(accountSettings?.rdn_account_no || "").replace(/\D/g, "");
   if (rdnAcc && d.replace(/[\s-]/g, "").includes(rdnAcc)) return true;
-  return /deposit\s+rdn|\brdn\b|\bstockbit\b|rekening\s+dana\s+nasabah/i.test(d);
+  if (/deposit\s+rdn|top\s*up\s+rdn|setor\s+rdn|rekening\s+dana\s+nasabah/i.test(d)) return true;
+  return Number(tx.id_category) === 42 && /\brdn\b|\bstockbit\b/i.test(d);
 }
 
 export function isWithdrawRdnTx(tx, accountSettings = null) {
@@ -146,6 +166,9 @@ export function parseStockTxDateInfo(rawDateStr) {
   }
   const s = String(rawDateStr || "").trim();
   if (!s) return { ms: 0, hasTime: false };
+  if (/^\d{12,14}$/.test(s)) {
+    return { ms: Number(s), hasTime: true };
+  }
   const dmyTime = s.match(/^(\d{1,2})[\/-](\d{1,2})[\/-](\d{4})\s+(\d{1,2}):(\d{2})/);
   if (dmyTime) {
     const ms = new Date(
@@ -283,7 +306,7 @@ export function computeLiveCashState({
     (transactions || []).forEach((tx) => {
       const dt = Number(tx.date) || 0;
       if (dt <= a.anchor_date_ms) return;
-      if (isCreditCardTx(tx) || isCashOnlyTx(tx)) return;
+      if (isCreditCardTx(tx) || isCashOnlyTx(tx) || isRdnOnlyTx(tx)) return;
       const amt = Number(tx.amount) || 0;
       if (amt <= 0) return;
       if (Number(tx.type) === 1) inflow += amt;

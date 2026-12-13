@@ -567,6 +567,7 @@ function upsertCategoryRulesBatch_(ss, entries) {
     }
   }
 
+  const settings = readSettings_(ss);
   const toAppend = [];
   const inBatchIdx = {};
   entries.forEach(en => {
@@ -574,7 +575,7 @@ function upsertCategoryRulesBatch_(ss, entries) {
     const tp = Number(en.tx_type) === 1 ? 1 : 0;
     const cid = Number(en.id_category || 0);
     const cname = String(en.category_name || "");
-    if (!kw || !cid || cid === 39 || cid === 40 || cid === 41 || isAmbiguousRuleKeyword_(kw, readSettings_(ss))) return;
+    if (!kw || !cid || cid === 39 || cid === 40 || cid === 41 || isAmbiguousRuleKeyword_(kw, settings)) return;
     const mapKey = kw + "|" + tp;
     const rowValues = [kw, tp, cid, cname, nowStr];
     if (inBatchIdx[mapKey] !== undefined) {
@@ -690,7 +691,7 @@ function readLatestCashPosition_(ss) {
   const idxKet = headers.indexOf("keterangan") !== -1 ? headers.indexOf("keterangan") : 4;
   const idxRdn = headers.indexOf("cash_rdn");
 
-  let bestRow = allVals[lastRow - 1];
+  let bestRow = null;
   let bestTs = -1;
   let latestValidRdn = null;
   let latestRdnTs = -1;
@@ -716,6 +717,7 @@ function readLatestCashPosition_(ss) {
       bestRow = r;
     }
   }
+  if (!bestRow) bestRow = allVals[lastRow - 1];
 
   const saldoBca = Number(bestRow[idxBca]) || 0;
   const tagihanCc = Number(bestRow[idxCc]) || 0;
@@ -935,6 +937,7 @@ function batchUpdateTransactions_(ss, updates) {
   const catNameById = {};
   cats.forEach(c => { catNameById[Number(c._id)] = c.NAME; });
 
+  const settings = readSettings_(ss);
   const learnedRules = [];
   let updatedCount = 0;
 
@@ -986,7 +989,7 @@ function batchUpdateTransactions_(ss, updates) {
 
     // Forward-only learning: hanya pelajari merchant spesifik (otomatis blokir "rifqi hasperi" & transfer umum)
     if (u.id_category !== undefined && nextCat !== oldCat && nextCat !== 39 && nextCat !== 40 && nextCat !== 41) {
-      const kw = extractRuleKeyword_(nextDesc, readSettings_(ss));
+      const kw = extractRuleKeyword_(nextDesc, settings);
       if (kw) {
         learnedRules.push({
           keyword: kw,
@@ -1185,11 +1188,11 @@ function appendTransactions_(ss, items) {
 
     let matchedEx = null;
     if (!forceInsert) {
+      // Pass 1: High-Confidence Tiers 1-4 (Ref, Counterparty, Unique Amount, Hundreds)
       for (let j = 0; j < existingPool.length; j++) {
         const ex = existingPool[j];
         if (ex.consumed) continue;
 
-        // 1. Exact ref_no
         if (refNo && ex.refNo && refNo === ex.refNo) {
           matchedEx = ex;
           break;
@@ -1203,25 +1206,31 @@ function appendTransactions_(ss, items) {
         const dayDiff = Math.min(diff1, diff2);
         if (dayDiff > 3) continue;
 
-        // 2. Nominal + Tanggal (±2 hari) + Lawan transaksi cocok
         if (dayDiff <= 2 && hasCounterpartyOverlap_(itDesc, ex.desc)) {
           matchedEx = ex;
           break;
         }
-        // 3. Digit akhir unik (ratusan non-500, puluhan, satuan, sen) dalam ±3 hari
         if (specificity === "ULTRA_UNIQUE" && dayDiff <= 3) {
           matchedEx = ex;
           break;
         }
-        // 4. Ratusan kelipatan 500 dalam ±1 hari
         if (specificity === "HUNDREDS_500" && dayDiff <= 1) {
           matchedEx = ex;
           break;
         }
-        // 5. Tanggal sama persis + nominal sama (mencegah lebih baik)
-        if (dayDiff === 0) {
-          matchedEx = ex;
-          break;
+      }
+      // Pass 2: Same-day exact amount fallback only if Pass 1 found nothing
+      if (!matchedEx) {
+        for (let j = 0; j < existingPool.length; j++) {
+          const ex = existingPool[j];
+          if (ex.consumed || ex.type !== itType || !isAmountSame_(itAmount, ex.amount)) continue;
+          if (ex.dayIndex === null || itDay === null) continue;
+          const diff1 = Math.abs(itDay - ex.dayIndex);
+          const diff2 = itActualDay !== null ? Math.abs(itActualDay - ex.dayIndex) : 9999;
+          if (Math.min(diff1, diff2) === 0) {
+            matchedEx = ex;
+            break;
+          }
         }
       }
     }
@@ -1247,8 +1256,7 @@ function appendTransactions_(ss, items) {
     if (idxAlloc !== -1) {
       let allocVal = normalizeAllocationServer_(it.allocation);
       if (!allocVal && itType === 0) {
-        const itMs = Number(it.date || Date.now());
-        allocVal = resolveContextAllocationServer_(activeSession, itMs, Number(it.id_category || 39), itDesc);
+        allocVal = resolveContextAllocationServer_(activeSession, safeItDateMs, Number(it.id_category || 39), itDesc);
       }
       rowArr[idxAlloc] = allocVal === "SELF" ? "" : allocVal;
     }
@@ -1291,10 +1299,13 @@ function deleteSingleTransaction_(ss, txId) {
   if (!sheet) return { status: "error", message: "Sheet TRANSACT tidak ditemukan." };
   const lastRow = sheet.getLastRow();
   if (lastRow < 2) return { status: "error", message: "Data kosong." };
+  const headers = sheet.getRange(1, 1, 1, Math.max(sheet.getLastColumn(), 1)).getValues()[0].map(h => String(h || "").trim().toLowerCase());
+  const idxId = headers.indexOf("_id");
+  const idCol = idxId !== -1 ? idxId + 1 : 1;
 
-  const ids = sheet.getRange(2, 1, lastRow - 1, 1).getValues();
+  const ids = sheet.getRange(2, idCol, lastRow - 1, 1).getValues();
   for (let i = 0; i < ids.length; i++) {
-    if (String(ids[i][0]).trim() === txId) {
+    if (String(ids[i][0]).trim() === String(txId).trim()) {
       sheet.deleteRow(i + 2);
       return { status: "ok", message: "Transaksi #" + txId + " dihapus." };
     }
@@ -1307,6 +1318,9 @@ function batchDeleteTransactions_(ss, idList) {
   if (!sheet) return { status: "error", message: "Sheet TRANSACT tidak ditemukan." };
   const lastRow = sheet.getLastRow();
   if (lastRow < 2) return { status: "error", message: "Data kosong." };
+  const headers = sheet.getRange(1, 1, 1, Math.max(sheet.getLastColumn(), 1)).getValues()[0].map(h => String(h || "").trim().toLowerCase());
+  const idxId = headers.indexOf("_id");
+  const idCol = idxId !== -1 ? idxId + 1 : 1;
 
   const targetSet = {};
   (idList || []).forEach(id => {
@@ -1314,7 +1328,7 @@ function batchDeleteTransactions_(ss, idList) {
     if (k) targetSet[k] = true;
   });
 
-  const ids = sheet.getRange(2, 1, lastRow - 1, 1).getValues();
+  const ids = sheet.getRange(2, idCol, lastRow - 1, 1).getValues();
   const rowsToDelete = [];
   const deletedIds = [];
   for (let i = 0; i < ids.length; i++) {
@@ -2615,11 +2629,11 @@ function addCashTransfer_(ss, payload) {
 
   const existing = readCashTransfers_(ss);
   const existingRefs = {};
-  const existingDayAmts = {};
+  const existingTransfers = [];
   existing.forEach(e => {
     if (e.ref_no) existingRefs[e.ref_no] = true;
-    const dayKey = String(Math.floor((e.date_ms + 7 * 3600 * 1000) / 86400000));
-    existingDayAmts[e.kind + "|" + dayKey + "|" + e.amount] = true;
+    const dayKey = Math.floor((e.date_ms + 7 * 3600 * 1000) / 86400000);
+    existingTransfers.push({ kind: e.kind, dayKey: dayKey, amount: e.amount });
   });
 
   const toAppend = [];
@@ -2629,11 +2643,16 @@ function addCashTransfer_(ss, payload) {
     const amt = Math.round(Number(it.amount) || 0);
     if (amt <= 0) return;
     const refNo = String(it.ref_no || ("CF_" + dtMs + "_" + amt)).trim();
-    const dayKey = String(Math.floor((dtMs + 7 * 3600 * 1000) / 86400000));
+    const dayKey = Math.floor((dtMs + 7 * 3600 * 1000) / 86400000);
 
-    if (existingRefs[refNo] || existingDayAmts[kind + "|" + dayKey + "|" + amt]) return;
+    const dupByRef = Boolean(existingRefs[refNo]);
+    const dupByWindow = existingTransfers.some(ex => {
+      if (ex.kind !== kind || Math.abs(ex.amount - amt) >= 5) return false;
+      return Math.abs(ex.dayKey - dayKey) <= (kind === "CC_PAYMENT" ? 3 : 0);
+    });
+    if (dupByRef || dupByWindow) return;
     existingRefs[refNo] = true;
-    existingDayAmts[kind + "|" + dayKey + "|" + amt] = true;
+    existingTransfers.push({ kind: kind, dayKey: dayKey, amount: amt });
 
     const dateStr = Utilities.formatDate(new Date(dtMs), "Asia/Jakarta", "dd/MM/yyyy HH:mm") + " WIB";
     toAppend.push([
@@ -2746,14 +2765,22 @@ function isCashOnlyTxServer_(tx) {
   return /\btunai\b|\bcash\s*only\b|\bdompet\b/i.test(String(tx.source || ""));
 }
 
+function isRdnOnlyTxServer_(tx) {
+  const srcLower = String(tx.source || "").toLowerCase().trim();
+  const refUpper = String(tx.ref_no || "").toUpperCase().trim();
+  if (/stockbit\s*withdrawal/i.test(srcLower) || /^SB_WD_/.test(refUpper)) return false;
+  return /\bstockbit\s*rdn\b|\bstockbit\s*dividend\b|^rdn$/i.test(srcLower) || /^DIV_/.test(refUpper);
+}
+
 function isDepositRdnTxServer_(tx, settings) {
-  if (Number(tx.type) !== 0 || isCcTxServer_(tx) || isCashOnlyTxServer_(tx)) return false;
+  if (Number(tx.type) !== 0 || isCcTxServer_(tx) || isCashOnlyTxServer_(tx) || isRdnOnlyTxServer_(tx)) return false;
   const d = String(tx.desc || "").toLowerCase();
   if (!d || /^biaya\s+transfer|^biaya\s+bi-fast|^biaya\s+adm/i.test(d)) return false;
   if (/\bbibit\b|\bbareksa\b|\breksa\s*dana\b/i.test(d)) return false;
   const rdnAcc = String((settings && settings.rdn_account_no) || "").replace(/\D/g, "");
   if (rdnAcc && d.replace(/[\s-]/g, "").indexOf(rdnAcc) !== -1) return true;
-  return /deposit\s+rdn|\brdn\b|\bstockbit\b|rekening\s+dana\s+nasabah/i.test(d);
+  if (/deposit\s+rdn|top\s*up\s+rdn|setor\s+rdn|rekening\s+dana\s+nasabah/i.test(d)) return true;
+  return Number(tx.id_category) === 42 && /\brdn\b|\bstockbit\b/i.test(d);
 }
 
 function isWithdrawRdnTxServer_(tx, settings) {
@@ -2778,7 +2805,7 @@ function computeLiveCashPositionServer_(anchors, fallbackPos, transactions, stoc
     let delta = 0;
     txs.forEach(tx => {
       const dt = Number(tx.date) || 0;
-      if (dt <= ms || isCcTxServer_(tx) || isCashOnlyTxServer_(tx)) return;
+      if (dt <= ms || isCcTxServer_(tx) || isCashOnlyTxServer_(tx) || isRdnOnlyTxServer_(tx)) return;
       const amt = Number(tx.amount) || 0;
       delta += Number(tx.type) === 1 ? amt : -amt;
     });

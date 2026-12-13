@@ -644,7 +644,7 @@ export default function TransactionsTab({
   );
 
   const expenseCategories = useMemo(
-    () => selectableCategories.filter((c) => Number(c.TYPE) === 0),
+    () => selectableCategories.filter((c) => Number(c.TYPE) === 0 && Number(c._id) !== 42),
     [selectableCategories]
   );
 
@@ -974,7 +974,7 @@ export default function TransactionsTab({
       const next = !prev;
       if (next) {
         setDraftCategories(
-          selectableCategories
+          (categories || [])
             .map((c) => ({ _id: Number(c._id), NAME: String(c.NAME || ""), TYPE: Number(c.TYPE) === 1 ? 1 : 0 }))
             .sort((a, b) => a._id - b._id)
         );

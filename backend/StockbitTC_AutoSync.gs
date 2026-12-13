@@ -46,10 +46,13 @@ function rapikanDatabaseDanSyncLive() {
   return withTcLock_(function () {
     const ss = getTargetSpreadsheet_();
     const ownerCfg = getTcOwnerSettings_(ss);
-    PropertiesService.getScriptProperties().setProperty("LATEST_OFFICIAL_SOA_YM", ownerCfg.defaultAnchorSoaYm);
+    const props = PropertiesService.getScriptProperties();
+    const savedAnchor = props.getProperty("LATEST_OFFICIAL_SOA_YM") || "";
+    const activeAnchor = savedAnchor > ownerCfg.defaultAnchorSoaYm ? savedAnchor : ownerCfg.defaultAnchorSoaYm;
+    props.setProperty("LATEST_OFFICIAL_SOA_YM", activeAnchor);
 
     repairAndDeduplicateStockTransactions_(ss);
-    cleanAndDeduplicateStockPortfolio_(ss, ownerCfg.defaultAnchorSoaYm);
+    cleanAndDeduplicateStockPortfolio_(ss, activeAnchor);
     const res = syncStockbitTradeConfirmationsInternal_(ss, 45, true);
     const txReport = repairAndDeduplicateStockTransactions_(ss);
     rebuildLivePortfolioFromAnchor_(ss);
@@ -237,7 +240,7 @@ function syncStockbitTradeConfirmationsInternal_(ss, days, forceRescanMessages) 
         ? `TC Stockbit (${trades[0].dateStr}): ${trades.map(t => `${t.side} ${t.symbol} ${t.lot} lot${t.fills > 1 ? ` [${t.fills} fills]` : ""}`).join(", ")}`
         : `TC Stockbit (${trades[0].dateStr}): sudah sinkron`;
 
-      if (!processedMsgIds.has(msgId)) {
+      if (!processedMsgIds.has(msgId) && (parsed.reconciled || touchedRefs.length > 0)) {
         appendEmailLog_(logSheet, msgId, touchedRefs.join(","), "STOCK_TC", summaryNote, Math.round(totalAmt));
         processedMsgIds.add(msgId);
       }
@@ -260,7 +263,7 @@ function parseStockbitTradeConfirmation_(text) {
   const dateStr = mDate[1];
   const [dd, mm, yyyy] = dateStr.split("/").map(n => parseInt(n, 10));
   const periodStr = `${BULAN_ID_TC[mm - 1]} ${yyyy}`;
-  const periodTs = new Date(yyyy, mm - 1, 1).getTime();
+  const periodTs = new Date(`${yyyy}-${String(mm).padStart(2, "0")}-01T00:00:00+07:00`).getTime();
 
   const numDecPat = "(?:\\d{1,3}(?:[,.]\\d{3})+|\\d+)\\.\\d{2}";
   const costRe = new RegExp(`Total\\s+Cost[\\s:]+(${numDecPat})\\s+(${numDecPat})`, "i");
@@ -281,7 +284,7 @@ function parseStockbitTradeConfirmation_(text) {
   if (mEnd) sec = sec.slice(0, mEnd.index);
 
   const rowRe = new RegExp(
-    `\\b(\\d{6,8})\\s+(RG|NG|TN|UH)\\s+([A-Z]{4})\\b[\\s\\S]*?\\s+([\\d,.]+)\\s+(${numDecPat})\\s+(${numDecPat})\\s+(${numDecPat})\\s+(${numDecPat})`,
+    `\\b(\\d{6,8})\\s+(RG|NG|TN|UH)\\s+([A-Z]{4})\\b(?:(?!\\b\\d{6,8}\\s+(?:RG|NG|TN|UH)\\b)[\\s\\S])*?\\s+([\\d,.]+)\\s+(${numDecPat})\\s+(${numDecPat})\\s+(${numDecPat})\\s+(${numDecPat})`,
     "g"
   );
 
@@ -357,8 +360,12 @@ function upsertStockTransactionSafe_(ss, tr) {
       const exDesc = String(existing[i][3] || "");
       const exAmt = Number(existing[i][4]) || 0;
 
-      const sameRef = exDesc.indexOf(tr.ref) !== -1 && exDesc.indexOf(tr.symbol) !== -1;
-      const sameSem = exDate === tr.dateStr && exCat === category && exDesc.indexOf(tr.symbol) !== -1 && Math.abs(exAmt - tr.net) < 2;
+      const exRefM = exDesc.match(/(?:TC\s+|SOA\s+)?Ref:\s*([A-Z0-9_-]+)/i);
+      const exRef = exRefM ? exRefM[1].toUpperCase() : "";
+      const trRefUpper = String(tr.ref || "").toUpperCase();
+      const sameRef = Boolean(trRefUpper && exDesc.toUpperCase().indexOf(trRefUpper) !== -1 && exDesc.indexOf(tr.symbol) !== -1);
+      const distinctRefs = Boolean(trRefUpper && exRef && exRef !== trRefUpper);
+      const sameSem = !distinctRefs && exDate === tr.dateStr && exCat === category && exDesc.indexOf(tr.symbol) !== -1 && Math.abs(exAmt - tr.net) < 2;
 
       if (sameRef) {
         if (Math.abs(exAmt - tr.net) >= 2 || exDesc.indexOf("TC Ref:") === -1) {
@@ -405,7 +412,9 @@ function repairAndDeduplicateStockTransactions_(ss) {
       const mD = dStr.match(/^(\d{2})\/(\d{2})\/(\d{4})$/);
       if (mD) {
         const dd = parseInt(mD[1], 10), mm = parseInt(mD[2], 10), yy = parseInt(mD[3], 10);
-        if (yy === pY && mm !== pM && dd === pM && mm >= 1 && mm <= 12) {
+        // Only fix Sheets MM/DD swaps when it isn't a normal cross-month T+2 boundary
+        const isAdjacentNextMonth = (pM === 12 ? mm === 1 : mm === pM + 1) && dd <= 3;
+        if (yy === pY && mm !== pM && dd === pM && mm >= 1 && mm <= 12 && !isAdjacentNextMonth) {
           dStr = `${String(mm).padStart(2, "0")}/${String(dd).padStart(2, "0")}/${yy}`;
           flippedFixed++;
         }
@@ -447,9 +456,9 @@ function repairAndDeduplicateStockTransactions_(ss) {
 
     const isDiv = /dividen/i.test(item.cat) || /\bDividend\s+[A-Z]{4}\b/i.test(item.desc);
     const sig = isTrade && item.sym
-      ? `TRD|${item.dStr}|${item.cat.toLowerCase()}|${item.sym}|${Math.round(item.amt)}`
+      ? `TRD|${item.dStr}|${item.cat.toLowerCase()}|${item.sym}|${item.ref || "NOREF"}|${Math.round(item.amt)}`
       : isDiv
-        ? `DIV|${item.dStr}|${Math.round(item.amt)}`
+        ? `DIV|${item.dStr}|${item.sym || "GEN"}|${Math.round(item.amt)}`
         : `OTH|${item.dStr}|${item.cat.toLowerCase()}|${item.desc.toLowerCase()}|${Math.round(item.amt)}`;
 
     if (seenSigs.has(sig)) return;
@@ -591,7 +600,8 @@ function rebuildLivePortfolioFromAnchor_(ss) {
       const mD = dStr.match(/^(\d{2})\/(\d{2})\/(\d{4})$/);
       if (mD) {
         const dd = parseInt(mD[1], 10), mm = parseInt(mD[2], 10), yy = parseInt(mD[3], 10);
-        if (yy === pY && mm !== pM && dd === pM && mm >= 1 && mm <= 12) {
+        const isAdjacentNextMonth = (pM === 12 ? mm === 1 : mm === pM + 1) && dd <= 3;
+        if (yy === pY && mm !== pM && dd === pM && mm >= 1 && mm <= 12 && !isAdjacentNextMonth) {
           dStr = `${String(mm).padStart(2, "0")}/${String(dd).padStart(2, "0")}/${yy}`;
         }
       }
@@ -603,6 +613,21 @@ function rebuildLivePortfolioFromAnchor_(ss) {
     const cat = String(r[2] || "").trim();
     const desc = String(r[3] || "").trim();
     const amount = Number(r[4]) || 0;
+    if (/^(Beli|Jual|Redeem)\s+Obligasi$/i.test(cat)) {
+      const mb = desc.match(/^(?:BUY|SELL|Bond\s+Redemption)\s+([A-Z0-9]+)\s+([\d,.]+)/i);
+      if (mb) {
+        const bCode = "OBL:" + mb[1].toUpperCase();
+        const bUnit = parseTcNumber_(mb[2]);
+        const isBuyB = /^Beli/i.test(cat);
+        if (bUnit > 0) {
+          postAnchorTrades.push({
+            dStr, txYm, ts: dmyToTs_(dStr), side: isBuyB ? "BUY" : "SELL", symbol: bCode,
+            isBond: true, qty: bUnit, price: 0, gross: amount, net: amount
+          });
+        }
+      }
+      return;
+    }
     if (!/^(Beli|BUY|Jual|SELL)$/i.test(cat)) return;
 
     const m = desc.match(/^(Beli|Jual)\s+saham\s+([A-Z]{4})\s*[—\-–]\s*([\d,]+)\s*lembar\s*@\s*Rp\.?\s*([\d,.]+)/i);
@@ -620,7 +645,7 @@ function rebuildLivePortfolioFromAnchor_(ss) {
       if (seenRefs.has(rk)) return;
       seenRefs.add(rk);
     }
-    const sig = dStr + "|" + side + "|" + sym + "|" + qty + "|" + Math.round(amount);
+    const sig = dStr + "|" + side + "|" + sym + "|" + (ref || "NOREF") + "|" + qty + "|" + Math.round(amount);
     if (seenSigs.has(sig)) return;
     seenSigs.add(sig);
 
@@ -644,22 +669,35 @@ function rebuildLivePortfolioFromAnchor_(ss) {
         const newBuyVal = Math.round(h.buy_value + tr.net);
         h.qty = newQty;
         h.buy_value = newBuyVal;
-        h.avg_price = round2_(newBuyVal / newQty);
-        h.last_price = tr.price;
+        if (tr.isBond) {
+          h.market_value = Math.round((h.market_value || 0) + tr.net);
+        } else {
+          h.avg_price = round2_(newBuyVal / newQty);
+          h.last_price = tr.price;
+        }
       } else {
         const buyVal = Math.round(tr.net);
         holdingsMap[tr.symbol] = {
-          symbol: tr.symbol, qty: tr.qty, avg_price: round2_(buyVal / tr.qty),
-          last_price: tr.price, buy_value: buyVal, market_value: Math.round(tr.qty * tr.price)
+          symbol: tr.symbol, qty: tr.qty,
+          avg_price: tr.isBond ? 100 : round2_(buyVal / tr.qty),
+          last_price: tr.isBond ? 100 : tr.price,
+          buy_value: buyVal,
+          market_value: tr.isBond ? buyVal : Math.round(tr.qty * tr.price)
         };
       }
     } else if (tr.side === "SELL" && h) {
       const newQty = h.qty - tr.qty;
       if (newQty <= 0) delete holdingsMap[tr.symbol];
       else {
+        const ratio = h.qty > 0 ? newQty / h.qty : 0;
         h.qty = newQty;
-        h.buy_value = Math.round(newQty * h.avg_price);
-        h.last_price = tr.price;
+        if (tr.isBond) {
+          h.buy_value = Math.round(h.buy_value * ratio);
+          h.market_value = Math.round(h.market_value * ratio);
+        } else {
+          h.buy_value = Math.round(newQty * h.avg_price);
+          h.last_price = tr.price;
+        }
       }
     }
   });
@@ -668,7 +706,7 @@ function rebuildLivePortfolioFromAnchor_(ss) {
 
   const [ly, lm] = liveYm.split("-").map(n => parseInt(n, 10));
   const livePeriodLabel = `${BULAN_ID_TC[lm - 1]} ${ly} (Live)`;
-  const liveTs = new Date(ly, lm - 1, 1).getTime();
+  const liveTs = new Date(`${ly}-${String(lm).padStart(2, "0")}-01T00:00:00+07:00`).getTime();
 
   const liveList = Object.values(holdingsMap).filter(h => h.qty > 0);
   liveList.forEach(h => {
@@ -764,11 +802,7 @@ function rebuildLivePortfolioFromAnchor_(ss) {
   postSoaMfEvents.forEach(ev => {
     const cleanTarget = normalizeBibitFundKey_(ev.fundName);
     const targetSym = ("RD:" + ev.fundName).toUpperCase();
-    let matchedKey = Object.keys(liveMfMap).find(k => normalizeBibitFundKey_(k) === cleanTarget)
-      || Object.keys(liveMfMap).find(k => {
-        const nk = normalizeBibitFundKey_(k);
-        return nk.indexOf(cleanTarget) !== -1 || cleanTarget.indexOf(nk) !== -1;
-      });
+    let matchedKey = Object.keys(liveMfMap).find(k => normalizeBibitFundKey_(k) === cleanTarget);
 
     if (ev.side === "BUY") {
       if (matchedKey) {
@@ -958,6 +992,8 @@ function formatDateCellToDmy_(val) {
   const s = String(val || "").trim();
   const dmy = s.match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})$/);
   if (dmy) return `${String(dmy[1]).padStart(2, "0")}/${String(dmy[2]).padStart(2, "0")}/${dmy[3]}`;
+  const ymd = s.match(/^(\d{4})-(\d{1,2})-(\d{1,2})/);
+  if (ymd) return `${String(ymd[3]).padStart(2, "0")}/${String(ymd[2]).padStart(2, "0")}/${ymd[1]}`;
   return s;
 }
 
@@ -970,7 +1006,7 @@ function dmyToYm_(dmyStr) {
 function dmyToTs_(dmyStr) {
   const m = String(dmyStr || "").match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})$/);
   if (!m) return 0;
-  return new Date(parseInt(m[3], 10), parseInt(m[2], 10) - 1, parseInt(m[1], 10), 12, 0, 0).getTime();
+  return new Date(`${m[3]}-${String(m[2]).padStart(2, "0")}-${String(m[1]).padStart(2, "0")}T12:00:00+07:00`).getTime();
 }
 
 function formatYmToFullLabel_(ym) {
@@ -1116,13 +1152,13 @@ function parseStockbitDividendEmail_(msg, ss) {
 function extractDividendFields_(htmlBody, plainBody) {
   const map = {};
 
-  // 1. Parse HTML table rows (<tr><td>Label</td><td>Value</td></tr>)
+  // 1. Parse leaf HTML table rows (never span outer layout tables)
   if (htmlBody) {
-    const trRe = /<tr[^>]*>([\s\S]*?)<\/tr>/gi;
+    const trRe = /<tr[^>]*>((?:(?!<tr\b|<table\b)[\s\S])*?)<\/tr>/gi;
     let trM;
     while ((trM = trRe.exec(htmlBody)) !== null) {
       const cells = [];
-      const tdRe = /<t[dh][^>]*>([\s\S]*?)<\/t[dh]>/gi;
+      const tdRe = /<t[dh][^>]*>((?:(?!<t[dh]\b|<table\b)[\s\S])*?)<\/t[dh]>/gi;
       let tdM;
       while ((tdM = tdRe.exec(trM[1])) !== null) {
         const txt = tdM[1]
@@ -1197,8 +1233,8 @@ function parseDividendNum_(raw) {
     }
   } else if (hasDot) {
     const parts = s.split(".");
-    if (parts[parts.length - 1].length === 3) {
-      s = s.replace(/\./g, "");
+    if (parts.length > 2) {
+      s = parts.slice(0, -1).join("") + "." + parts[parts.length - 1];
     }
   }
   const n = parseFloat(s.replace(/[^0-9.\-]/g, ""));
@@ -1207,18 +1243,30 @@ function parseDividendNum_(raw) {
 
 function parseDividendPayDate_(rawDate, fallbackDate) {
   const s = String(rawDate || "").trim();
-  // YYYY-MM-DD (format resmi Stockbit: "2026-11-16")
   const mIso = s.match(/^(\d{4})[-/](\d{1,2})[-/](\d{1,2})/);
   if (mIso) {
     return new Date(`${mIso[1]}-${String(mIso[2]).padStart(2, "0")}-${String(mIso[3]).padStart(2, "0")}T12:00:00+07:00`);
   }
-  // DD/MM/YYYY or DD-MM-YYYY
   const mDmy = s.match(/^(\d{1,2})[-/](\d{1,2})[-/](\d{4})/);
   if (mDmy) {
     return new Date(`${mDmy[3]}-${String(mDmy[2]).padStart(2, "0")}-${String(mDmy[1]).padStart(2, "0")}T12:00:00+07:00`);
   }
+  const monthsMap = {
+    januari: 1, january: 1, jan: 1, februari: 2, february: 2, feb: 2,
+    maret: 3, march: 3, mar: 3, april: 4, apr: 4, mei: 5, may: 5,
+    juni: 6, june: 6, jun: 6, juli: 7, july: 7, jul: 7,
+    agustus: 8, august: 8, agu: 8, aug: 8, september: 9, sep: 9,
+    oktober: 10, october: 10, okt: 10, oct: 10, november: 11, nov: 11,
+    desember: 12, december: 12, des: 12, dec: 12
+  };
+  const mText = s.match(/^(\d{1,2})\s+([A-Za-z]+)\s+(20\d{2})/);
+  if (mText && monthsMap[mText[2].toLowerCase()]) {
+    const mon = String(monthsMap[mText[2].toLowerCase()]).padStart(2, "0");
+    return new Date(`${mText[3]}-${mon}-${String(mText[1]).padStart(2, "0")}T12:00:00+07:00`);
+  }
   const fb = fallbackDate instanceof Date ? fallbackDate : new Date();
-  return new Date(fb.getFullYear(), fb.getMonth(), fb.getDate(), 12, 0, 0);
+  const wibYmd = Utilities.formatDate(fb, "Asia/Jakarta", "yyyy-MM-dd");
+  return new Date(`${wibYmd}T12:00:00+07:00`);
 }
 
 function extractDividendSymbol_(subject, fields, plainBody, qty, ss) {
@@ -1888,13 +1936,13 @@ function extractBibitKvFields_(msg) {
   const plainBody = String(msg.getPlainBody() || "");
   const map = {};
 
-  // 1. Parse HTML table rows (<tr><td>Label</td><td>Value</td></tr>) — otomatis lewati sel kosong (mis. NAV kosong)
+  // 1. Parse leaf HTML table rows (never span outer layout tables)
   if (htmlBody) {
-    const trRe = /<tr[^>]*>([\s\S]*?)<\/tr>/gi;
+    const trRe = /<tr[^>]*>((?:(?!<tr\b|<table\b)[\s\S])*?)<\/tr>/gi;
     let trM;
     while ((trM = trRe.exec(htmlBody)) !== null) {
       const cells = [];
-      const tdRe = /<t[dh][^>]*>([\s\S]*?)<\/t[dh]>/gi;
+      const tdRe = /<t[dh][^>]*>((?:(?!<t[dh]\b|<table\b)[\s\S])*?)<\/t[dh]>/gi;
       let tdM;
       while ((tdM = tdRe.exec(trM[1])) !== null) {
         const txt = tdM[1]
@@ -1953,7 +2001,7 @@ function upsertBibitFundPurchaseSafe_(ss, order, fund) {
   const category = "Beli Reksa Dana";
   const cleanName = normalizeBibitFundName_(fund.name);
   const cleanKey = normalizeBibitFundKey_(cleanName);
-  const refStr = order.paymentId || fund.refNo || "";
+  const refStr = fund.refNo || order.paymentId || "";
   const viaStr = order.method ? ` via ${order.method}` : "";
   const desc = `Beli RD: ${cleanName}${viaStr}${refStr ? ` (Bibit Ref: ${refStr})` : ""}`;
 
@@ -1968,9 +2016,15 @@ function upsertBibitFundPurchaseSafe_(ss, order, fund) {
       const exAmt = Number(existing[i][4]) || 0;
       if (!/^Beli\s+Reksa\s+Dana$/i.test(exCat)) continue;
 
-      const sameFundRef = Boolean(fund.refNo && exDesc.indexOf(fund.refNo) !== -1);
-      const samePayRef = Boolean(order.paymentId && exDesc.indexOf(order.paymentId) !== -1);
+      const exRefM = exDesc.match(/Bibit\s+Ref:\s*([A-Z0-9_-]+)/i);
+      const exRef = exRefM ? exRefM[1].toUpperCase() : "";
+      const curFundRef = String(fund.refNo || "").toUpperCase();
+      const curPayRef = String(order.paymentId || "").toUpperCase();
+      const sameFundRef = Boolean(curFundRef && exDesc.toUpperCase().indexOf(curFundRef) !== -1);
+      const samePayRef = Boolean(curPayRef && exDesc.toUpperCase().indexOf(curPayRef) !== -1 && normalizeBibitFundKey_(exDesc).indexOf(cleanKey) !== -1);
+      const distinctBibitRefs = Boolean((curFundRef || curPayRef) && exRef && exRef !== curFundRef && exRef !== curPayRef);
       const sameSem =
+        !distinctBibitRefs &&
         Math.abs(exAmt - fund.amount) < 5 &&
         normalizeBibitFundKey_(exDesc).indexOf(cleanKey) !== -1 &&
         (exDate === order.dateStr || (exTs > 0 && order.ts > 0 && Math.abs(exTs - order.ts) <= 7 * 86400000));
@@ -2108,8 +2162,13 @@ function upsertBibitUnitSettledSafe_(ss, settled) {
       const exDesc = String(existing[i][3] || "");
       const exAmt = Number(existing[i][4]) || 0;
 
-      const sameRef = Boolean(settled.orderNo && exDesc.indexOf(settled.orderNo) !== -1);
+      const exRefM = exDesc.match(/Bibit\s+Ref:\s*([A-Z0-9_-]+)/i);
+      const exRef = exRefM ? exRefM[1].toUpperCase() : "";
+      const curOrderNo = String(settled.orderNo || "").toUpperCase();
+      const sameRef = Boolean(curOrderNo && exDesc.toUpperCase().indexOf(curOrderNo) !== -1);
+      const distinctRefs = Boolean(curOrderNo && exRef && exRef !== curOrderNo);
       const sameSem =
+        !distinctRefs &&
         Math.abs(exAmt - settled.amount) < 5 &&
         normalizeBibitFundKey_(exDesc).indexOf(cleanKey) !== -1 &&
         (exTs > 0 && Math.abs(exTs - settled.ts) <= 7 * 86400000);

@@ -1,4 +1,4 @@
-import { generateTxRefNo } from "./formatters.js";
+import { buildWibMs, generateTxRefNo } from "./formatters.js";
 
 export function suggestInitialCategory(desc, type, accountSettings = null) {
   const d = String(desc || "").toLowerCase();
@@ -14,7 +14,7 @@ export function suggestInitialCategory(desc, type, accountSettings = null) {
   if (/kost|kos\b|cuan bersama/.test(d)) return 33;
   if (/bca card|kartu kredit/.test(d)) return 46;
   // Broad macro-categories: kopi/cafe -> Makanan & Minuman (25), langganan digital -> Hiburan (21)
-  if (/apotek|halodoc|obat|oxy|klinik|rs |rumah sakit|kimia farma/.test(d)) return 24;
+  if (/apotek|halodoc|obat|oxy|klinik|\brs\s|rumah sakit|kimia farma/.test(d)) return 24;
   if (/kfc|hokben|solaria|mcd|pempek|roti|resto|cafe|warung|warkop|depot|seblak|bakso|ayam|gepre|suteki|doner|pawon|coffee|starbucks|fore|verte|ultra coffee|green grind|yoohoo|sederhana|sego|angsle|kebab|bubur|stmj|penyetan|lalapan|ramen|shopeefood|gofood|grabfood|si mbok|osteria|kedai|kapo|jus |kopitiam|padang|sate|mie |tahu tek|gorengan|kantin|sushi|ice cream|ote ote|burger|kopi|sin cia po|nonabi|leko|kajat|seafood|\bfood\b/.test(d)) return 25;
   if (/barbershop|salon|skincare|mitch & elle|parfum/.test(d)) return 45;
   if (/laundry|cuci|clean|larusso|uniqlo|h&m|zara/.test(d)) return 30;
@@ -27,9 +27,9 @@ export function suggestInitialCategory(desc, type, accountSettings = null) {
   if (/pasta gigi|sabun|shampo|listerine|tisu|deterjen|rak sepatu|keranjang/.test(d)) return 44;
   if (/gym|fitness|padel|badminton|futsal/.test(d)) return 22;
   if (/spotify|hbomax|hbo|netflix|youtube|icloud|google one|chatgpt|claude|canva|goers|hawai|game|gaming|xxi|cgv|atlas|photobooth|aquarium/.test(d)) return 21;
-  if (/indomaret|idm |fmi |alfamart|alfagift|hypermart|tokopedia|shopee|ikea|aeon|blibli|go-pay|gopay|shopeepay|dana|ovo|gramedia|florist|sembako|toko|outlet|monetapay|majoo/.test(d)) return 15;
+  if (/indomaret|\bidm\b|\bfmi\b|alfamart|alfagift|hypermart|tokopedia|shopee|ikea|aeon|blibli|go-pay|gopay|shopeepay|\bdana\b|ovo|gramedia|florist|sembako|toko|outlet|monetapay|majoo/.test(d)) return 15;
+  if (/biaya transfer|biaya bi-fast|biaya bunga|bunga cicilan|biaya konversi|biaya adm|biaya txn|biaya kartu|meterai|bea meterai|iuran tahunan|annual fee|\bpajak\b/.test(d)) return 27;
   if (hasRdnAcc || /bibit|stockbit|rdn|bareksa|poket valas/.test(d)) return 42;
-  if (/biaya transfer|biaya bi-fast|biaya bunga|bunga cicilan|biaya konversi|biaya adm|biaya txn|biaya kartu|meterai|bea meterai|iuran tahunan|annual fee|pajak/.test(d)) return 27;
   return 39;
 }
 
@@ -141,7 +141,7 @@ function extractEmbeddedTxDate(headText, extraLines, postingYear, postingMonth) 
   // Handle Dec -> Jan year rollover cleanly
   let yr = postingYear;
   if (postingMonth === 0 && mo === 11) yr = postingYear - 1;
-  return new Date(yr, mo, d, 12, 0, 0).getTime();
+  return buildWibMs(yr, mo + 1, d, 12, 0, 0);
 }
 
 /**
@@ -324,6 +324,9 @@ export function parseBcaStatementDetailed(text, accountSettings = null) {
       if (!currentTx) return;
 
       let finalType = currentTx.type;
+      const combinedExtras = [currentTx.headWithoutAmounts, ...currentTx.extra].join(" ");
+      if (/\bDB\b/i.test(combinedExtras)) finalType = 0;
+      else if (/\b(CR|BUNGA|KR\s+OTOMATIS|SETORAN\s+TUNAI)\b/i.test(combinedExtras)) finalType = 1;
       if (runningBalance !== null && currentTx.saldo !== null) {
         const diffIfCr = Math.abs(runningBalance + currentTx.amount - currentTx.saldo);
         const diffIfDb = Math.abs(runningBalance - currentTx.amount - currentTx.saldo);
@@ -346,7 +349,7 @@ export function parseBcaStatementDetailed(text, accountSettings = null) {
         finalType,
         accountSettings
       );
-      const epochMs = new Date(currentTx.year, currentTx.month, currentTx.day, 12, 0, 0).getTime();
+      const epochMs = buildWibMs(currentTx.year, currentTx.month + 1, currentTx.day, 12, 0, 0);
       const actualDateMs = extractEmbeddedTxDate(
         currentTx.headWithoutAmounts,
         currentTx.extra,
@@ -450,14 +453,7 @@ export function parseBcaStatementDetailed(text, accountSettings = null) {
 
             const hasDbToken = /\bDB\b/i.test(rest);
             const hasExplicitCr = /\b(CR|BUNGA|KR\s+OTOMATIS|SETORAN\s+TUNAI)\b/i.test(rest);
-            let txType;
-            if (hasDbToken) {
-              txType = 0;
-            } else if (hasExplicitCr || hasTableHeader) {
-              txType = 1;
-            } else {
-              txType = 0;
-            }
+            const txType = hasDbToken ? 0 : hasExplicitCr ? 1 : 0;
 
             let headNoAmt = rest;
             for (const tk of tokens) {

@@ -72,7 +72,7 @@ export default function PortfolioTab({
   // Expandable sections
   const [soaDrawerOpen, setSoaDrawerOpen] = useState(false);
   const [rulesOpen, setRulesOpen] = useState(false);
-  const [deskOpen, setDeskOpen] = useState(true);
+  const [deskOpen, setDeskOpen] = useState(false);
   const [deskVerdictBadge, setDeskVerdictBadge] = useState(null);
   const [attrOpen, setAttrOpen] = useState(false);
   const [rdnHistoryOpen, setRdnHistoryOpen] = useState(false);
@@ -155,6 +155,13 @@ export default function PortfolioTab({
     [periodSummary, normalizedEvents]
   );
 
+  const latestPeriodKey = periods.length ? periods[periods.length - 1].key : "";
+  const latestPeriodSummary = useMemo(() => {
+    if (!latestPeriodKey) return periodSummary;
+    if (latestPeriodKey === selectedPeriodKey) return periodSummary;
+    return computePeriodPortfolioSummary(stockPortfolio, latestPeriodKey, mutualFunds);
+  }, [latestPeriodKey, selectedPeriodKey, periodSummary, stockPortfolio, mutualFunds]);
+
   const behavior = useMemo(
     () =>
       buildBehavioralAndAttributionAudit({
@@ -196,9 +203,11 @@ export default function PortfolioTab({
       stockPortfolio,
       mutualFunds,
       transactions,
-      cashPosition
+      cashPosition,
+      stockTransactions,
+      behaviorAudit: behavior
     });
-  }, [chartMode, periods, stockPortfolio, mutualFunds, transactions, cashPosition]);
+  }, [chartMode, periods, stockPortfolio, mutualFunds, transactions, cashPosition, stockTransactions, behavior]);
 
   // LAZY: hanya scan budget bulanan saat Simulator Aset Bersih benar-benar dibuka
   const budgetDefaults = useMemo(() => {
@@ -1502,7 +1511,10 @@ export default function PortfolioTab({
         {deskOpen && (
           <div className="ed-disclosure-body">
             <IdxTradingDeskPanel
-              stockHoldings={periodData.stockHoldings}
+              stockHoldings={latestPeriodSummary?.stockHoldings || periodData.stockHoldings}
+              latestPeriodLabel={periods[periods.length - 1]?.label || activePeriodLabel}
+              defensiveAset={latestPeriodSummary?.defensiveAset || 0}
+              totalPortfolioValue={latestPeriodSummary?.totalAset || 0}
               cashPosition={cashPosition}
               onRunDeskAction={onRunDeskAction}
               onVerdictChange={setDeskVerdictBadge}

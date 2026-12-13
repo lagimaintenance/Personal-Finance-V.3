@@ -105,7 +105,7 @@ export function computeCounterpartyMatch(descA, descB) {
     const hit = tokensB.find((b) => {
       if (a === b) return true;
       const minLen = Math.min(a.length, b.length);
-      if (minLen >= 3 && (a.startsWith(b) || b.startsWith(a))) return true;
+      if (minLen >= 4 && (a.startsWith(b) || b.startsWith(a))) return true;
       return false;
     });
     if (hit) matched.push(a);
@@ -175,6 +175,31 @@ export function isCcReversalRow(item) {
   if (item.is_cc_reversal) return true;
   const u = String(item.desc || "").toUpperCase().trim();
   return /\b(?:REVERSAL\s+CICILAN|REV\.?\s*CICILAN|KONVERSI\s+CICILAN|UBAH\s+CICILAN|INSTALLMENT\s+REV(?:ERSAL)?)\b/.test(u);
+}
+
+function classifyDedupSourceGroup(row) {
+  const src = String(row?.source || "").toLowerCase().trim();
+  const ref = String(row?.ref_no || "").toUpperCase().trim();
+  if (src === "cc" || /credit_card|bca\s*cc|kartu\s*kredit|\(cc\)/i.test(src) || /^CC[_-]/.test(ref)) {
+    return { family: "CC", strict: src === "credit_card" || src === "bca cc import" };
+  }
+  if (/\btunai\b|\bcash\s*only\b|\bdompet\b/.test(src)) {
+    return { family: "TUNAI", strict: true };
+  }
+  if (src === "normal" || src === "bca import" || src === "rk") {
+    return { family: "RK", strict: true };
+  }
+  return { family: "OTHER", strict: false };
+}
+
+function isCrossAccountMismatch(cand, ex, simCount) {
+  const cGrp = classifyDedupSourceGroup(cand);
+  const eGrp = classifyDedupSourceGroup(ex);
+  if (cGrp.family !== "OTHER" && eGrp.family !== "OTHER" && cGrp.family !== eGrp.family) {
+    if (cGrp.strict && eGrp.strict) return true;
+    if (simCount === 0) return true;
+  }
+  return false;
 }
 
 export function annotateDuplicates(incomingRows = [], existingTransactions = []) {
@@ -261,11 +286,13 @@ export function annotateDuplicates(incomingRows = [], existingTransactions = [])
 
       if (ex.type !== candType) continue;
       if (!isAmountSame(candAmount, ex.amount)) continue;
+      if (isCrossAccountMismatch(cand, ex, 0)) continue;
 
       const dayDiff = getMinDayDiff(cand, ex.dayIndex);
       if (dayDiff > 3) continue;
 
       const sim = computeCounterpartyMatch(cand.desc, ex.desc);
+      if (isCrossAccountMismatch(cand, ex, sim.matchedCount)) continue;
 
       if (dayDiff <= 2 && sim.matchedCount >= 1) {
         const hit = {
@@ -364,6 +391,7 @@ export function annotateDuplicates(incomingRows = [], existingTransactions = [])
       if (consumedIds.has(ex._id)) continue;
       if (ex.type !== candType) continue;
       if (!isAmountSame(candAmount, ex.amount)) continue;
+      if (isCrossAccountMismatch(cand, ex, 0)) continue;
 
       const dayDiff = getMinDayDiff(cand, ex.dayIndex);
       if (dayDiff === 0) {
@@ -452,9 +480,12 @@ export function buildMonthlyClosingAudit({
       .filter((r) => !r.is_cc_payment && !r.is_cc_installment && !r.is_cc_reversal)
       .map((r) => Number(r.date) || 0)
       .filter((ms) => ms > 0);
+    if (!windowStartMs && windowEndMs > 0) {
+      windowStartMs = windowEndMs - 32 * 86400000;
+    }
     if (activeDates.length > 0) {
-      windowStartMs = Math.min(...activeDates) - 2 * 86400000;
-      windowEndMs = Math.max(windowEndMs, Math.max(...activeDates) + 2 * 86400000);
+      if (!windowStartMs) windowStartMs = Math.min(...activeDates) - 2 * 86400000;
+      if (!windowEndMs) windowEndMs = Math.max(...activeDates) + 2 * 86400000;
     }
   }
 
@@ -462,11 +493,11 @@ export function buildMonthlyClosingAudit({
 
   const inPeriodAccountRows = (existingTransactions || []).filter((tx) => {
     const dt = Number(tx.date) || 0;
-    if (!dt || (windowStartMs && dt < windowStartMs) || (windowEndMs && dt > windowEndMs)) {
+    if (!dt || !windowStartMs || !windowEndMs || dt < windowStartMs || dt > windowEndMs) {
       return false;
     }
     const code = getSourceCodeFn ? getSourceCodeFn(tx) : "OTHER";
-    return code === targetAccountCode;
+    return code === targetAccountCode || (!isCc && code === "OTHER");
   });
 
   const matchedIdSet = new Set();

@@ -1,9 +1,13 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { parseNumberLoose, computePeriodPortfolioSummary } from "./formatters.js";
-import { computeLiveCashState } from "./liveCashEngine.js";
-import { computeMonthlyXirrSeries, normalizeStockTransactions } from "./portfolioAnalytics.js";
+import { parseNumberLoose, computePeriodPortfolioSummary, getMonthKey, getCanonicalPeriodKey } from "./formatters.js";
+import { computeLiveCashState, getTxSourceBadge, isRdnOnlyTx } from "./liveCashEngine.js";
+import { computeMonthlyXirrSeries, normalizeStockTransactions, computeNetWealthHistorySeries, buildBehavioralAndAttributionAudit } from "./portfolioAnalytics.js";
 import { parseBcaStatementDetailed } from "./bcaRegexParser.js";
+import { parseStockbitSoaDeterministic } from "./stockbitSoaParser.js";
+import { parseBibitSoaDeterministic } from "./bibitSoaParser.js";
+import { computeIdxSizing, computeExistingPositionAudit } from "./tradingLaws.js";
+import { normalizeBudgets } from "./budgetAnalytics.js";
 
 test("parseNumberLoose handles multi-dot Indonesian thousands without breaking decimals", () => {
   assert.equal(parseNumberLoose("1.500.000"), 1500000);
@@ -120,4 +124,150 @@ PERIODE : NOVEMBER 2026
   assert.equal(parsed.rows.length, 1);
   assert.equal(parsed.rows[0].desc, "Deposit RDN Stockbit");
   assert.equal(parsed.rows[0].id_category, 42);
+});
+
+test("liveCashEngine separates Stockbit Withdrawal (RK -> BCA) from RDN-only rows", () => {
+  const anchorMs = new Date("2026-11-01T12:00:00+07:00").getTime();
+  const wdTx = {
+    date: new Date("2026-11-10T10:00:00+07:00").getTime(),
+    type: 1,
+    amount: 2_000_000,
+    source: "Stockbit Withdrawal",
+    ref_no: "SB_WD_12345"
+  };
+  const rdnOnlyTx = {
+    date: new Date("2026-11-11T10:00:00+07:00").getTime(),
+    type: 1,
+    amount: 500_000,
+    source: "Stockbit RDN",
+    ref_no: "DIV_999"
+  };
+
+  assert.equal(getTxSourceBadge(wdTx).code, "RK");
+  assert.equal(isRdnOnlyTx(wdTx), false);
+  assert.equal(getTxSourceBadge(rdnOnlyTx).code, "RDN");
+  assert.equal(isRdnOnlyTx(rdnOnlyTx), true);
+
+  const cash = computeLiveCashState({
+    cashAnchors: { BCA: { anchor_date_ms: anchorMs, anchor_amount: 10_000_000 } },
+    transactions: [wdTx, rdnOnlyTx]
+  });
+  // Only Stockbit Withdrawal (+2jt) hits BCA; RDN-only dividend (+500rb) does NOT corrupt BCA
+  assert.equal(cash.effectiveCashPosition.saldo_bca, 12_000_000);
+});
+
+test("WIB timezone helpers classify 00:30 WIB on 1st of month identically regardless of host TZ", () => {
+  const wibMidnightPlus30 = new Date("2026-12-01T00:30:00+07:00").getTime();
+  assert.equal(getMonthKey(wibMidnightPlus30), "2026-12");
+  assert.equal(getCanonicalPeriodKey("Desember 2026"), "2026-12");
+});
+
+test("parseBcaStatementDetailed defaults non-CR table rows (e.g. BIAYA ADM) to debit type 0", () => {
+  const sample = `
+PERIODE : DESEMBER 2026
+TANGGAL   KETERANGAN             MUTASI          SALDO
+01/12     BIAYA ADM              15,000.00
+`;
+  const parsed = parseBcaStatementDetailed(sample);
+  assert.equal(parsed.rows.length, 1);
+  assert.equal(parsed.rows[0].type, 0);
+  assert.equal(parsed.rows[0].amount, 15000);
+});
+
+test("parseStockbitSoaDeterministic keeps exact FR bond units and parses .00 decimals", () => {
+  const sample = `
+PT. STOCKBIT SEKURITAS DIGITAL
+Date : 01/11/2026 - 30/11/2026
+Cash Investor : 1,000,000.00
+Equity NAB : 25,000,000.00
+05/11/2026 07/11/2026 D 123456 Dividend BBCA 1,000 @ 50.00 Tax 0% 0 50,000.00
+PORTFOLIO STATEMENT
+FR Bonds
+FR0100 OBLIGASI NEGARA REPUBLIK INDONESIA 100 101.20 102.50 10,120,000.00 10,250,000.00 130,000.00 1.28
+`;
+  const soa = parseStockbitSoaDeterministic(sample, "November 2026");
+  assert.ok(soa);
+  assert.equal(soa.transactionRows.length, 1);
+  assert.equal(soa.transactionRows[0].amount, 50000);
+  const bond = soa.portfolioRows.find((r) => r.symbol === "OBL:FR0100");
+  assert.ok(bond);
+  assert.equal(bond.qty, 100);
+});
+
+test("parseBibitSoaDeterministic extracts SBN not duplicated in Stockbit", () => {
+  const bibitText = `
+PT BIBIT TUMBUH BERSAMA
+Statement of Account November 2026
+Mutual Fund - IDR
+Sucorinvest Money Market 1,000.0000 1,800.00 1,850.00 1,800,000 1,850,000
+Total Rp 1,850,000
+SBN
+ORI025 Fixed Rate 10 100 100 10,000,000 10,000,000
+FR0100 Indo Bond 100 101.20 102.50 10,120,000 10,250,000
+Total Rp 20,250,000
+`;
+  const existing = [
+    { period_str: "November 2026", symbol: "OBL:FR0100", asset_class: "BOND", qty: 100, market_value: 10_250_000 }
+  ];
+  const bibit = parseBibitSoaDeterministic(bibitText, "November 2026", existing);
+  assert.ok(bibit);
+  assert.ok(bibit.portfolioRows.some((r) => r.symbol === "RD:Sucorinvest Money Market"));
+  assert.ok(bibit.portfolioRows.some((r) => r.symbol === "OBL:ORI025"));
+  assert.ok(!bibit.portfolioRows.some((r) => r.symbol === "OBL:FR0100"));
+});
+
+test("computeNetWealthHistorySeries accounts for realized P&L retained in RDN cash", () => {
+  const periods = [
+    { key: "2026-10", label: "Okt 2026", timestamp: new Date("2026-10-01T00:00:00+07:00").getTime() },
+    { key: "2026-11", label: "Nov 2026", timestamp: new Date("2026-11-01T00:00:00+07:00").getTime() }
+  ];
+  const stockPortfolio = [
+    { period_str: "Oktober 2026", symbol: "BBCA", asset_class: "STOCK", qty: 1000, avg_price: 9000, last_price: 10000, buy_value: 9_000_000, market_value: 10_000_000 },
+    { period_str: "November 2026", symbol: "ASII", asset_class: "STOCK", qty: 1000, avg_price: 5000, last_price: 5000, buy_value: 5_000_000, market_value: 5_000_000 }
+  ];
+  const stockTransactions = [
+    { period_str: "November 2026", date_str: "10/11/2026", category: "Jual", description: "Jual saham BBCA — 1,000 lembar @ Rp 11,000 (TC Ref: 10001)", amount: 11_000_000 },
+    { period_str: "November 2026", date_str: "15/11/2026", category: "Beli", description: "Beli saham ASII — 1,000 lembar @ Rp 5,000 (TC Ref: 10002)", amount: 5_000_000 }
+  ];
+  const normalizedEvents = normalizeStockTransactions(stockTransactions);
+  const behaviorAudit = buildBehavioralAndAttributionAudit({ stockPortfolio, mutualFunds: [], normalizedEvents });
+  // Suppose current cash (BCA 0 + RDN 6M from 11M sale - 5M buy) = 6M. In Okt 2026 before sale/buy, cash was 0.
+  const nw = computeNetWealthHistorySeries({
+    periods,
+    stockPortfolio,
+    transactions: [],
+    cashPosition: { saldo_bca: 0, cash_rdn: 6_000_000, tagihan_cc: 0 },
+    stockTransactions,
+    behaviorAudit
+  });
+  assert.equal(nw.cashSeries[1], 6_000_000);
+  assert.equal(nw.cashSeries[0], 0);
+});
+
+test("IDX sizing & add lots are capped by available Cash RDN and normalizeBudgets skips #42", () => {
+  const sizing = computeIdxSizing({
+    verdict: { entry: 9000, stop: 8500, target_2: 10500 },
+    metrics: { last_close: 9000, atr14: 250 },
+    capital: 100_000_000,
+    cashRdn: 2_000_000
+  });
+  assert.equal(sizing.lots, 2); // 2 lot * 100 * 9000 = 1.8jt <= 2jt RDN
+  assert.equal(sizing.cashCapped, true);
+
+  const audit = computeExistingPositionAudit({
+    existingHolding: { symbol: "BBCA", qty: 500, avg_price: 9000, last_price: 9000 },
+    verdict: { trailing_stop: 8500, add_price: 9000, target_1: 9500, target_2: 10500 },
+    metrics: { last_close: 9000, atr14: 250 },
+    capital: 100_000_000,
+    cashRdn: 1_000_000
+  });
+  assert.equal(audit.safeAddLots, 1);
+  assert.equal(audit.cashCapped, true);
+
+  const clean = normalizeBudgets([
+    { id_category: 42, budget_amount: 5_000_000 },
+    { id_category: 25, budget_amount: 2_000_000 }
+  ]);
+  assert.equal(clean.length, 1);
+  assert.equal(clean[0].id_category, 25);
 });

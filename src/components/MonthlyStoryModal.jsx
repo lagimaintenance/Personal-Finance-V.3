@@ -148,7 +148,7 @@ export default function MonthlyStoryModal({
         const pf = storyData.portfolioSpotlight;
         return (
           <div className="story-slide-body">
-            <p className="story-lead">Performa saham periode {pf.periodLabel}</p>
+            <p className="story-lead">Performa portofolio periode {pf.periodLabel}</p>
             <div className={`story-big-num num-cell ${pf.totalUnrealized >= 0 ? "text-success" : "text-danger"}`}>
               {pf.totalUnrealized >= 0 ? "+" : ""}
               {pf.pctTotal}%

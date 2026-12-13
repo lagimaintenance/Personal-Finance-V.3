@@ -479,6 +479,8 @@ function tdFetchFundamentals_(jkTicker) {
 
     const out = {
       available: true,
+      source: "Yahoo Finance",
+      fetched_at_wib: Utilities.formatDate(new Date(), "Asia/Jakarta", "dd/MM/yyyy HH:mm") + " WIB",
       per: per !== null ? Number(per.toFixed(2)) : null,
       pbv: pbv !== null ? Number(pbv.toFixed(2)) : null,
       roe_pct: roePct,
@@ -560,7 +562,12 @@ function tdFetchMacroSnapshot_() {
       return JSON.parse(cached);
     } catch (_) {}
   }
-  const out = { ihsg: null, usdidr: null };
+  const out = {
+    source: "Yahoo Finance",
+    fetched_at_wib: Utilities.formatDate(new Date(), "Asia/Jakarta", "dd/MM/yyyy HH:mm") + " WIB",
+    ihsg: null,
+    usdidr: null
+  };
 
   // 1. IHSG (^JKSE 1y for SMA200 regime filter)
   try {
@@ -639,6 +646,8 @@ function tdFetchIdxHistory_(baseSymbol) {
     jkTicker: symInfo.jkTicker,
     tvSymbol: symInfo.tvSymbol,
     companyName: (chartRes.meta && (chartRes.meta.longName || chartRes.meta.shortName)) || symInfo.base,
+    source: "Yahoo Finance & Google News RSS",
+    fetched_at_wib: Utilities.formatDate(new Date(), "Asia/Jakarta", "dd/MM/yyyy HH:mm") + " WIB",
     metrics: metrics,
     backtest: backtest,
     macro: macro,
@@ -678,15 +687,25 @@ function tdAnnVol_(closes, lookback) {
 function tdRsi14_(closes) {
   const n = 14;
   if (!closes || closes.length <= n) return 50;
-  let gains = 0;
-  let losses = 0;
-  for (let i = closes.length - n; i < closes.length; i++) {
+  let avgGain = 0;
+  let avgLoss = 0;
+  const startIdx = Math.max(1, closes.length - 100);
+  const initEnd = Math.min(closes.length, startIdx + n);
+  for (let i = startIdx; i < initEnd; i++) {
     const diff = closes[i] - closes[i - 1];
-    if (diff > 0) gains += diff;
-    else losses += Math.abs(diff);
+    if (diff > 0) avgGain += diff;
+    else avgLoss += Math.abs(diff);
   }
-  const avgGain = gains / n;
-  const avgLoss = losses / n;
+  const initLen = Math.max(1, initEnd - startIdx);
+  avgGain /= initLen;
+  avgLoss /= initLen;
+  for (let i = initEnd; i < closes.length; i++) {
+    const diff = closes[i] - closes[i - 1];
+    const g = diff > 0 ? diff : 0;
+    const l = diff < 0 ? Math.abs(diff) : 0;
+    avgGain = (avgGain * (n - 1) + g) / n;
+    avgLoss = (avgLoss * (n - 1) + l) / n;
+  }
   if (avgLoss === 0) return 100;
   const rs = avgGain / avgLoss;
   return Number((100 - 100 / (1 + rs)).toFixed(1));
@@ -740,9 +759,13 @@ function tdComputeMetrics_(bars) {
     ? Math.round(volSlice.reduce(function (a, b) { return a + b; }, 0) / volSlice.length)
     : 0;
 
+  const lastAdj = Math.round(adjCloses[adjCloses.length - 1]);
+  const sma20Val = Math.round(tdSma_(adjCloses, 20) || lastAdj);
+  const sma50Val = Math.round(tdSma_(adjCloses, 50) || lastAdj);
+  const sma200Val = Math.round(tdSma_(adjCloses, 200) || lastAdj);
   return {
     last_close: last,
-    last_adj_close: Math.round(adjCloses[adjCloses.length - 1]),
+    last_adj_close: lastAdj,
     date: lastBar.date,
     bars_count: bars.length,
     chg_1d_pct: chgPct(1),
@@ -751,9 +774,12 @@ function tdComputeMetrics_(bars) {
     chg_60d_pct: chgPct(60),
     chg_126d_pct: chgPct(126),
     chg_250d_pct: chgPct(250),
-    sma20: Math.round(tdSma_(adjCloses, 20) || last),
-    sma50: Math.round(tdSma_(adjCloses, 50) || last),
-    sma200: Math.round(tdSma_(adjCloses, 200) || last),
+    sma20: sma20Val,
+    sma50: sma50Val,
+    sma200: sma200Val,
+    above_sma20: lastAdj >= sma20Val,
+    above_sma50: lastAdj >= sma50Val,
+    above_sma200: lastAdj >= sma200Val,
     rsi14: tdRsi14_(adjCloses),
     atr14: tdAtr14_(bars),
     vol20_ann_pct: tdAnnVol_(adjCloses, 20),
@@ -1748,24 +1774,36 @@ function tdActionStrategist_(payload) {
       ? "FUNDAMENTAL & QUALITY SCORE:\n" + JSON.stringify(market.fundamentals) + "\n\n"
       : "";
 
+  const portfolioCtx = payload && payload.portfolioContext ? payload.portfolioContext : null;
+  const portfolioCtxBlock = portfolioCtx
+    ? "KONTEKS PORTOFOLIO & KAS RDN USER (DATA TERVERIFIKASI):\n" + JSON.stringify(portfolioCtx) + "\n\n"
+    : "";
+
   const prompt =
     "Kamu adalah Strategist (Lead Quant & Equity Analyst) untuk pasar saham Indonesia (IDX / BEI, Long-Only).\n" +
-    "Analisis emiten " + symInfo.tvSymbol + " (" + market.companyName + ") menggunakan data harga, makro, fundamental, multi-strategy backtest, & berita terbaru.\n\n" +
+    "Analisis emiten " + symInfo.tvSymbol + " (" + market.companyName + ") menggunakan data harga, makro, fundamental, backtest, berita, & konteks portofolio user.\n\n" +
     posContextBlock +
-    "METRIK TEKNIKAL:\n" + JSON.stringify(market.metrics) + "\n\n" +
+    portfolioCtxBlock +
+    "METRIK TEKNIKAL (Close tgl " + (market.metrics && market.metrics.date || "-") + "):\n" + JSON.stringify(market.metrics) + "\n\n" +
     fundBlock +
     "MAKRO & REGIME IHSG (^JKSE vs SMA200 & USD/IDR):\n" + JSON.stringify(market.macro || {}) + "\n\n" +
     "MULTI-STRATEGY BACKTEST LOKAL (lag=1, fee 40 bps PP):\n" + JSON.stringify(market.backtest) + "\n\n" +
     "HEADLINE BERITA GOOGLE NEWS IDX:\n" + (newsLines || "(tidak ada berita RSS terbaru)") + "\n\n" +
-    "Aturan wajib: pakai HANYA angka nyata di atas atau hasil berita terbaru. Jangan mengarang harga.\n" +
-    "Kembalikan SATU JSON object valid Bahasa Indonesia dengan key persis:\n" +
+    "Aturan wajib:\n" +
+    "- Pakai HANYA angka nyata di atas. Jangan mengarang harga, rasio fundamental, atau target bombastis.\n" +
+    "- Bedakan dengan jelas mana DATA TERVERIFIKASI dan mana ASUMSI / INTERPRETASI AI.\n" +
+    "- Jika data fundamental/berita kurang lengkap atau usang, katakan terus terang.\n" +
+    "- Pertimbangkan kas RDN tersedia, bobot Top-3, & posisi eksisting user bila ada.\n\n" +
+    "Kembalikan SATU JSON object valid Bahasa Indonesia yang ringkas dengan key persis:\n" +
     "- direction: 'long' atau 'neutral'\n" +
     "- horizon: string (misal '2-6 minggu')\n" +
-    "- thesis: 1-2 kalimat tesis utama berbasis angka\n" +
-    "- edge: maksimal 4 kalimat mengapa pasar salah menilai / di mana edge-nya\n" +
-    "- other_side: siapa pihak lawan transaksi dan mengapa mereka mau menjual/membeli\n" +
+    "- situation_summary: 1-2 kalimat singkat situasi saat ini berbasis tanggal & angka nyata\n" +
+    "- key_findings: array tepat 3 string singkat (3 faktor paling penting: tren/teknikal, fundamental/kualitas, berita/risiko likuiditas)\n" +
+    "- thesis: 1-2 kalimat kesimpulan tesis utama\n" +
+    "- edge: maksimal 3 kalimat mengapa risiko/peluang ini layak atau tidak layak diambil\n" +
+    "- other_side: siapa pihak lawan transaksi dan argumen mereka\n" +
     "- invalidation: kondisi/harga yang membatalkan tesis\n" +
-    "- news_summary: ringkasan singkat sentimen/berita/dividen/fundamental terbaru emiten\n" +
+    "- news_summary: ringkasan singkat sentimen/berita/dividen terbaru + tanggal jika ada\n" +
     "- key_risks: array 3 string risiko utama";
 
   const schema = {
@@ -1773,6 +1811,8 @@ function tdActionStrategist_(payload) {
     properties: {
       direction: { type: "STRING", enum: ["long", "neutral"] },
       horizon: { type: "STRING" },
+      situation_summary: { type: "STRING" },
+      key_findings: { type: "ARRAY", items: { type: "STRING" } },
       thesis: { type: "STRING" },
       edge: { type: "STRING" },
       other_side: { type: "STRING" },
@@ -1780,7 +1820,10 @@ function tdActionStrategist_(payload) {
       news_summary: { type: "STRING" },
       key_risks: { type: "ARRAY", items: { type: "STRING" } }
     },
-    required: ["direction", "horizon", "thesis", "edge", "other_side", "invalidation", "news_summary", "key_risks"]
+    required: [
+      "direction", "horizon", "situation_summary", "key_findings",
+      "thesis", "edge", "other_side", "invalidation", "news_summary", "key_risks"
+    ]
   };
 
   const cfg = tdGetConfigInternal_();
@@ -1905,10 +1948,21 @@ function tdAggregateTripleJudge_(panelResults, isAudit, marketMetrics) {
     if (Array.isArray(r.data.unpaid_risks)) r.data.unpaid_risks.forEach(function (x) { allUnpaid.push(x); });
   });
 
-  const primary = okBrains[0].data || {};
+  const matchingVerdictBrains = okBrains.filter(function (r) {
+    return String(r.data.verdict || "").toUpperCase() === consensusVerdict;
+  });
+  const primaryCandidate = matchingVerdictBrains.length ? matchingVerdictBrains[0] : okBrains[0];
+  const primary = primaryCandidate.data || {};
+  const longOkBrains = okBrains.filter(function (r) {
+    return String(r.data.decision || "").toLowerCase() === "long";
+  });
+  const metricPool = longOkBrains.length ? longOkBrains : okBrains;
+  const pWinPool = metricPool.map(function (r) { return r.data.p_win; });
+  const poolPWinMed = tdMedianNum_(pWinPool);
+
   const merged = Object.assign({}, primary);
   merged.verdict = consensusVerdict;
-  merged.p_win = pWinMed !== null ? Number(pWinMed.toFixed(2)) : Number(primary.p_win) || 0.5;
+  merged.p_win = poolPWinMed !== null ? Number(poolPWinMed.toFixed(2)) : Number(primary.p_win) || 0.5;
   merged.bull_case = bullJoined || primary.bull_case || "";
   merged.bear_case = bearJoined || primary.bear_case || "";
   merged.risk_officer_note = riskJoined || primary.risk_officer_note || "";
@@ -1930,14 +1984,26 @@ function tdAggregateTripleJudge_(panelResults, isAudit, marketMetrics) {
       return (actionPriority[b] || 0) - (actionPriority[a] || 0);
     });
     const chosenAct = sortedActs[0] || "HOLD";
+    const matchingActionBrain = okBrains.find(function (r) {
+      return String(r.data.position_action || "").toUpperCase() === chosenAct;
+    });
+    if (matchingActionBrain && matchingActionBrain.data) {
+      merged.thesis = matchingActionBrain.data.thesis || merged.thesis;
+      merged.invalidation = matchingActionBrain.data.invalidation || merged.invalidation;
+      merged.action_trigger = matchingActionBrain.data.action_trigger || merged.action_trigger;
+    }
     merged.position_action = chosenAct;
     merged.decision = chosenAct === "EXIT" ? "no trade" : "long";
 
-    const stopMed = tdMedianNum_(okBrains.map(function (r) { return r.data.trailing_stop; }));
-    const addMed = tdMedianNum_(okBrains.map(function (r) { return r.data.add_price; }));
-    const t1Med = tdMedianNum_(okBrains.map(function (r) { return r.data.target_1; }));
-    const t2Med = tdMedianNum_(okBrains.map(function (r) { return r.data.target_2; }));
-    const trimMed = tdMedianNum_(okBrains.map(function (r) { return r.data.trim_pct; }));
+    const actionPool = okBrains.filter(function (r) {
+      return String(r.data.position_action || "").toUpperCase() === chosenAct;
+    });
+    const auditNumPool = actionPool.length ? actionPool : okBrains;
+    const stopMed = tdMedianNum_(auditNumPool.map(function (r) { return r.data.trailing_stop; }));
+    const addMed = tdMedianNum_(auditNumPool.map(function (r) { return r.data.add_price; }));
+    const t1Med = tdMedianNum_(auditNumPool.map(function (r) { return r.data.target_1; }));
+    const t2Med = tdMedianNum_(auditNumPool.map(function (r) { return r.data.target_2; }));
+    const trimMed = tdMedianNum_(auditNumPool.map(function (r) { return r.data.trim_pct; }));
     if (stopMed !== null) merged.trailing_stop = Math.round(stopMed);
     if (addMed !== null) merged.add_price = Math.round(addMed);
     if (t1Med !== null) merged.target_1 = Math.round(t1Med);
@@ -1952,15 +2018,14 @@ function tdAggregateTripleJudge_(panelResults, isAudit, marketMetrics) {
       .filter(Boolean)
       .join(" ");
   } else {
-    const longVotes = okBrains.filter(function (r) {
-      return String(r.data.decision || "").toLowerCase() === "long";
-    }).length;
+    const longVotes = longOkBrains.length;
     merged.decision =
       consensusVerdict === "NO-GO" || longVotes < Math.ceil(n / 2) ? "no trade" : "long";
 
-    const entryMed = tdMedianNum_(okBrains.map(function (r) { return r.data.entry; }));
-    const stopMed = tdMedianNum_(okBrains.map(function (r) { return r.data.stop; }));
-    const targetMed = tdMedianNum_(okBrains.map(function (r) { return r.data.target; }));
+    const levelPool = merged.decision === "long" ? longOkBrains : okBrains;
+    const entryMed = tdMedianNum_(levelPool.map(function (r) { return r.data.entry; }));
+    const stopMed = tdMedianNum_(levelPool.map(function (r) { return r.data.stop; }));
+    const targetMed = tdMedianNum_(levelPool.map(function (r) { return r.data.target; }));
     if (entryMed !== null) merged.entry = Math.round(entryMed);
     if (stopMed !== null) merged.stop = Math.round(stopMed);
     if (targetMed !== null) merged.target = Math.round(targetMed);
@@ -2009,10 +2074,19 @@ function tdActionCommitteeJudge_(payload) {
       : "";
 
   const newsLines = (market.news || [])
-    .map(function (n, idx) { return (idx + 1) + ". " + n.title; })
+    .map(function (n, idx) {
+      return (idx + 1) + ". " + n.title + (n.source ? " (" + n.source + ")" : "") + (n.pubDate ? " [" + n.pubDate + "]" : "");
+    })
     .join("\n");
 
+  const portfolioCtx = payload && payload.portfolioContext ? payload.portfolioContext : null;
+  const portfolioCtxLine = portfolioCtx
+    ? "\nKONTEKS PORTOFOLIO & KAS RDN USER: " + JSON.stringify(portfolioCtx) + "\n"
+    : "";
+
   const compactData = {
+    data_source: market.source || "Yahoo Finance",
+    fetched_at_wib: market.fetched_at_wib || "",
     metrics: market.metrics,
     macro: market.macro || {},
     fundamentals: market.fundamentals || { available: false },
@@ -2030,7 +2104,8 @@ function tdActionCommitteeJudge_(payload) {
     const auditPrompt =
       "Kamu adalah Portfolio Risk Committee (Bull Advocate, Bear Advocate, Risk Officer) sekaligus Final Judge untuk mengaudit POSISI SAHAM EKSISTING user di pasar IDX (" +
       symInfo.tvSymbol + ", Long-Only).\n" +
-      "Total ekuitas trading user: Rp " + capital.toLocaleString("id-ID") + ".\n\n" +
+      "Total ekuitas trading user: Rp " + capital.toLocaleString("id-ID") + ".\n" +
+      portfolioCtxLine + "\n" +
       "POSISI SAHAM USER SAAT INI:\n" + JSON.stringify(existingPos) + "\n\n" +
       "DATA METRIK, FUNDAMENTAL, REGIME IHSG & BACKTEST:\n" + JSON.stringify(compactData) + "\n\n" +
       "HEADLINE BERITA TERBARU:\n" + (newsLines || "(tidak ada berita RSS)") + "\n\n" +
@@ -2043,18 +2118,18 @@ function tdActionCommitteeJudge_(payload) {
       ) + "\n\n" +
       "Aturan ketat Audit Posisi:\n" +
       "- Jawab langsung pertanyaan inti user: HOLD (biarin aja), ADD_AVG_DOWN (average down terukur), ADD_AVG_UP (tambah saat tren kuat), TRIM (ambil profit/kurangi bobot), atau EXIT (cut loss / keluar penuh)?\n" +
-      "- JANGAN anjurkan ADD_AVG_DOWN jika tren masih patah/jatuh tajam tanpa tanda stabilisasi, IHSG sedang DEFENSIVE di bawah SMA200 dengan risiko tinggi, atau bobot sudah mendekati/melewati 20% ekuitas.\n" +
-      "- Pakai HANYA angka nyata dari data di atas. Last close = " + market.metrics.last_close + ", ATR14 = " + market.metrics.atr14 + ", Avg Price user = " + existingPos.avg_price + ".\n" +
-      "- trailing_stop harus di bawah last_close (minimal 0.5 ATR, ideal 1.0-1.5 ATR). Jika user sudah profit tebal, naikkan trailing_stop di atas avg_price untuk mengunci profit.\n" +
-      "- target_1 dan target_2 harus di atas last_close. add_price adalah harga acuan jika menambah posisi.\n" +
-      "- p_win adalah probabilitas kalibrasi (0.30 - 0.70).\n\n" +
+      "- JANGAN anjurkan ADD_AVG_DOWN jika tren masih patah/jatuh tajam, IHSG sedang DEFENSIVE di bawah SMA200 dengan risiko tinggi, kas RDN tidak cukup, atau bobot sudah mendekati/melewati 20% ekuitas.\n" +
+      "- Pakai HANYA angka nyata dari data di atas. Last close = " + market.metrics.last_close + " (" + market.metrics.date + "), ATR14 = " + market.metrics.atr14 + ", Avg Price user = " + existingPos.avg_price + ".\n" +
+      "- trailing_stop harus di bawah last_close (0.5-1.5 ATR). Target & add_price hanyalah referensi teknikal ATR (bukan ramalan pasti).\n" +
+      "- Berikan action_trigger yang jelas: kapan aksi dilakukan dan kondisi batalnya.\n\n" +
       "Kembalikan SATU JSON object valid Bahasa Indonesia dengan key persis:\n" +
       "- position_action ('HOLD' | 'ADD_AVG_DOWN' | 'ADD_AVG_UP' | 'TRIM' | 'EXIT')\n" +
       "- avg_down_verdict (2-3 kalimat lugas menjawab: perlu average down/tambah lot atau biarkan saja, berbasis angka)\n" +
+      "- action_trigger (1-2 kalimat langkah konkret berikutnya & syarat kondisinya)\n" +
       "- trailing_stop, add_price, target_1, target_2, trim_pct (number)\n" +
       "- bull_case, bear_case, risk_officer_note, committee_text (string)\n" +
       "- verdict ('GO' | 'GO SMALLER' | 'NO-GO'), decision ('long' | 'no trade')\n" +
-      "- p_win (number 0-1), thesis, edge (maks 4 kalimat), other_side, invalidation\n" +
+      "- p_win (number 0-1, estimasi kehati-hatian model), thesis, edge (maks 3 kalimat), other_side, invalidation\n" +
       "- paid_risks (array string), unpaid_risks (array string), reasons (array 3-5 string berbasis angka)";
 
     const auditSchema = {
@@ -2062,6 +2137,7 @@ function tdActionCommitteeJudge_(payload) {
       properties: {
         position_action: { type: "STRING", enum: ["HOLD", "ADD_AVG_DOWN", "ADD_AVG_UP", "TRIM", "EXIT"] },
         avg_down_verdict: { type: "STRING" },
+        action_trigger: { type: "STRING" },
         trailing_stop: { type: "NUMBER" },
         add_price: { type: "NUMBER" },
         target_1: { type: "NUMBER" },
@@ -2083,7 +2159,7 @@ function tdActionCommitteeJudge_(payload) {
         reasons: { type: "ARRAY", items: { type: "STRING" } }
       },
       required: [
-        "position_action", "avg_down_verdict", "trailing_stop", "add_price", "target_1", "target_2",
+        "position_action", "avg_down_verdict", "action_trigger", "trailing_stop", "add_price", "target_1", "target_2",
         "bull_case", "bear_case", "risk_officer_note", "committee_text",
         "verdict", "decision", "p_win", "thesis", "edge", "other_side",
         "invalidation", "paid_risks", "unpaid_risks", "reasons"
@@ -2128,7 +2204,8 @@ function tdActionCommitteeJudge_(payload) {
     "Kamu adalah Investment Committee independen (Bull Advocate, Bear Advocate, Risk Officer) sekaligus Final Risk Judge untuk saham IDX (" +
     symInfo.tvSymbol + ", Long-Only).\n" +
     "Tugasmu menguji secara kritis tesis Strategist — jangan asal setuju.\n" +
-    "Total ekuitas trading user: Rp " + capital.toLocaleString("id-ID") + ".\n\n" +
+    "Total ekuitas trading user: Rp " + capital.toLocaleString("id-ID") + ".\n" +
+    portfolioCtxLine + "\n" +
     "DATA METRIK, FUNDAMENTAL, REGIME IHSG & BACKTEST:\n" + JSON.stringify(compactData) + "\n\n" +
     "HEADLINE BERITA TERBARU:\n" + (newsLines || "(tidak ada berita RSS)") + "\n\n" +
     "RENCANA STRATEGIST:\n" + JSON.stringify(
@@ -2140,15 +2217,15 @@ function tdActionCommitteeJudge_(payload) {
     ) + "\n\n" +
     "Aturan ketat:\n" +
     "- Hanya boleh 'long' atau 'no trade' (IDX ritel long-only).\n" +
-    "- Pakai hanya angka dari data di atas. Last close = " + market.metrics.last_close + ", ATR14 = " + market.metrics.atr14 + ".\n" +
-    "- Stop harus di bawah entry dan minimal 0.5 ATR (idealnya 1.0-1.5 ATR). Target 2 harus memberi R:R minimal 1.5x.\n" +
-    "- p_win adalah probabilitas kalibrasi (0.35 - 0.68) yang realistis.\n" +
-    "- Jika setup buruk / tren lemah / risiko tidak sepadan, pilih verdict 'NO-GO' dan decision 'no trade'.\n\n" +
+    "- Pakai hanya angka dari data di atas. Last close = " + market.metrics.last_close + " (" + market.metrics.date + "), ATR14 = " + market.metrics.atr14 + ".\n" +
+    "- Level entry/stop/target hanyalah batas teknikal ATR terstruktur (bukan ramalan pasti). Pertimbangkan kas RDN & bobot portofolio user.\n" +
+    "- Jika setup buruk / data kurang / risiko tidak sepadan, pilih verdict 'NO-GO' dan decision 'no trade'.\n\n" +
     "Kembalikan SATU JSON object valid Bahasa Indonesia dengan key persis:\n" +
     "- bull_case, bear_case, risk_officer_note, committee_text (string)\n" +
+    "- action_trigger (1-2 kalimat langkah berikutnya & syarat harga/kondisi eksekusi)\n" +
     "- verdict ('GO' | 'GO SMALLER' | 'NO-GO'), decision ('long' | 'no trade')\n" +
     "- entry, stop, target (number Rupiah, atau null jika no trade)\n" +
-    "- p_win (number 0-1), thesis, edge (maks 4 kalimat), other_side, invalidation\n" +
+    "- p_win (number 0-1, estimasi kehati-hatian model), thesis, edge (maks 3 kalimat), other_side, invalidation\n" +
     "- paid_risks (array string), unpaid_risks (array string), reasons (array 3-5 string berbasis angka)";
 
   const schema = {
@@ -2158,6 +2235,7 @@ function tdActionCommitteeJudge_(payload) {
       bear_case: { type: "STRING" },
       risk_officer_note: { type: "STRING" },
       committee_text: { type: "STRING" },
+      action_trigger: { type: "STRING" },
       verdict: { type: "STRING", enum: ["GO", "GO SMALLER", "NO-GO"] },
       decision: { type: "STRING", enum: ["long", "no trade"] },
       entry: { type: "NUMBER", nullable: true },
@@ -2173,7 +2251,7 @@ function tdActionCommitteeJudge_(payload) {
       reasons: { type: "ARRAY", items: { type: "STRING" } }
     },
     required: [
-      "bull_case", "bear_case", "risk_officer_note", "committee_text",
+      "bull_case", "bear_case", "risk_officer_note", "committee_text", "action_trigger",
       "verdict", "decision", "p_win", "thesis", "edge", "other_side",
       "invalidation", "paid_risks", "unpaid_risks", "reasons"
     ]
@@ -2527,11 +2605,13 @@ function tdActionPortfolioAudit_(payload) {
       bars = tdFetchBarsCached_(h.symbol, "1y").bars || [];
     } catch (_) {}
 
+    const barsOk = bars.length >= 30;
     const adj = bars.map(function (b) { return b.adjClose; });
     const lastClose = bars.length ? bars[bars.length - 1].close : 0;
+    const lastAdj = bars.length ? bars[bars.length - 1].adjClose : 0;
     const vol126 = adj.length >= 30 ? tdAnnVol_(adj, Math.min(126, adj.length - 1)) : 30;
     const vol20 = adj.length >= 21 ? tdAnnVol_(adj, 20) : vol126;
-    const sma50 = tdSma_(adj, Math.min(50, adj.length)) || lastClose;
+    const sma50 = tdSma_(adj, Math.min(50, adj.length)) || lastAdj;
     const sma200 = tdSma_(adj, Math.min(200, adj.length)) || sma50;
     const avgVol20 = bars.length
       ? Math.round(
@@ -2543,14 +2623,15 @@ function tdActionPortfolioAudit_(payload) {
     const actualWeightPct = totalStockRp > 0 ? (h.market_value / totalStockRp) * 100 : 0;
     const equityWeightPct = totalCapital > 0 ? (h.market_value / totalCapital) * 100 : actualWeightPct;
 
-    // Build daily return map for true portfolio volatility
-    const retMap = {};
-    for (let k = 1; k < bars.length; k++) {
-      if (bars[k - 1].adjClose > 0) {
-        retMap[bars[k].date] = (bars[k].adjClose - bars[k - 1].adjClose) / bars[k - 1].adjClose;
+    if (barsOk) {
+      const retMap = {};
+      for (let k = 1; k < bars.length; k++) {
+        if (bars[k - 1].adjClose > 0) {
+          retMap[bars[k].date] = (bars[k].adjClose - bars[k - 1].adjClose) / bars[k - 1].adjClose;
+        }
       }
+      dailyRetMaps.push({ weight: actualWeightPct / 100, retMap: retMap });
     }
-    dailyRetMaps.push({ weight: actualWeightPct / 100, retMap: retMap });
 
     items.push({
       symbol: h.symbol,
@@ -2561,10 +2642,11 @@ function tdActionPortfolioAudit_(payload) {
       unrealized_pct: Number(h.unrealized_pct.toFixed(2)),
       vol_126d_ann_pct: Number(Math.max(5, vol126).toFixed(1)),
       vol_20d_ann_pct: Number(Math.max(5, vol20).toFixed(1)),
-      above_sma50: lastClose >= sma50,
-      above_sma200: lastClose >= sma200,
+      above_sma50: barsOk ? lastAdj >= sma50 : null,
+      above_sma200: barsOk ? lastAdj >= sma200 : null,
       avg_turnover_rp: avgTurnoverRp,
-      liquid_ok: avgTurnoverRp >= 5000000000
+      liquid_ok: barsOk ? avgTurnoverRp >= 5000000000 : null,
+      bars_ok: barsOk
     });
   }
 
@@ -2596,7 +2678,7 @@ function tdActionPortfolioAudit_(payload) {
     } else {
       it.status = "BALANCED";
     }
-    if (!it.liquid_ok) illiquidCount++;
+    if (it.liquid_ok === false) illiquidCount++;
   }
 
   // Exact aligned portfolio daily volatility (last 126 trading days)

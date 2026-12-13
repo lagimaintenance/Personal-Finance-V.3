@@ -66,7 +66,8 @@ export function computeIdxSizing({
   verdict = {},
   metrics = {},
   capital = 20_000_000,
-  existingPositionRp = 0
+  existingPositionRp = 0,
+  cashRdn = null
 }) {
   const m = getIdxMandate();
   const cap = Math.max(0, Number(capital) || 0);
@@ -121,13 +122,17 @@ export function computeIdxSizing({
     0,
     cap * (m.maxPositionPct / 100) - Math.max(0, Number(existingPositionRp) || 0)
   );
+  const hasCashCap = cashRdn !== null && cashRdn !== undefined && Number.isFinite(Number(cashRdn));
   const sharesByRisk = Math.floor(maxRiskRp / riskPerShare);
   const sharesByCap = Math.floor(maxPosRp / entry);
-  const maxSharesAllowed = Math.max(0, Math.min(sharesByRisk, sharesByCap));
+  const sharesByCash = hasCashCap ? Math.floor(Math.max(0, Number(cashRdn)) / (entry * 1.0015)) : Infinity;
+  const maxSharesAllowed = Math.max(0, Math.min(sharesByRisk, sharesByCap, sharesByCash));
   const lots = Math.floor(maxSharesAllowed / m.lotSize);
   const shares = lots * m.lotSize;
   const positionRp = shares * entry;
   const actualRiskRp = shares * riskPerShare;
+  const maxLotsByRiskAndCap = Math.floor(Math.max(0, Math.min(sharesByRisk, sharesByCap)) / m.lotSize);
+  const maxAffordableLotsByCashRdn = hasCashCap ? Math.floor(sharesByCash / m.lotSize) : null;
 
   return {
     entry,
@@ -142,6 +147,8 @@ export function computeIdxSizing({
     riskRp: actualRiskRp,
     riskPctCapital: cap > 0 ? (actualRiskRp / cap) * 100 : 0,
     maxRiskBudgetRp: maxRiskRp,
+    cashCapped: hasCashCap && maxAffordableLotsByCashRdn < maxLotsByRiskAndCap,
+    maxAffordableLotsByCashRdn,
     rewardRisk: (target2 - entry) / riskPerShare,
     stopInAtr: atr > 0 ? riskPerShare / atr : null,
     entryVsLastPct: lastClose > 0 ? ((entry / lastClose) - 1) * 100 : 0,
@@ -688,7 +695,8 @@ export function computeExistingPositionAudit({
   existingHolding = null,
   verdict = {},
   metrics = {},
-  capital = 20_000_000
+  capital = 20_000_000,
+  cashRdn = null
 }) {
   if (!existingHolding) return null;
   const m = getIdxMandate();
@@ -737,11 +745,14 @@ export function computeExistingPositionAudit({
     "ceil"
   );
 
+  const hasCashCap = cashRdn !== null && cashRdn !== undefined && Number.isFinite(Number(cashRdn));
   const riskPerAddShare = Math.max(0, addPrice - trailingStop);
   const maxRiskRp = cap * (m.maxRiskPct / 100);
   const addSharesByRisk = riskPerAddShare > 0 ? Math.floor(maxRiskRp / riskPerAddShare) : 0;
   const addSharesByCap = addPrice > 0 ? Math.floor(remainingRoomRp / addPrice) : 0;
-  const safeAddLots = Math.max(0, Math.floor(Math.min(addSharesByRisk, addSharesByCap) / m.lotSize));
+  const addSharesByCash = hasCashCap && addPrice > 0 ? Math.floor(Math.max(0, Number(cashRdn)) / (addPrice * 1.0015)) : Infinity;
+  const maxAddByRiskCapLots = Math.max(0, Math.floor(Math.min(addSharesByRisk, addSharesByCap) / m.lotSize));
+  const safeAddLots = Math.max(0, Math.floor(Math.min(addSharesByRisk, addSharesByCap, addSharesByCash) / m.lotSize));
   const safeAddShares = safeAddLots * m.lotSize;
   const safeAddValueRp = safeAddShares * addPrice;
   const projectedTotalShares = shares + safeAddShares;
@@ -781,6 +792,7 @@ export function computeExistingPositionAudit({
     target2,
     rewardRiskFromLive: riskFromLive > 0 ? (target2 - livePrice) / riskFromLive : 0,
     safeAddLots,
+    cashCapped: hasCashCap && Math.floor(addSharesByCash / m.lotSize) < maxAddByRiskCapLots,
     safeAddShares,
     safeAddValueRp: Math.round(safeAddValueRp),
     projectedAvgPrice,

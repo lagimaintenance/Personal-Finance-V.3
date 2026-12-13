@@ -43,19 +43,21 @@ export default function DailySpendHeatmap({
               </span>
             </>
           )
-        ) : heatmapData.weekdayAvg > 0 || heatmapData.weekendAvg > 0 ? (
+        ) : heatmapData.weekdayAvg > 0 || (heatmapData.weekendCount > 0 && heatmapData.weekendAvg > 0) ? (
           <>
             <span className="muted">
               Kerja {mask(formatCompactRp(heatmapData.weekdayAvg))}/hr
             </span>
-            <span className="sankey-readout-val">
-              <span className={heatmapData.weekendSpikePct > 30 ? "text-warning" : ""}>
-                Akhir pekan {mask(formatCompactRp(heatmapData.weekendAvg))}/hr
-                {heatmapData.weekendSpikePct !== 0
-                  ? ` (${heatmapData.weekendSpikePct > 0 ? "+" : ""}${heatmapData.weekendSpikePct}%)`
-                  : ""}
+            {heatmapData.weekendCount > 0 && (
+              <span className="sankey-readout-val">
+                <span className={heatmapData.weekendSpikePct > 30 ? "text-warning" : ""}>
+                  Akhir pekan {mask(formatCompactRp(heatmapData.weekendAvg))}/hr
+                  {heatmapData.weekendSpikePct !== 0
+                    ? ` (${heatmapData.weekendSpikePct > 0 ? "+" : ""}${heatmapData.weekendSpikePct}%)`
+                    : ""}
+                </span>
               </span>
-            </span>
+            )}
           </>
         ) : (
           <span className="muted">Arahkan kursor atau sentuh tanggal untuk detail harian</span>

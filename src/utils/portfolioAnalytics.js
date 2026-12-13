@@ -1,4 +1,5 @@
 import {
+  buildWibMs,
   normalizeRowKeys,
   parseNumberLoose,
   parseDateFlexibleToMs,
@@ -94,6 +95,7 @@ export function normalizeStockTransactions(rawTransactions = []) {
   const dividends = [];
   const coupons = [];
   const penalties = [];
+  const ipoFlows = [];
 
   const seenDivSig = new Set();
   const seenPenSig = new Set();
@@ -152,6 +154,17 @@ export function normalizeStockTransactions(rawTransactions = []) {
       /^(Receipt\s+From|Payment\s+to|PENEBUSAN)/i.test(desc) ||
       /^(Setoran\s+Kas|Penarikan\s+Kas)$/i.test(cat)
     ) {
+      continue;
+    }
+
+    // 3b. IPO Order / Refund (preserve net IPO cost basis if sold before SOA)
+    if (/^(Beli\s+IPO|Refund\s+IPO)$/i.test(cat) || /\b(?:BELI|REFUND)\s+IPO\s+[A-Z]{4}\b/i.test(desc)) {
+      const mIpoSym = desc.match(/\bIPO\s+([A-Z]{4})\b/i);
+      if (mIpoSym && amount > 0) {
+        const symIpo = mIpoSym[1].toUpperCase();
+        const isRefund = /refund/i.test(cat) || /refund/i.test(desc);
+        ipoFlows.push({ symbol: symIpo, ts, periodKey, amount: isRefund ? -amount : amount });
+      }
       continue;
     }
 
@@ -225,7 +238,7 @@ export function normalizeStockTransactions(rawTransactions = []) {
 
   const trades = [];
   const seenRefs = new Set();
-  const seenTradeSig = new Set();
+  const seenTradeSig = new Map();
 
   for (const tr of tradeCandidates) {
     if (tr.ref) {
@@ -234,10 +247,19 @@ export function normalizeStockTransactions(rawTransactions = []) {
       seenRefs.add(refKey);
     }
     const sig = `${tr.dateStr}-${tr.side}-${tr.symbol}-${tr.qty}-${Math.round(tr.net)}`;
-    if (seenTradeSig.has(sig)) continue;
-    seenTradeSig.add(sig);
+    const prevRef = seenTradeSig.get(sig);
+    // Keep same-day same-size fills if BOTH carry distinct non-empty TC/SOA refs
+    if (prevRef !== undefined && (!tr.ref || !prevRef || prevRef === tr.ref)) {
+      continue;
+    }
+    if (prevRef === undefined) seenTradeSig.set(sig, tr.ref || "");
     trades.push(tr);
   }
+
+  const ipoNetCostBySym = {};
+  ipoFlows.forEach((f) => {
+    ipoNetCostBySym[f.symbol] = (ipoNetCostBySym[f.symbol] || 0) + f.amount;
+  });
 
   trades.sort((a, b) => a.ts - b.ts);
   dividends.sort((a, b) => a.ts - b.ts);
@@ -252,6 +274,7 @@ export function normalizeStockTransactions(rawTransactions = []) {
     dividends,
     coupons,
     penalties,
+    ipoNetCostBySym,
     sourceBreakdown: { tcCount, soaSupplementCount }
   };
   if (Array.isArray(rawTransactions)) {
@@ -363,23 +386,32 @@ export function computeMonthlyXirrSeries({
   const labels = [];
   const values = [];
   const impliedCfsSoFar = [];
-  let prevModal = 0;
+  let prevStockBondModal = 0;
+  let prevMfModal = 0;
 
   periods.forEach((p) => {
     const summary = computePeriodPortfolioSummary(stockPortfolio, p.key, mutualFunds);
     const [yr, mo] = p.key.split("-").map((n) => parseInt(n, 10));
+    const lastDay = yr && mo ? new Date(Date.UTC(yr, mo, 0)).getUTCDate() : 1;
     const monthEndMs =
-      yr && mo ? new Date(yr, mo, 0, 23, 59, 0).getTime() : p.timestamp || Date.now();
+      yr && mo ? buildWibMs(yr, mo, lastDay, 23, 59, 0) : p.timestamp || Date.now();
     const monthMidMs =
-      yr && mo ? new Date(yr, mo - 1, 15, 12, 0, 0).getTime() : monthEndMs;
+      yr && mo ? buildWibMs(yr, mo, 15, 12, 0, 0) : monthEndMs;
     const endDay = monthEndMs / 86400000;
 
-    // Derive implied capital cashflow from delta modal unless explicit capital flows exist for this period
+    const curStockBondModal = (summary.stockModal || 0) + (summary.bondModal || 0);
+    const curMfModal = summary.mfModal || 0;
+
+    // Explicit RDN cashflows only track Stockbit RDN capital; always track Bibit MF modal delta separately
     if (!explicitCapitalPeriods.has(p.key)) {
-      const deltaModal = summary.totalModal - prevModal;
-      if (Math.abs(deltaModal) > 100) {
-        impliedCfsSoFar.push({ day: monthMidMs / 86400000, amount: -deltaModal });
+      const deltaSb = curStockBondModal - prevStockBondModal;
+      if (Math.abs(deltaSb) > 100) {
+        impliedCfsSoFar.push({ day: monthMidMs / 86400000, amount: -deltaSb });
       }
+    }
+    const deltaMf = curMfModal - prevMfModal;
+    if (Math.abs(deltaMf) > 100) {
+      impliedCfsSoFar.push({ day: monthMidMs / 86400000, amount: -deltaMf });
     }
     // Include dividends & coupons in this period as positive cash returned if not already in STOCKBIT_CASHFLOW
     if (!explicitPassivePeriods.has(p.key)) {
@@ -390,7 +422,8 @@ export function computeMonthlyXirrSeries({
         .filter((c) => c.periodKey === p.key && c.ts > 0)
         .forEach((c) => impliedCfsSoFar.push({ day: c.ts / 86400000, amount: c.amount }));
     }
-    prevModal = summary.totalModal;
+    prevStockBondModal = curStockBondModal;
+    prevMfModal = curMfModal;
 
     const cfsUpToPeriod = [
       ...explicitCfs.filter((c) => c.day <= endDay),
@@ -585,6 +618,7 @@ export function buildBehavioralAndAttributionAudit({
     dividends = [],
     coupons = [],
     penalties = [],
+    ipoNetCostBySym = {},
     sourceBreakdown = { tcCount: 0, soaSupplementCount: 0 }
   } = normalizedEvents || {};
 
@@ -623,7 +657,10 @@ export function buildBehavioralAndAttributionAudit({
     if (snapByPeriod[periodKey]?.[sym]) {
       return snapByPeriod[periodKey][sym].avg_price;
     }
-    for (let i = (idx >= 0 ? idx : orderedKeys.length) - 1; i >= 0; i--) {
+    // Look strictly backward (never use future snapshots when idx === -1)
+    for (let i = orderedKeys.length - 1; i >= 0; i--) {
+      if (periodKey && orderedKeys[i] > periodKey) continue;
+      if (idx >= 0 && i >= idx) continue;
       if (snapByPeriod[orderedKeys[i]]?.[sym]) {
         return snapByPeriod[orderedKeys[i]][sym].avg_price;
       }
@@ -741,6 +778,8 @@ export function buildBehavioralAndAttributionAudit({
   let totalWins = 0;
   let totalLosses = 0;
   let totalRealizedRp = 0;
+  const realizedByPeriod = {};
+  const ipoNetCostRemaining = { ...ipoNetCostBySym };
 
   // Chronological Running Moving Average Cost per symbol (falls back to snapshot avg if shares pre-date history)
   const costStateBySym = {};
@@ -802,6 +841,9 @@ export function buildBehavioralAndAttributionAudit({
       pct = cost > 0 ? (pnl / cost) * 100 : 0;
       a.realizedRp += pnl;
       totalRealizedRp += pnl;
+      if (s.periodKey) {
+        realizedByPeriod[s.periodKey] = (realizedByPeriod[s.periodKey] || 0) + pnl;
+      }
 
       if (pnl >= 0) {
         a.wins++;
@@ -838,7 +880,27 @@ export function buildBehavioralAndAttributionAudit({
       }
     }
 
-    // Short-Hold Flip (< 14 days)
+    // Handle IPO exit cost fallback when shares predate SOA snapshot
+    if (pnl === null && (ipoNetCostRemaining[sym] || 0) > 0 && s.net > 0) {
+      const ipoCost = ipoNetCostRemaining[sym];
+      pnl = s.net - ipoCost;
+      pct = ipoCost > 0 ? (pnl / ipoCost) * 100 : 0;
+      ipoNetCostRemaining[sym] = 0;
+      a.realizedRp += pnl;
+      totalRealizedRp += pnl;
+      if (s.periodKey) {
+        realizedByPeriod[s.periodKey] = (realizedByPeriod[s.periodKey] || 0) + pnl;
+      }
+      if (pnl >= 0) {
+        a.wins++;
+        totalWins++;
+      } else {
+        a.losses++;
+        totalLosses++;
+      }
+    }
+
+    // Short-Hold Flip (< 14 days) — size matched quantity strictly to recentBuy.qty
     if (s.ts > 0) {
       const recentBuy = [...buys]
         .reverse()
@@ -851,13 +913,19 @@ export function buildBehavioralAndAttributionAudit({
         );
       if (recentBuy) {
         const holdDays = Math.max(0, Math.round((s.ts - recentBuy.ts) / 86400000));
-        const pairPnl = recentBuy.price > 0 ? (s.price - recentBuy.price) * s.qty - s.fee - recentBuy.fee : pnl || 0;
+        const flipQty = recentBuy.qty > 0 ? Math.min(s.qty || recentBuy.qty, recentBuy.qty) : s.qty;
+        const sellRatio = s.qty > 0 && flipQty > 0 ? flipQty / s.qty : 1;
+        const buyRatio = recentBuy.qty > 0 && flipQty > 0 ? flipQty / recentBuy.qty : 1;
+        const pairPnl =
+          recentBuy.price > 0 && flipQty > 0
+            ? (s.price - recentBuy.price) * flipQty - s.fee * sellRatio - recentBuy.fee * buyRatio
+            : pnl || 0;
         shortFlipTxs.push({
           dateDisplay: s.dateDisplay,
           ts: s.ts,
           symbol: sym,
           side: "FLIP",
-          qty: s.qty,
+          qty: flipQty,
           price: s.price,
           amount: pairPnl,
           sourceType: s.sourceType,
@@ -885,6 +953,11 @@ export function buildBehavioralAndAttributionAudit({
     if (!d.symbol) return;
     const a = ensureAttr(d.symbol);
     a.dividendsRp += d.amount;
+  });
+  coupons.forEach((c) => {
+    if (!c.symbol) return;
+    const a = ensureAttr(c.symbol);
+    a.dividendsRp += c.amount;
   });
 
   // Sort each behavior's transactions newest-first for easy inspection
@@ -989,6 +1062,7 @@ export function buildBehavioralAndAttributionAudit({
     totalLosses,
     winRatePct,
     totalRealizedRp,
+    realizedByPeriod,
     sourceBreakdown,
     behaviorGroups,
     negativeBehaviorCount,
@@ -1026,7 +1100,9 @@ export function computeNetWealthHistorySeries({
   stockPortfolio = [],
   mutualFunds = [],
   transactions = [],
-  cashPosition = {}
+  cashPosition = {},
+  stockTransactions = [],
+  behaviorAudit = null
 }) {
   if (!periods.length) {
     return {
@@ -1064,6 +1140,25 @@ export function computeNetWealthHistorySeries({
     }
   });
 
+  // Include RDN-internal flows (realized P&L, dividends/coupons, T+2 penalties) not mirrored in TRANSACT
+  const rdnInternalByYm = {};
+  const realizedMap = behaviorAudit?.realizedByPeriod || {};
+  Object.entries(realizedMap).forEach(([ym, val]) => {
+    rdnInternalByYm[ym] = (rdnInternalByYm[ym] || 0) + (Number(val) || 0);
+  });
+  if (Array.isArray(stockTransactions) && stockTransactions.length > 0) {
+    const normSt = normalizeStockTransactions(stockTransactions);
+    normSt.dividends.forEach((d) => {
+      if (d.periodKey) rdnInternalByYm[d.periodKey] = (rdnInternalByYm[d.periodKey] || 0) + d.amount;
+    });
+    normSt.coupons.forEach((c) => {
+      if (c.periodKey) rdnInternalByYm[c.periodKey] = (rdnInternalByYm[c.periodKey] || 0) + c.amount;
+    });
+    normSt.penalties.forEach((p) => {
+      if (p.periodKey) rdnInternalByYm[p.periodKey] = (rdnInternalByYm[p.periodKey] || 0) - p.amount;
+    });
+  }
+
   const periodSnapshots = periods.map((p) => {
     const sum = computePeriodPortfolioSummary(stockPortfolio, p.key, mutualFunds);
     return {
@@ -1082,8 +1177,9 @@ export function computeNetWealthHistorySeries({
     const cur = periodSnapshots[i];
     const prev = periodSnapshots[i - 1];
     const f = flowByYm[cur.key] || { income: 0, expense: 0, investOut: 0, investIn: 0 };
+    const rdnNet = rdnInternalByYm[cur.key] || 0;
     const deltaModal = cur.modal - prev.modal;
-    const deltaCash = Math.round(f.income - f.expense + (f.investOut - f.investIn - deltaModal));
+    const deltaCash = Math.round(f.income - f.expense + (f.investOut - f.investIn) + rdnNet - deltaModal);
     cashSeries[i - 1] = Math.round(cashSeries[i] - deltaCash);
   }
 

@@ -64,6 +64,7 @@ function syncMyBcaEmailsCore_() {
 
       const txTypeLabel = (fields['Transaction Type'] || fields['Transfer Type'] || '').trim();
       const txTypeLower = txTypeLabel.toLowerCase();
+      const billerLower = (fields['Company/Product Name'] || fields['Biller'] || fields['To Account Name'] || '').toLowerCase();
       const baseRefNo = (fields['Reference No.'] || fields['Reference No'] || `MYBCA_${msgId}`).trim();
       const txDateMs = parseBcaDateTime_(fields['Transaction Date'] || fields['Date/Time'], msg.getDate());
 
@@ -73,6 +74,8 @@ function syncMyBcaEmailsCore_() {
       if (
         txTypeLower.includes('credit card') ||
         txTypeLower.includes('kartu kredit') ||
+        billerLower.includes('kartu kredit') ||
+        billerLower.includes('bca card') ||
         (txTypeLower.includes('paylater') && fields['Card No. / Customer No.'])
       ) {
         const paidIdr = (parseMoneyToIdr_(fields['Total Payment'] || fields['Amount'] || '') || {}).amountIdr || 0;
@@ -1040,7 +1043,7 @@ function recordCcPaymentTransferBca_(ss, txDateMs, amountIdr, refNo, descLabel) 
       const exAmt = Math.round(Number(vals[i][3]) || 0);
       const exDay = Math.floor(((Number(vals[i][0]) || 0) + 7 * 3600 * 1000) / 86400000);
       if (exRef && exRef === refClean) return;
-      if (exKind === 'CC_PAYMENT' && exDay === dayKey && Math.abs(exAmt - amt) < 5) return;
+      if (exKind === 'CC_PAYMENT' && Math.abs(exDay - dayKey) <= 3 && Math.abs(exAmt - amt) < 5) return;
     }
   }
 

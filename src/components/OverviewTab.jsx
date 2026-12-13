@@ -28,7 +28,7 @@ import {
   getUniqueStockPeriods,
   computePeriodPortfolioSummary
 } from "../utils/formatters";
-import { computeBudgetAndBurnRate } from "../utils/budgetAnalytics";
+import { computeBudgetAndBurnRate, NON_REAL_INCOME_CAT_IDS } from "../utils/budgetAnalytics";
 import {
   getEndOfPreviousMonthMs,
   toLocalDateTimeValueFromMs,
@@ -405,8 +405,10 @@ export default function OverviewTab({
         : transactions.filter((tx) => getMonthKey(tx.date) === selectedMonth);
 
     let income = 0;
+    let realIncome = 0;
     let expense = 0;
     let konsumsiExpense = 0;
+    let investExpense = 0;
     const allCatMap = {};
     const konsumsiCatMap = {};
     const allSrcMap = {};
@@ -423,11 +425,13 @@ export default function OverviewTab({
     };
 
     txs.forEach((tx) => {
+      const cid = Number(tx.id_category);
       if (tx.type === 1) {
         income += tx.amount;
+        if (!NON_REAL_INCOME_CAT_IDS.has(cid)) realIncome += tx.amount;
       } else {
         expense += tx.amount;
-        const cid = Number(tx.id_category);
+        if (cid === 42) investExpense += tx.amount;
         const name = getCategoryName(categories, cid);
         const srcBadge = getTxSourceBadge(tx);
         const srcCode = srcBadge.code || "OTHER";
@@ -463,8 +467,9 @@ export default function OverviewTab({
       }
     });
 
-    const net = income - expense;
-    const savingsRateNum = income > 0 ? Math.round((net / income) * 100) : null;
+    const incomeBasis = realIncome > 0 ? realIncome : income;
+    const net = incomeBasis - konsumsiExpense;
+    const savingsRateNum = incomeBasis > 0 ? Math.round((net / incomeBasis) * 100) : null;
     const savingsRate = savingsRateNum !== null ? String(savingsRateNum) : "0";
     const savingsRateDisplay =
       savingsRateNum !== null && savingsRateNum >= -99
@@ -531,8 +536,10 @@ export default function OverviewTab({
 
     return {
       income,
+      realIncome: incomeBasis,
       expense,
       konsumsiExpense,
+      investExpense,
       net,
       savingsRate,
       savingsRateDisplay,
@@ -657,14 +664,28 @@ export default function OverviewTab({
       const noteText = keterangan.trim() || "Anchor Manual Web";
 
       if (onSaveCashAnchors) {
-        await onSaveCashAnchors(
-          [
-            { account: "BCA", anchor_date_ms: anchorMs, anchor_amount: Math.round(Number(saldoBca) || 0), note: noteText },
-            { account: "RDN", anchor_date_ms: anchorMs, anchor_amount: Math.round(Number(cashRdn) || 0), note: noteText },
-            { account: "CC", anchor_date_ms: anchorMs, anchor_amount: Math.round(Number(tagihanCc) || 0), note: noteText }
-          ],
-          noteText
-        );
+        const bcaVal = Math.round(Number(saldoBca) || 0);
+        const rdnVal = Math.round(Number(cashRdn) || 0);
+        const ccVal = Math.round(Number(tagihanCc) || 0);
+        const bd = liveCashState?.breakdown;
+        const anchorsToSave = [];
+        if (customAnchorTimeOpen || !bd?.BCA?.anchored || bcaVal !== bd.BCA.liveAmount) {
+          anchorsToSave.push({ account: "BCA", anchor_date_ms: anchorMs, anchor_amount: bcaVal, note: noteText });
+        }
+        if (customAnchorTimeOpen || !bd?.RDN?.anchored || rdnVal !== bd.RDN.liveAmount) {
+          anchorsToSave.push({ account: "RDN", anchor_date_ms: anchorMs, anchor_amount: rdnVal, note: noteText });
+        }
+        if (customAnchorTimeOpen || !bd?.CC?.anchored || ccVal !== bd.CC.liveAmount) {
+          anchorsToSave.push({ account: "CC", anchor_date_ms: anchorMs, anchor_amount: ccVal, note: noteText });
+        }
+        const finalAnchors = anchorsToSave.length > 0
+          ? anchorsToSave
+          : [
+              { account: "BCA", anchor_date_ms: anchorMs, anchor_amount: bcaVal, note: noteText },
+              { account: "RDN", anchor_date_ms: anchorMs, anchor_amount: rdnVal, note: noteText },
+              { account: "CC", anchor_date_ms: anchorMs, anchor_amount: ccVal, note: noteText }
+            ];
+        await onSaveCashAnchors(finalAnchors, noteText);
       } else {
         await onSaveCashPosition({
           saldo_bca: Number(saldoBca) || 0,
@@ -686,14 +707,28 @@ export default function OverviewTab({
       const nowMs = Date.now();
       const noteText = keterangan.trim() || "Samakan Saldo Aktual";
       if (onSaveCashAnchors) {
-        await onSaveCashAnchors(
-          [
-            { account: "BCA", anchor_date_ms: nowMs, anchor_amount: Number(saldoBca) || 0, note: noteText },
-            { account: "RDN", anchor_date_ms: nowMs, anchor_amount: Number(cashRdn) || 0, note: noteText },
-            { account: "CC", anchor_date_ms: nowMs, anchor_amount: Number(tagihanCc) || 0, note: noteText }
-          ],
-          noteText
-        );
+        const bcaVal = Math.round(Number(saldoBca) || 0);
+        const rdnVal = Math.round(Number(cashRdn) || 0);
+        const ccVal = Math.round(Number(tagihanCc) || 0);
+        const bd = liveCashState?.breakdown;
+        const anchorsToSave = [];
+        if (!bd?.BCA?.anchored || bcaVal !== bd.BCA.liveAmount) {
+          anchorsToSave.push({ account: "BCA", anchor_date_ms: nowMs, anchor_amount: bcaVal, note: noteText });
+        }
+        if (!bd?.RDN?.anchored || rdnVal !== bd.RDN.liveAmount) {
+          anchorsToSave.push({ account: "RDN", anchor_date_ms: nowMs, anchor_amount: rdnVal, note: noteText });
+        }
+        if (!bd?.CC?.anchored || ccVal !== bd.CC.liveAmount) {
+          anchorsToSave.push({ account: "CC", anchor_date_ms: nowMs, anchor_amount: ccVal, note: noteText });
+        }
+        const finalAnchors = anchorsToSave.length > 0
+          ? anchorsToSave
+          : [
+              { account: "BCA", anchor_date_ms: nowMs, anchor_amount: bcaVal, note: noteText },
+              { account: "RDN", anchor_date_ms: nowMs, anchor_amount: rdnVal, note: noteText },
+              { account: "CC", anchor_date_ms: nowMs, anchor_amount: ccVal, note: noteText }
+            ];
+        await onSaveCashAnchors(finalAnchors, noteText);
       } else {
         await onSaveCashPosition({
           saldo_bca: Number(saldoBca) || 0,
@@ -1249,14 +1284,16 @@ export default function OverviewTab({
                         Est.{" "}
                         <strong>{mask(formatCompactRp(budgetData.projectedMonthEndExpense))}</strong>
                       </span>
-                      <button
-                        type="button"
-                        className="ed-text-link ed-mb-edit-link"
-                        onClick={() => onNavigateToBudget(selectedMonth)}
-                      >
-                        <span>Atur</span>
-                        <ArrowUpRight size={12} />
-                      </button>
+                      {!zenLocked && (
+                        <button
+                          type="button"
+                          className="ed-text-link ed-mb-edit-link"
+                          onClick={() => onNavigateToBudget(selectedMonth)}
+                        >
+                          <span>Atur</span>
+                          <ArrowUpRight size={12} />
+                        </button>
+                      )}
                     </div>
 
                     {budgetData.masterCapActive && budgetData.investTargetAmount > 0 && (
@@ -1423,8 +1460,9 @@ export default function OverviewTab({
                 maskFn={mask}
               />
             </div>
-            <div className="ed-sub num-cell">
-              ↑ {mask(formatCompactRp(metrics.income))} · ↓ {mask(formatCompactRp(metrics.expense))}
+            <div className="ed-sub num-cell" title={metrics.investExpense > 0 ? `Keluar Investasi (#42): ${formatRpWhole(metrics.investExpense)}` : undefined}>
+              ↑ {mask(formatCompactRp(metrics.realIncome))} · ↓ {mask(formatCompactRp(metrics.konsumsiExpense))}
+              {metrics.investExpense > 0 ? ` · Inv ${mask(formatCompactRp(metrics.investExpense))}` : ""}
             </div>
           </div>
 
@@ -1433,10 +1471,10 @@ export default function OverviewTab({
             type="button"
             className="ov-kpi-tile ed-metric-link"
             onClick={onNavigateToPortfolio}
-            title="Buka tab Portofolio"
+            title={`Buka tab Portofolio (${metrics.latestPeriodLabel})`}
           >
             <div className="ed-metric-top">
-              <span className="ed-lbl">Investasi</span>
+              <span className="ed-lbl">Investasi {metrics.latestPeriodLabel !== "-" ? `· ${metrics.latestPeriodLabel}` : ""}</span>
               <ArrowUpRight size={14} className="ed-arrow" />
             </div>
             <div className="ed-val num-cell">
@@ -1539,6 +1577,7 @@ export default function OverviewTab({
                   step="1"
                   value={cashRdn}
                   onChange={(e) => setCashRdn(e.target.value)}
+                  required
                 />
               </label>
               <label className="ed-field">

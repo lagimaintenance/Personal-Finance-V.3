@@ -7,7 +7,7 @@ import {
   getUniqueStockPeriods,
   computePeriodPortfolioSummary
 } from "./formatters.js";
-import { getPreviousMonthKey } from "./budgetAnalytics.js";
+import { getPreviousMonthKey, NON_REAL_INCOME_CAT_IDS } from "./budgetAnalytics.js";
 import { resolveTxAllocation } from "./liveCashEngine.js";
 
 /**
@@ -21,7 +21,8 @@ export function resolveFocusMonth(transactions = [], selectedMonth = "all", refe
     new Set((transactions || []).map((t) => getMonthKey(t.date)).filter((m) => /^\d{4}-\d{2}$/.test(m)))
   ).sort();
   if (months.length > 0) return months[months.length - 1];
-  return `${referenceDate.getFullYear()}-${String(referenceDate.getMonth() + 1).padStart(2, "0")}`;
+  const wib = new Date(referenceDate.getTime() + 7 * 3600 * 1000);
+  return `${wib.getUTCFullYear()}-${String(wib.getUTCMonth() + 1).padStart(2, "0")}`;
 }
 
 /**
@@ -430,9 +431,10 @@ export function computeDailySpendHeatmap({
 }) {
   const focusMonth = resolveFocusMonth(transactions, selectedMonth, referenceDate);
   const [yrStr, moStr] = focusMonth.split("-");
-  const year = parseInt(yrStr, 10) || referenceDate.getFullYear();
-  const month = parseInt(moStr, 10) || referenceDate.getMonth() + 1;
-  const daysInMonth = new Date(year, month, 0).getDate();
+  const wibRef = new Date(referenceDate.getTime() + 7 * 3600 * 1000);
+  const year = parseInt(yrStr, 10) || wibRef.getUTCFullYear();
+  const month = parseInt(moStr, 10) || wibRef.getUTCMonth() + 1;
+  const daysInMonth = new Date(Date.UTC(year, month, 0)).getUTCDate();
 
   const todayIso = toIsoDateInputValue(referenceDate.getTime());
   const todayYm = todayIso.slice(0, 7);
@@ -441,7 +443,7 @@ export function computeDailySpendHeatmap({
   const maxActiveDay = isFutureMonth
     ? 0
     : isCurrentMonth
-    ? Math.min(daysInMonth, referenceDate.getDate())
+    ? Math.min(daysInMonth, wibRef.getUTCDate())
     : daysInMonth;
 
   // Map YYYY-MM-DD -> { total, count, topDesc }
@@ -478,7 +480,7 @@ export function computeDailySpendHeatmap({
   const t3 = q(0.82);
 
   // Build Monday-first calendar slots (Mon=0 .. Sun=6)
-  const firstDow = (new Date(year, month - 1, 1).getDay() + 6) % 7;
+  const firstDow = (new Date(Date.UTC(year, month - 1, 1)).getUTCDay() + 6) % 7;
   const cells = [];
   for (let i = 0; i < firstDow; i++) {
     cells.push({ empty: true, key: `pad-${i}` });
@@ -496,8 +498,8 @@ export function computeDailySpendHeatmap({
 
   for (let day = 1; day <= daysInMonth; day++) {
     const iso = `${year}-${String(month).padStart(2, "0")}-${String(day).padStart(2, "0")}`;
-    const dObj = new Date(year, month - 1, day);
-    const dow = (dObj.getDay() + 6) % 7; // 0=Mon..6=Sun
+    const dObj = new Date(Date.UTC(year, month - 1, day));
+    const dow = (dObj.getUTCDay() + 6) % 7; // 0=Mon..6=Sun
     const isWeekend = dow >= 5;
     const isFuture = day > maxActiveDay;
     const info = byDay.get(iso) || { total: 0, count: 0, topDesc: "" };
@@ -552,7 +554,9 @@ export function computeDailySpendHeatmap({
   const weekdayAvg = weekdayCount > 0 ? Math.round(weekdaySum / weekdayCount) : 0;
   const weekendAvg = weekendCount > 0 ? Math.round(weekendSum / weekendCount) : 0;
   const weekendSpikePct =
-    weekdayAvg > 0 ? Math.round(((weekendAvg - weekdayAvg) / weekdayAvg) * 100) : 0;
+    weekdayCount > 0 && weekendCount > 0 && weekdayAvg > 0
+      ? Math.round(((weekendAvg - weekdayAvg) / weekdayAvg) * 100)
+      : 0;
 
   return {
     focusMonth,
@@ -563,6 +567,8 @@ export function computeDailySpendHeatmap({
     noSpendDays,
     currentNoSpendStreak: currentStreak,
     longestNoSpendStreak,
+    weekdayCount,
+    weekendCount,
     weekdayAvg,
     weekendAvg,
     weekendSpikePct,
@@ -587,6 +593,7 @@ export function computeMonthlyStory({
   const monthTxs = (transactions || []).filter((t) => getMonthKey(t.date) === focusMonth);
 
   let totalIncome = 0;
+  let realIncome = 0;
   let totalExpense = 0;
   let consumptionExpense = 0;
   let investOutflow = 0;
@@ -599,6 +606,7 @@ export function computeMonthlyStory({
     const cid = Number(tx.id_category);
     if (Number(tx.type) === 1) {
       totalIncome += amt;
+      if (!NON_REAL_INCOME_CAT_IDS.has(cid)) realIncome += amt;
       continue;
     }
     totalExpense += amt;
@@ -696,8 +704,11 @@ export function computeMonthlyStory({
   const heatmap = computeDailySpendHeatmap({ transactions, selectedMonth: focusMonth, referenceDate });
 
   // Financial Grade S / A / B / C based on real quantitative rules
+  const incomeBasisForSavings = realIncome > 0 ? realIncome : totalIncome;
   const savingsRate =
-    totalIncome > 0 ? Math.round(((totalIncome - consumptionExpense) / totalIncome) * 100) : 0;
+    incomeBasisForSavings > 0
+      ? Math.round(((incomeBasisForSavings - consumptionExpense) / incomeBasisForSavings) * 100)
+      : 0;
   const budgetUsedPct = budgetData?.masterCapActive
     ? budgetData.masterUsedPct
     : budgetData?.hasBudgets
@@ -836,7 +847,7 @@ export function computeSmartAlerts({
       severity: topSpike.pct >= 65 ? "danger" : "warn",
       kind: "SPEND_SPIKE",
       title: `${topSpike.categoryName} naik +${topSpike.pct}% vs rata-rata`,
-      detail: `Bulan ini lebih tinggi dari rata-rata ${histMonths.size} bulan terakhir`,
+      detail: `Bulan ini lebih tinggi dari rata-rata ${hist.months.size} bulan aktif terakhir`,
       actionLabel: "Cek transaksi",
       nav: {
         tab: "transactions",
@@ -972,7 +983,8 @@ export function computeRunwayAndGoals({
   }
 
   const sortedMonths = Array.from(monthTotals.keys()).sort();
-  const todayYm = `${referenceDate.getFullYear()}-${String(referenceDate.getMonth() + 1).padStart(2, "0")}`;
+  const wibToday = new Date(referenceDate.getTime() + 7 * 3600 * 1000);
+  const todayYm = `${wibToday.getUTCFullYear()}-${String(wibToday.getUTCMonth() + 1).padStart(2, "0")}`;
   // Prefer completed months if >= 2 exist, otherwise include latest active month
   const completedMonths = sortedMonths.filter((m) => m < todayYm);
   const sampleMonths =

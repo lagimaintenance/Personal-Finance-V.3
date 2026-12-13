@@ -19,7 +19,7 @@
  *    disimpan sebagai `actual_date` agar anti-duplikat mencocokkan KEDUA tanggal terhadap data Gmail.
  */
 
-import { generateTxRefNo } from "./formatters.js";
+import { buildWibMs, generateTxRefNo } from "./formatters.js";
 import { suggestInitialCategory } from "./bcaRegexParser.js";
 
 const SHORT_MONTH_MAP = {
@@ -107,25 +107,38 @@ function detectBillingPeriod(fullText) {
     const mon = FULL_MONTH_MAP[m[2].toUpperCase()];
     const year = parseInt(m[3], 10);
     if (mon !== undefined && year) {
+      const ym = `${year}-${String(mon + 1).padStart(2, "0")}`;
       const endMs = new Date(
-        `${year}-${String(mon + 1).padStart(2, "0")}-${String(day).padStart(2, "0")}T23:59:59+07:00`
+        `${ym}-${String(day).padStart(2, "0")}T23:59:59+07:00`
+      ).getTime();
+      const prevMon = mon === 0 ? 11 : mon - 1;
+      const prevYear = mon === 0 ? year - 1 : year;
+      const prevMaxDay = new Date(Date.UTC(prevYear, prevMon + 1, 0)).getUTCDate();
+      const startDay = Math.min(day + 1, prevMaxDay);
+      const startMs = new Date(
+        `${prevYear}-${String(prevMon + 1).padStart(2, "0")}-${String(startDay).padStart(2, "0")}T00:00:00+07:00`
       ).getTime();
       return {
         day,
         month: mon,
         year,
+        ym,
         label: `${String(day).padStart(2, "0")} ${m[2].toUpperCase()} ${year}`,
+        startMs,
         endMs
       };
     }
   }
-  const now = new Date();
-  const ym = String(fullText || "").match(/\b(202\d)\b/);
+  const wibNow = new Date(Date.now() + 7 * 3600 * 1000);
+  const ymMatch = String(fullText || "").match(/\b(202\d)\b/);
   return {
-    day: now.getDate(),
-    month: now.getMonth(),
-    year: ym ? parseInt(ym[1], 10) : now.getFullYear(),
-    label: ""
+    day: wibNow.getUTCDate(),
+    month: wibNow.getUTCMonth(),
+    year: ymMatch ? parseInt(ymMatch[1], 10) : wibNow.getUTCFullYear(),
+    ym: "",
+    label: "",
+    startMs: 0,
+    endMs: 0
   };
 }
 
@@ -316,7 +329,8 @@ export function parseBcaCreditCardDetailed(text) {
     }
 
     if (/^INFORMASI\s+(?:KARTU\s+KREDIT|TERKAIT\s+PERPAJAKAN|POINT|PENTING)/i.test(rawLine)) {
-      break;
+      if (rows.length > 0) break;
+      continue;
     }
 
     let line = custWatermarkRe ? rawLine.replace(custWatermarkRe, " ").trim() : rawLine;
@@ -326,7 +340,7 @@ export function parseBcaCreditCardDetailed(text) {
     const strippedForHdr = line.replace(/^\d\s+/, "").trim();
     if (
       !TX_ROW_RE.test(line) &&
-      !/^(?:TANGGAL|KETERANGAN|SALDO|SUBTOTAL|TOTAL|REKENING|PEMBAYARAN|TAGIHAN|KREDIT|BATAS|TARIK|GABUNGAN|BIAYA|BUNGA|%|NOMOR|KUALITAS|BEA|\d{4}-)/i.test(
+      !/^(?:BCA\b|TANGGAL|KETERANGAN|SALDO|SUBTOTAL|TOTAL|REKENING|PEMBAYARAN|TAGIHAN|KREDIT|BATAS|TARIK|GABUNGAN|BIAYA|BUNGA|%|NOMOR|KUALITAS|BEA|\d{4}-)/i.test(
         strippedForHdr
       ) &&
       CARD_HEADER_RE.test(strippedForHdr)
@@ -363,8 +377,8 @@ export function parseBcaCreditCardDetailed(text) {
 
       const y1 = resolveCcDateYear(mon1, billingInfo.month, billingInfo.year);
       const y2 = resolveCcDateYear(mon2, billingInfo.month, billingInfo.year);
-      const txDateMs = new Date(y1, mon1, d1, 12, 0, 0).getTime();
-      const postDateMs = new Date(y2, mon2, d2, 12, 0, 0).getTime();
+      const txDateMs = buildWibMs(y1, mon1 + 1, d1, 12, 0, 0);
+      const postDateMs = buildWibMs(y2, mon2 + 1, d2, 12, 0, 0);
 
       const cls = classifyCcLine(rawDesc, isCr);
       const cleanedDesc = cleanBcaCcDescription(rawDesc);
@@ -446,14 +460,18 @@ export function parseBcaCreditCardDetailed(text) {
     expectedSummary.pembayaranCr !== null ||
     cardChecks.length > 0
   ) {
-    const dbDiff =
-      expectedSummary.pembelanjaan !== null ? parsedDbTotal - expectedSummary.pembelanjaan : 0;
+    const feeTotal = Number(expectedSummary.biayaAdmBunga) || 0;
+    const expectedDbWithFees =
+      expectedSummary.pembelanjaan !== null ? expectedSummary.pembelanjaan + feeTotal : null;
+    const dbDiff = expectedDbWithFees !== null ? parsedDbTotal - expectedDbWithFees : 0;
     const crDiff =
       expectedSummary.pembayaranCr !== null ? parsedCrTotal - expectedSummary.pembayaranCr : 0;
     const matched = Math.abs(dbDiff) <= 1 && Math.abs(crDiff) <= 1 && allCardsMatched;
 
     reconciliation = {
       statementType: "BCA_CC",
+      statementYm: billingInfo.ym || "",
+      statementStartMs: billingInfo.startMs || 0,
       billingLabel: billingInfo.label,
       billingEndMs: billingInfo.endMs || 0,
       cardsCount: cardsSet.size,
@@ -465,7 +483,9 @@ export function parseBcaCreditCardDetailed(text) {
       crDiff,
       parsedDbCount: rawDbRows.length,
       parsedDbTotal,
-      expectedDbTotal: expectedSummary.pembelanjaan,
+      expectedDbTotal: expectedDbWithFees,
+      expectedPembelanjaan: expectedSummary.pembelanjaan,
+      expectedBiayaAdmBunga: feeTotal,
       dbDiff,
       actualExpenseCount: actualExpenseRows.length,
       actualExpenseTotal: actualExpenseRows.reduce((s, r) => s + r.amount, 0),

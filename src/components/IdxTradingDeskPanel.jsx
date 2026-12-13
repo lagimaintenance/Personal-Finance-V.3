@@ -87,6 +87,9 @@ function shortModelLabel(modelStr = "") {
 
 export default function IdxTradingDeskPanel({
   stockHoldings = [],
+  latestPeriodLabel = "",
+  defensiveAset = 0,
+  totalPortfolioValue = 0,
   cashPosition = {},
   onRunDeskAction,
   onVerdictChange,
@@ -120,6 +123,19 @@ export default function IdxTradingDeskPanel({
 
   const symInfo = useMemo(() => normalizeIdxTicker(symbolInput), [symbolInput]);
   const capitalNum = Math.max(0, Number(capitalInput) || 0);
+
+  const portfolioConcentration = useMemo(() => {
+    const sorted = [...(stockHoldings || [])].sort(
+      (a, b) => (Number(b.market_value) || 0) - (Number(a.market_value) || 0)
+    );
+    const totalPort = Math.max(totalPortfolioValue, totalStockMarketValue);
+    const top3Val = sorted.slice(0, 3).reduce((acc, h) => acc + (Number(h.market_value) || 0), 0);
+    return {
+      stockCount: sorted.length,
+      top3Pct: totalPort > 0 ? Number(((top3Val / totalPort) * 100).toFixed(1)) : 0,
+      defensivePct: totalPort > 0 ? Number(((Number(defensiveAset) / totalPort) * 100).toFixed(1)) : 0
+    };
+  }, [stockHoldings, totalPortfolioValue, totalStockMarketValue, defensiveAset]);
 
   const existingHolding = useMemo(() => {
     return (
@@ -428,7 +444,7 @@ export default function IdxTradingDeskPanel({
       setMarketData(mData);
 
       let existingPosPayload = null;
-      if (activeMode === "audit_position" && existingHolding) {
+      if (existingHolding) {
         const shares = Math.round(Number(existingHolding.qty) || 0);
         const avgPx = Math.round(Number(existingHolding.avg_price) || 0);
         const livePx = Number(mData.metrics.last_close) || Number(existingHolding.last_price) || 0;
@@ -449,6 +465,17 @@ export default function IdxTradingDeskPanel({
         };
       }
 
+      const portfolioContextPayload = {
+        portfolio_period: latestPeriodLabel || "Terkini",
+        cash_rdn: cashRdnValue,
+        saldo_bca: Math.max(0, Math.round(Number(cashPosition?.saldo_bca) || 0)),
+        total_equity: activeCap,
+        stock_count: portfolioConcentration.stockCount,
+        top3_pct: portfolioConcentration.top3Pct,
+        defensive_pct: portfolioConcentration.defensivePct,
+        existing_holding: existingPosPayload
+      };
+
       setStepLabel(
         cfgMode === "triple"
           ? activeMode === "audit_position"
@@ -463,7 +490,8 @@ export default function IdxTradingDeskPanel({
         symbol: activeSym.base,
         marketData: mData,
         analysisMode: activeMode,
-        existingPosition: existingPosPayload,
+        existingPosition: activeMode === "audit_position" ? existingPosPayload : null,
+        portfolioContext: portfolioContextPayload,
         mode: cfgMode
       });
       const planObj = sRes?.data?.plan || null;
@@ -507,7 +535,8 @@ export default function IdxTradingDeskPanel({
         geminiSkipReason: sRes?.data?.geminiSkipReason || "",
         capital: activeCap,
         analysisMode: activeMode,
-        existingPosition: existingPosPayload,
+        existingPosition: activeMode === "audit_position" ? existingPosPayload : null,
+        portfolioContext: portfolioContextPayload,
         mode: cfgMode
       });
       setJudge(jRes?.data?.judge || null);
@@ -548,9 +577,10 @@ export default function IdxTradingDeskPanel({
       verdict: judge,
       metrics: marketData.metrics,
       capital: capitalNum,
-      existingPositionRp: existingHoldingRp
+      existingPositionRp: existingHoldingRp,
+      cashRdn: cashRdnValue
     });
-  }, [runAnalysisMode, judge, marketData, capitalNum, existingHoldingRp]);
+  }, [runAnalysisMode, judge, marketData, capitalNum, existingHoldingRp, cashRdnValue]);
 
   const lawsEval = useMemo(() => {
     if (runAnalysisMode !== "new_trade" || !judge || !marketData?.metrics) return null;
@@ -576,9 +606,10 @@ export default function IdxTradingDeskPanel({
       existingHolding,
       verdict: judge,
       metrics: marketData.metrics,
-      capital: capitalNum
+      capital: capitalNum,
+      cashRdn: cashRdnValue
     });
-  }, [runAnalysisMode, judge, marketData, existingHolding, capitalNum]);
+  }, [runAnalysisMode, judge, marketData, existingHolding, capitalNum, cashRdnValue]);
 
   const posLawsEval = useMemo(() => {
     if (runAnalysisMode !== "audit_position" || !judge || !marketData?.metrics || !posAudit) {
@@ -2120,19 +2151,30 @@ export default function IdxTradingDeskPanel({
                       {finalVerdict}
                     </span>
                     <strong>
-                      {symInfo.tvSymbol} · 
+                      {symInfo.tvSymbol} ·{" "}
                       {runAnalysisMode === "audit_position"
                         ? "AUDIT POSISI"
                         : String(judge.decision || "no trade").toUpperCase()}
                     </strong>
-                    <span className="muted num-cell">
-                      p_win {Math.round((Number(judge.p_win) || 0) * 100)}%
-                      {activeEvR !== undefined
-                        ? " · EV " + (activeEvR >= 0 ? "+" : "") + activeEvR.toFixed(2) + "R"
-                        : ""}
+                    <span className="muted num-cell" style={{ fontSize: "0.75rem" }}>
+                      Data Close {marketData?.metrics?.date || "-"} ({marketData?.source || "Yahoo Finance"}) · Kas RDN{" "}
+                      {formatRpWhole(cashRdnValue)}
                     </span>
                   </div>
-                  <div className="muted mt-1">{judge.thesis}</div>
+                  <div className="muted mt-1">
+                    <span className="mono-badge" style={{ marginRight: 6 }}>Kesimpulan AI</span>
+                    {judge.thesis}
+                  </div>
+                  {(judge.action_trigger || plan?.horizon) && (
+                    <div className="muted mt-1" style={{ fontSize: "0.78rem" }}>
+                      {judge.action_trigger && (
+                        <span>
+                          <strong>Rencana Aksi:</strong> {judge.action_trigger}
+                        </span>
+                      )}
+                      {plan?.horizon && <span> · Horizon: {plan.horizon}</span>}
+                    </div>
+                  )}
                 </div>
 
                 <div className="btn-row">
@@ -2279,7 +2321,10 @@ export default function IdxTradingDeskPanel({
                         ({(finalLots * 100).toLocaleString("id-ID")} lbr)
                       </span>
                     </strong>
-                    <span className="kpi-meta num-cell">Risiko: {formatRpWhole(finalRiskRp)}</span>
+                    <span className="kpi-meta num-cell">
+                      Risiko: {formatRpWhole(finalRiskRp)}
+                      {sizing.cashCapped ? " · Dibatasi Kas RDN" : ""}
+                    </span>
                   </div>
                   <div className="td-level-box">
                     <span className="ed-lbl">Nilai Posisi</span>
@@ -2334,13 +2379,86 @@ export default function IdxTradingDeskPanel({
                   className={"td-result-tab" + (resultTab === "pine" ? " is-active" : "")}
                   onClick={() => setResultTab("pine")}
                 >
-                  Pine Script v6
+                  Script TV (Opsional)
                 </button>
               </div>
 
               {/* SUB-TAB 1: EKSEKUSI & DATA PASAR */}
               {resultTab === "exec" && (
                 <div className="td-result-pane">
+                  {/* 5-PART DECISION BRIEFING: FAKTA TERVERIFIKASI VS INTERPRETASI AI */}
+                  <div className="td-subbox" style={{ marginBottom: 12 }}>
+                    <div className="card-header" style={{ marginBottom: 8 }}>
+                      <h3>Ringkasan 5-Bagian (Fakta vs Interpretasi AI)</h3>
+                      <span className="muted num-cell" style={{ fontSize: "0.72rem" }}>
+                        Fakta: {marketData?.metrics?.date || "-"} ({marketData?.fetched_at_wib || marketData?.source || "Yahoo Finance"}) · Asumsi AI terpisah
+                      </span>
+                    </div>
+                    <div style={{ display: "grid", gap: 8, fontSize: "0.8rem", lineHeight: 1.45 }}>
+                      <div>
+                        <span className="mono-badge" style={{ marginRight: 6 }}>1. Situasi (Fakta)</span>
+                        <span className="muted">
+                          {plan?.situation_summary ||
+                            `${symInfo.tvSymbol} tutup di ${formatRpWhole(marketData?.metrics?.last_close || 0)} (${marketData?.metrics?.date || "-"}), IHSG ${marketData?.macro?.ihsg?.regime || "-"}, bobot Top-3 portofolio ${portfolioConcentration.top3Pct}%, kas RDN ${formatRpWhole(cashRdnValue)}.`}
+                        </span>
+                      </div>
+                      {((Array.isArray(plan?.key_findings) && plan.key_findings.length > 0) ||
+                        (Array.isArray(judge?.reasons) && judge.reasons.length > 0)) && (
+                        <div>
+                          <span className="mono-badge" style={{ marginRight: 6 }}>2. 3 Temuan Utama</span>
+                          <ul style={{ margin: "4px 0 0 18px", padding: 0 }} className="muted">
+                            {(Array.isArray(plan?.key_findings) && plan.key_findings.length > 0
+                              ? plan.key_findings
+                              : judge.reasons
+                            )
+                              .slice(0, 3)
+                              .map((f, idx) => (
+                                <li key={idx}>{f}</li>
+                              ))}
+                          </ul>
+                        </div>
+                      )}
+                      <div>
+                        <span className="mono-badge" style={{ marginRight: 6 }}>3. Evaluasi Risiko (AI)</span>
+                        <span className="muted">
+                          {Array.isArray(judge?.unpaid_risks) && judge.unpaid_risks.length > 0
+                            ? "Risiko tak dibayar: " + judge.unpaid_risks.slice(0, 2).join("; ") + ". "
+                            : ""}
+                          {Array.isArray(judge?.paid_risks) && judge.paid_risks.length > 0
+                            ? "Risiko terkompensasi: " + judge.paid_risks.slice(0, 2).join("; ") + ". "
+                            : ""}
+                          Batal jika: {judge.invalidation || "-"}
+                        </span>
+                      </div>
+                      {judge.edge && (
+                        <div>
+                          <span className="mono-badge" style={{ marginRight: 6 }}>4. Argumen AI &amp; Sisi Lawan</span>
+                          <span className="muted">
+                            {judge.edge} {judge.other_side ? " | Lawan transaksi: " + judge.other_side : ""}
+                          </span>
+                        </div>
+                      )}
+                      {Array.isArray(marketData?.fundamentals?.notes) &&
+                        marketData.fundamentals.notes.length > 0 && (
+                          <div>
+                            <span className="mono-badge" style={{ marginRight: 6 }}>Fundamental (Fakta)</span>
+                            <span className="muted">{marketData.fundamentals.notes.join(" · ")}</span>
+                          </div>
+                        )}
+                      <div>
+                        <span className="mono-badge" style={{ marginRight: 6 }}>5. Rencana Aksi &amp; Batas (ATR)</span>
+                        <span className="muted">
+                          {judge.action_trigger ||
+                            (execPlan?.active
+                              ? `Eksekusi ${finalLots} lot sesuai rencana 2-tranche di bawah; patuhi batas stop loss ${formatRpWhole(execPlan.stop || sizing?.stop || posAudit?.trailingStop || 0)}.`
+                              : "Tahan / tunggu konfirmasi struktur harga sebelum masuk modal baru.")}
+                          {Number.isFinite(Number(judge.p_win)) && (
+                            <span> · Catatan: p_win AI {Math.round(Number(judge.p_win) * 100)}% hanya asumsi model, bukan jaminan.</span>
+                          )}
+                        </span>
+                      </div>
+                    </div>
+                  </div>
                   {execPlan && execPlan.active && (
                     <div className="td-subbox">
                       <div className="card-header">
@@ -2586,6 +2704,7 @@ export default function IdxTradingDeskPanel({
                                   n.title
                                 )}
                                 {n.source ? " (" + n.source + ")" : ""}
+                                {n.pubDate ? " · " + n.pubDate : ""}
                               </div>
                             ))}
                           </div>

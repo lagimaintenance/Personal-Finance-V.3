@@ -1,4 +1,5 @@
 import {
+  buildWibMs,
   parseNumberLoose,
   formatMonthFullLabel,
   getCanonicalPeriodKey,
@@ -16,7 +17,7 @@ export function isStockbitSoaText(rawText) {
 function parseDdMmYyyyToTs(ddmmyyyy) {
   const m = String(ddmmyyyy || "").match(/^(\d{2})\/(\d{2})\/(\d{4})$/);
   if (!m) return Date.now();
-  return new Date(parseInt(m[3], 10), parseInt(m[2], 10) - 1, parseInt(m[1], 10), 12, 0, 0).getTime();
+  return buildWibMs(parseInt(m[3], 10), parseInt(m[2], 10), parseInt(m[1], 10), 12, 0, 0);
 }
 
 function parseDdMmYyyyToYm(ddmmyyyy) {
@@ -116,7 +117,7 @@ export function parseStockbitSoaDeterministic(rawText, periodHint = "") {
 
     // B) Dividend (capture ONLY "D" accrual line, skip "P" payout mirror)
     const mDiv = line.match(
-      /^(\d{2}\/\d{2}\/\d{4})\s+\d{2}\/\d{2}\/\d{4}\s+D\s+(\d+)\s+(Dividend\s+[A-Z]{4}\s+[\d,]+\s*@\s*[\d,.]+[^0-9]*?Tax\s*\d+%)\s+0\s+([\d,]+)/i
+      /^(\d{2}\/\d{2}\/\d{4})\s+\d{2}\/\d{2}\/\d{4}\s+D\s+(\d+)\s+(Dividend\s+[A-Z]{4}\s+[\d,.]+\s*@\s*[\d,.]+[^0-9]*?Tax\s*\d+%)\s+0\s+([\d,.]+)/i
     );
     if (mDiv) {
       const [, dt, ref, descBody, amtStr] = mDiv;
@@ -145,7 +146,7 @@ export function parseStockbitSoaDeterministic(rawText, periodHint = "") {
 
     // C) Bond Interest / Coupon (capture ONLY "D" line, skip "P" mirror)
     const mCoupon = line.match(
-      /^(\d{2}\/\d{2}\/\d{4})\s+\d{2}\/\d{2}\/\d{4}\s+D\s+(\d+)\s+(Bond\s+Interest\s+[A-Z0-9]+\s+[\d,]+\s*@\s*[\d,.]+.*?Tax\s*\d+%)\s+0\s+([\d,]+)/i
+      /^(\d{2}\/\d{2}\/\d{4})\s+\d{2}\/\d{2}\/\d{4}\s+D\s+(\d+)\s+(Bond\s+Interest\s+[A-Z0-9]+\s+[\d,.]+\s*@\s*[\d,.]+.*?Tax\s*\d+%)\s+0\s+([\d,.]+)/i
     );
     if (mCoupon) {
       const [, dt, ref, descBody, amtStr] = mCoupon;
@@ -174,7 +175,7 @@ export function parseStockbitSoaDeterministic(rawText, periodHint = "") {
 
     // D) Bond Buy / Sell (capture ONLY "J" line)
     const mBondTx = line.match(
-      /^(\d{2}\/\d{2}\/\d{4})\s+\d{2}\/\d{2}\/\d{4}\s+J\s+(\d+)\s+(BUY|SELL)\s+([A-Z0-9]+)\s+([\d,]+)\s*@([\d.]+)%\s+([\d,]+)\s+([\d,]+)/i
+      /^(\d{2}\/\d{2}\/\d{4})\s+\d{2}\/\d{2}\/\d{4}\s+J\s+(\d+)\s+(BUY|SELL)\s+([A-Z0-9]+)\s+([\d,.]+)\s*@([\d.]+)%\s+([\d,.]+)\s+([\d,.]+)/i
     );
     if (mBondTx) {
       const [, dt, ref, sideWord, code, unitStr, pctStr, dbStr, crStr] = mBondTx;
@@ -197,7 +198,7 @@ export function parseStockbitSoaDeterministic(rawText, periodHint = "") {
 
     // E) Bond Redemption (capture non-P line)
     const mRedeem = line.match(
-      /^(\d{2}\/\d{2}\/\d{4})\s+\d{2}\/\d{2}\/\d{4}\s+(?:J\s+)?(\d+)\s+(Bond\s+Redemption\s+[A-Z0-9]+\s+[\d,]+\s*@\s*[\d.]+)\s+0\s+([\d,]+)/i
+      /^(\d{2}\/\d{2}\/\d{4})\s+\d{2}\/\d{2}\/\d{4}\s+(?:J\s+)?(\d+)\s+(Bond\s+Redemption\s+[A-Z0-9]+\s+[\d,.]+\s*@\s*[\d.]+)\s+0\s+([\d,.]+)/i
     );
     if (mRedeem && !/\sP\s+\d+\s/.test(line)) {
       const [, dt, ref, descBody, amtStr] = mRedeem;
@@ -241,7 +242,7 @@ export function parseStockbitSoaDeterministic(rawText, periodHint = "") {
 
     // G) Late Settlement / Margin Interest Penalty (Z line, exclude Estimated Interest)
     const mPen = line.match(
-      /^(\d{2}\/\d{2}\/\d{4})\s+\d{2}\/\d{2}\/\d{4}\s+Z\s+(Interest\s+\(\d+\)[^0-9]*[\d/]+\s+upto\s+[\d/]+)\s+([\d,]+)\s+0\b/i
+      /^(\d{2}\/\d{2}\/\d{4})\s+\d{2}\/\d{2}\/\d{4}\s+Z\s+(Interest\s+\(\d+\)[^0-9]*[\d/]+\s+upto\s+[\d/]+)\s+([\d,.]+)\s+0\b/i
     );
     if (mPen) {
       const [, dt, descBody, amtStr] = mPen;
@@ -272,7 +273,7 @@ export function parseStockbitSoaDeterministic(rawText, periodHint = "") {
   const seenSymbols = new Set();
 
   const stockRe =
-    /(?:^|\n)([A-Z]{4})[ \t]+[^\n]*?(?:\n(?![A-Z]{4}[ \t])[^\n]*?){0,2}?\s+([\d,]+)\s+([\d,.]+)\s+([\d,.]+)\s+([\d,]+)\s+([\d,]+)\s+([-\d,]+)\s+([-\d.]+)(?=\s*(?:\n|$))/g;
+    /(?:^|\n)([A-Z]{4})[ \t]+[^\n]*?(?:\n(?![A-Z]{4}[ \t])[^\n]*?){0,2}?\s+([\d,.]+)\s+([\d,.]+)\s+([\d,.]+)\s+([\d,.]+)\s+([\d,.]+)\s+([-\d,.]+)\s+([-\d.]+)(?=\s*(?:\n|$))/g;
 
   let ms;
   while ((ms = stockRe.exec(stockSec)) !== null) {
@@ -304,15 +305,14 @@ export function parseStockbitSoaDeterministic(rawText, periodHint = "") {
   }
 
   const bondRe =
-    /(?:^|\n)((?:FR|PBS|ORI|SR|ST|SBR)\d{2,4})[ \t]+(?=[A-Z]{3,})[\s\S]{0,180}?\s+([\d,]+)\s+([\d.]+)\s+([\d.]+)\s+([\d,]+)\s+([\d,]+)\s+([-\d,]+)\s+([-\d.]+)(?=[ \t]*(?:\n|$))/g;
+    /(?:^|\n)((?:FR|PBS|ORI|SR|ST|SBR)\d{2,4})[ \t]+(?=[A-Z]{3,})[\s\S]{0,180}?\s+([\d,.]+)\s+([\d.]+)\s+([\d.]+)\s+([\d,.]+)\s+([\d,.]+)\s+([-\d,.]+)\s+([-\d.]+)(?=[ \t]*(?:\n|$))/g;
 
   let mb;
   while ((mb = bondRe.exec(bondSec)) !== null) {
     const code = mb[1].toUpperCase();
     if (seenSymbols.has(code)) continue;
-    let unit = parseNumberLoose(mb[2]);
+    const unit = parseNumberLoose(mb[2]);
     const buyVal = parseNumberLoose(mb[5]);
-    if (unit > 0 && buyVal > 0 && buyVal / unit > 5) unit = unit * 10;
 
     seenSymbols.add(code);
     portfolioRows.push({

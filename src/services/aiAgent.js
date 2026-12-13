@@ -14,7 +14,7 @@ import {
 } from "../utils/formatters";
 import { parseBibitSoaDeterministic, isBibitSoaText } from "../utils/bibitSoaParser";
 import { parseStockbitSoaDeterministic, isStockbitSoaText } from "../utils/stockbitSoaParser";
-import { computeBudgetAndBurnRate } from "../utils/budgetAnalytics";
+import { computeBudgetAndBurnRate, NON_REAL_INCOME_CAT_IDS } from "../utils/budgetAnalytics";
 import { getTxSourceBadge, resolveTxAllocation } from "../utils/liveCashEngine";
 import {
   normalizeStockTransactions,
@@ -246,9 +246,26 @@ export function buildLiveFinancialContext(state, userMessage = "") {
   transactions.forEach((tx) => {
     const mk = getMonthKey(tx.date);
     if (mk === "Unknown") return;
-    if (!monthlyMap[mk]) monthlyMap[mk] = { income: 0, expense: 0, count: 0 };
-    if (tx.type === 1) monthlyMap[mk].income += tx.amount;
-    else monthlyMap[mk].expense += tx.amount;
+    if (!monthlyMap[mk]) {
+      monthlyMap[mk] = {
+        income: 0,
+        realIncome: 0,
+        expense: 0,
+        consumptionExpense: 0,
+        investOut: 0,
+        count: 0
+      };
+    }
+    const amt = Number(tx.amount) || 0;
+    const cid = Number(tx.id_category);
+    if (tx.type === 1) {
+      monthlyMap[mk].income += amt;
+      if (!NON_REAL_INCOME_CAT_IDS.has(cid)) monthlyMap[mk].realIncome += amt;
+    } else {
+      monthlyMap[mk].expense += amt;
+      if (cid === 42) monthlyMap[mk].investOut += amt;
+      else monthlyMap[mk].consumptionExpense += amt;
+    }
     monthlyMap[mk].count++;
   });
 
@@ -259,31 +276,38 @@ export function buildLiveFinancialContext(state, userMessage = "") {
 
   const focusTxs = transactions.filter((tx) => getMonthKey(tx.date) === focusMonth);
   let focusIncome = 0;
+  let focusRealIncome = 0;
   let focusExpense = 0;
+  let focusConsumptionExpense = 0;
+  let focusInvestOut = 0;
   const catBreakdown = {};
   const allocBreakdown = {};
   const srcBreakdown = {};
 
   focusTxs.forEach((tx) => {
+    const amt = Number(tx.amount) || 0;
+    const cid = Number(tx.id_category);
     if (tx.type === 1) {
-      focusIncome += tx.amount;
+      focusIncome += amt;
+      if (!NON_REAL_INCOME_CAT_IDS.has(cid)) focusRealIncome += amt;
     } else {
-      focusExpense += tx.amount;
-      const cid = Number(tx.id_category);
+      focusExpense += amt;
+      if (cid === 42) focusInvestOut += amt;
+      else focusConsumptionExpense += amt;
       const name = getCategoryName(categories, cid);
       if (!catBreakdown[name]) catBreakdown[name] = { total: 0, count: 0 };
-      catBreakdown[name].total += tx.amount;
+      catBreakdown[name].total += amt;
       catBreakdown[name].count++;
 
       if (cid !== 42) {
         const al = resolveTxAllocation(tx);
         if (!allocBreakdown[al.label]) allocBreakdown[al.label] = { code: al.code, total: 0, count: 0 };
-        allocBreakdown[al.label].total += tx.amount;
+        allocBreakdown[al.label].total += amt;
         allocBreakdown[al.label].count++;
 
         const sb = getTxSourceBadge(tx).code;
         if (!srcBreakdown[sb]) srcBreakdown[sb] = { total: 0, count: 0 };
-        srcBreakdown[sb].total += tx.amount;
+        srcBreakdown[sb].total += amt;
         srcBreakdown[sb].count++;
       }
     }
@@ -319,9 +343,11 @@ export function buildLiveFinancialContext(state, userMessage = "") {
 
   const trend6Months = sortedMonths.slice(-6).map((mk) => ({
     bulan: mk,
-    pemasukan: monthlyMap[mk].income,
-    pengeluaran: monthlyMap[mk].expense,
-    net: monthlyMap[mk].income - monthlyMap[mk].expense
+    pemasukan_nyata: Math.round(monthlyMap[mk].realIncome),
+    total_kas_masuk: Math.round(monthlyMap[mk].income),
+    konsumsi_nyata: Math.round(monthlyMap[mk].consumptionExpense),
+    investasi_keluar: Math.round(monthlyMap[mk].investOut),
+    surplus_konsumsi: Math.round(monthlyMap[mk].realIncome - monthlyMap[mk].consumptionExpense)
   }));
 
   const cutoff35dMs = now.getTime() - 35 * 86400000;
@@ -399,6 +425,15 @@ export function buildLiveFinancialContext(state, userMessage = "") {
       normalizedEvents
     });
 
+    let totalRdnDeposit = 0;
+    let totalRdnWithdraw = 0;
+    (stockbitCashflow || []).forEach((cf) => {
+      const amt = Math.abs(parseNumberLoose(cf?.amount));
+      const cat = String(cf?.category || "").toUpperCase();
+      if (/WITHDRAW|PENARIKAN|TARIK/.test(cat)) totalRdnWithdraw += amt;
+      else if (!/DIVIDEN|COUPON|KUPON/.test(cat) && amt > 0) totalRdnDeposit += amt;
+    });
+
     portfolioSummary = {
       periode_terbaru: latest.label,
       nilai_pasar_saham: summary.stockAset,
@@ -407,6 +442,14 @@ export function buildLiveFinancialContext(state, userMessage = "") {
       total_investasi: summary.totalAset,
       total_modal_investasi: summary.totalModal,
       unrealized_rp: summary.totalUnrealized,
+      atribusi_return: {
+        unrealized_rp: Math.round(summary.totalUnrealized),
+        est_realized_rp: Math.round(behaviorAudit.totalRealizedRp),
+        dividen_dan_kupon_rp: Math.round(behaviorAudit.totalPassiveIncome),
+        denda_t2_rp: Math.round(behaviorAudit.totalPenalties),
+        rdn_deposit_tercatat: Math.round(totalRdnDeposit),
+        rdn_withdraw_tercatat: Math.round(totalRdnWithdraw)
+      },
       saham: summary.stockHoldings.map((h) => ({
         symbol: h.symbol,
         qty: h.qty,
@@ -415,11 +458,25 @@ export function buildLiveFinancialContext(state, userMessage = "") {
         market_value: h.market_value,
         return_pct: Number(h.unrealized_pct.toFixed(2))
       })),
+      obligasi: summary.bondHoldings.map((b) => ({
+        kode: b.symbol,
+        unit: b.qty,
+        market_value: b.market_value,
+        return_pct: Number(b.unrealized_pct.toFixed(2))
+      })),
       reksadana: summary.mfHoldings.map((h) => ({
         nama: h.symbol,
         unit: h.qty,
         market_value: h.market_value,
         return_pct: Number(h.unrealized_pct.toFixed(2))
+      })),
+      top_kontributor_return: (behaviorAudit.attributionRows || []).slice(0, 8).map((a) => ({
+        symbol: a.symbol,
+        total_return_rp: Math.round(a.totalReturnRp),
+        realized_rp: Math.round(a.realizedRp),
+        unrealized_rp: Math.round(a.unrealizedRp),
+        dividen_kupon_rp: Math.round(a.dividendsRp),
+        holding_aktif: Boolean(a.holdingNow)
       }))
     };
 
@@ -441,8 +498,10 @@ export function buildLiveFinancialContext(state, userMessage = "") {
       xirr_terkini_pct: xirrData.latestXirr,
       pola_perilaku: behaviorAudit.behaviorGroups.map((g) => ({
         perilaku: g.title,
+        severity: g.severity,
         jumlah_trx: g.transactions.length,
-        dampak_rp: Math.round(g.impactRp)
+        dampak_rp: Math.round(g.impactRp),
+        aturan: g.ruleHint
       }))
     };
   }
@@ -502,11 +561,18 @@ export function buildLiveFinancialContext(state, userMessage = "") {
       sesi_konteks_aktif: contextSession || null,
       ringkasan_bulan_fokus: {
         periode: focusMonth,
-        pemasukan: focusIncome,
-        pengeluaran: focusExpense,
-        net_cashflow: focusIncome - focusExpense,
+        pemasukan_nyata: Math.round(focusRealIncome),
+        total_kas_masuk: Math.round(focusIncome),
+        konsumsi_nyata: Math.round(focusConsumptionExpense),
+        investasi_keluar: Math.round(focusInvestOut),
+        total_pengeluaran: Math.round(focusExpense),
+        surplus_konsumsi: Math.round(focusRealIncome - focusConsumptionExpense),
         savings_rate_pct:
-          focusIncome > 0 ? Number((((focusIncome - focusExpense) / focusIncome) * 100).toFixed(1)) : 0,
+          focusRealIncome > 0
+            ? Number((((focusRealIncome - focusConsumptionExpense) / focusRealIncome) * 100).toFixed(1))
+            : focusIncome > 0
+              ? Number((((focusIncome - focusConsumptionExpense) / focusIncome) * 100).toFixed(1))
+              : 0,
         top_pengeluaran: topCategories,
         peruntukan_konsumsi: peruntukanBreakdown,
         sumber_konsumsi: sumberBreakdown
@@ -643,16 +709,14 @@ export async function kirimPesanKeAgen(pesanUser, liveState, options = {}) {
     }
   }
 
-  // Firebase Gemini (with automatic primary -> fallback model retry)
-  if (!chatSession) {
-    const firebaseHistory = trimmedHistory.map((m) => ({
-      role: m.role === "assistant" ? "model" : "user",
-      parts: [{ text: m.content }]
-    }));
-    chatSession = usingFallbackChat
-      ? chatModelFallback.startChat({ history: firebaseHistory })
-      : chatModelPrimary.startChat({ history: firebaseHistory });
-  }
+  // Firebase Gemini (pass slim history without repeated live snapshots to avoid token bloat)
+  const firebaseHistory = trimmedHistory.map((m) => ({
+    role: m.role === "assistant" ? "model" : "user",
+    parts: [{ text: m.content }]
+  }));
+  chatSession = usingFallbackChat
+    ? chatModelFallback.startChat({ history: firebaseHistory })
+    : chatModelPrimary.startChat({ history: firebaseHistory });
 
   try {
     const result = await chatSession.sendMessage(promptLengkap);

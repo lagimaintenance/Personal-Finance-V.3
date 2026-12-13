@@ -347,7 +347,17 @@ export default function App() {
     setStockbitCashflow([]);
     setAccountSettings(null);
     setContextSession(null);
-    setAiConfig({ configured: false, provider: "openrouter", apiUrl: "", model: "" });
+    setAiConfig({
+      configured: false,
+      geminiConfigured: false,
+      deepseekConfigured: false,
+      nvidiaConfigured: false,
+      geminiModel: "gemini-4-hydrogen",
+      deepseekModel: "deepseek-chat",
+      nvidiaModel: "nvidia/nemotron-3-ultra-550b-a55b",
+      provider: "gemini",
+      model: "gemini-4-hydrogen"
+    });
   }
 
   async function handleLogin(apiUrl, password) {
@@ -924,7 +934,10 @@ export default function App() {
     if (action.type === "update_cash_position") {
       await handleSaveCashPosition({
         saldo_bca: Number(action.saldo_bca) || 0,
-        cash_rdn: action.cash_rdn !== undefined ? Number(action.cash_rdn) || 0 : Number(cashPosition.cash_rdn) || 0,
+        cash_rdn:
+          action.cash_rdn !== undefined
+            ? Number(action.cash_rdn) || 0
+            : Number(effectiveCashPosition.cash_rdn) || 0,
         tagihan_cc: Number(action.tagihan_cc) || 0,
         keterangan: String(action.keterangan || "Update via AI")
       });

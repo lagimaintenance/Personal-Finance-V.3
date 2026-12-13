@@ -38,12 +38,18 @@ export function formatCompactRp(val) {
   return formatRp(num);
 }
 
+const WIB_OFFSET_MS = 7 * 3600 * 1000;
+
+export function buildWibMs(year, month1Based, day = 1, hour = 12, minute = 0, second = 0) {
+  return Date.UTC(year, month1Based - 1, day, hour, minute, second) - WIB_OFFSET_MS;
+}
+
 export function getMonthKey(epochMs) {
   if (!epochMs || Number.isNaN(Number(epochMs))) return "Unknown";
-  const d = new Date(Number(epochMs));
+  const d = new Date(Number(epochMs) + WIB_OFFSET_MS);
   if (Number.isNaN(d.getTime())) return "Unknown";
-  const y = d.getFullYear();
-  const m = String(d.getMonth() + 1).padStart(2, "0");
+  const y = d.getUTCFullYear();
+  const m = String(d.getUTCMonth() + 1).padStart(2, "0");
   return `${y}-${m}`;
 }
 
@@ -66,6 +72,7 @@ export function formatDateShort(epochMs) {
   const d = new Date(Number(epochMs));
   if (Number.isNaN(d.getTime())) return "-";
   return d.toLocaleDateString("id-ID", {
+    timeZone: "Asia/Jakarta",
     day: "2-digit",
     month: "short",
     year: "numeric"
@@ -93,30 +100,52 @@ export function parseDateFlexibleToMs(rawVal) {
     return Number(s) * 1000;
   }
 
-  // DD/MM/YYYY or D/M/YYYY
+  // DD/MM/YYYY or D/M/YYYY (with optional HH:MM) in WIB
+  const dmyTime = s.match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})\s+(\d{1,2}):(\d{2})/);
+  if (dmyTime) {
+    return buildWibMs(
+      parseInt(dmyTime[3], 10),
+      parseInt(dmyTime[2], 10),
+      parseInt(dmyTime[1], 10),
+      parseInt(dmyTime[4], 10),
+      parseInt(dmyTime[5], 10),
+      0
+    );
+  }
   const dmy = s.match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})/);
   if (dmy) {
-    return new Date(
+    return buildWibMs(
       parseInt(dmy[3], 10),
-      parseInt(dmy[2], 10) - 1,
+      parseInt(dmy[2], 10),
       parseInt(dmy[1], 10),
       12,
       0,
       0
-    ).getTime();
+    );
   }
 
-  // YYYY-MM-DD
-  const ymd = s.match(/^(\d{4})-(\d{1,2})-(\d{1,2})/);
+  // YYYY-MM-DD (without explicit timezone -> 12:00 WIB)
+  const ymd = s.match(/^(\d{4})-(\d{1,2})-(\d{1,2})$/);
   if (ymd) {
-    return new Date(
+    return buildWibMs(
       parseInt(ymd[1], 10),
-      parseInt(ymd[2], 10) - 1,
+      parseInt(ymd[2], 10),
       parseInt(ymd[3], 10),
       12,
       0,
       0
-    ).getTime();
+    );
+  }
+  const ymdLocalTime = s.match(/^(\d{4})-(\d{1,2})-(\d{1,2})\s+(\d{1,2}):(\d{2})/);
+  if (ymdLocalTime) {
+    return buildWibMs(
+      parseInt(ymdLocalTime[1], 10),
+      parseInt(ymdLocalTime[2], 10),
+      parseInt(ymdLocalTime[3], 10),
+      parseInt(ymdLocalTime[4], 10),
+      parseInt(ymdLocalTime[5], 10),
+      0
+    );
   }
 
   const parsed = Date.parse(s);
@@ -138,25 +167,25 @@ export function formatFlexibleDateDisplay(rawVal) {
 export function toCanonicalDmy(rawVal) {
   const ms = parseDateFlexibleToMs(rawVal);
   if (ms > 0) {
-    const d = new Date(ms);
-    const dd = String(d.getDate()).padStart(2, "0");
-    const mm = String(d.getMonth() + 1).padStart(2, "0");
-    const yyyy = d.getFullYear();
+    const d = new Date(ms + WIB_OFFSET_MS);
+    const dd = String(d.getUTCDate()).padStart(2, "0");
+    const mm = String(d.getUTCMonth() + 1).padStart(2, "0");
+    const yyyy = d.getUTCFullYear();
     return `${dd}/${mm}/${yyyy}`;
   }
   return String(rawVal || "").trim();
 }
 
 export function toLocalDateTimeInputValue(dateObj = new Date()) {
-  const d = new Date(dateObj.getTime() - dateObj.getTimezoneOffset() * 60000);
-  return d.toISOString().slice(0, 16);
+  const ms = dateObj instanceof Date ? dateObj.getTime() : Date.now();
+  return new Date(ms + WIB_OFFSET_MS).toISOString().slice(0, 16);
 }
 
 export function toIsoDateInputValue(epochMs) {
-  const d = new Date(Number(epochMs) || Date.now());
-  const y = d.getFullYear();
-  const m = String(d.getMonth() + 1).padStart(2, "0");
-  const day = String(d.getDate()).padStart(2, "0");
+  const d = new Date((Number(epochMs) || Date.now()) + WIB_OFFSET_MS);
+  const y = d.getUTCFullYear();
+  const m = String(d.getUTCMonth() + 1).padStart(2, "0");
+  const day = String(d.getUTCDate()).padStart(2, "0");
   return `${y}-${m}-${day}`;
 }
 
@@ -223,7 +252,7 @@ export function parseAnyPeriodToTimestamp(rawPeriod, fallbackTs = 0) {
   const str = String(rawPeriod).trim();
   const ymMatch = str.match(/^(20\d{2})[-/](\d{1,2})/);
   if (ymMatch) {
-    return new Date(parseInt(ymMatch[1], 10), parseInt(ymMatch[2], 10) - 1, 1).getTime();
+    return buildWibMs(parseInt(ymMatch[1], 10), parseInt(ymMatch[2], 10), 1, 0, 0, 0);
   }
 
   const months = {
@@ -251,7 +280,7 @@ export function parseAnyPeriodToTimestamp(rawPeriod, fallbackTs = 0) {
         break;
       }
     }
-    return new Date(year, month, 1).getTime();
+    return buildWibMs(year, month + 1, 1, 0, 0, 0);
   }
 
   return Number(fallbackTs) || 0;
@@ -260,9 +289,9 @@ export function parseAnyPeriodToTimestamp(rawPeriod, fallbackTs = 0) {
 export function getCanonicalPeriodKey(rawPeriod, fallbackTs = 0) {
   const ts = parseAnyPeriodToTimestamp(rawPeriod, fallbackTs);
   if (ts > 0) {
-    const d = new Date(ts);
+    const d = new Date(ts + WIB_OFFSET_MS);
     if (!Number.isNaN(d.getTime())) {
-      return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}`;
+      return `${d.getUTCFullYear()}-${String(d.getUTCMonth() + 1).padStart(2, "0")}`;
     }
   }
   return String(rawPeriod || "").trim().toLowerCase();
@@ -304,6 +333,8 @@ function getPortfolioIndex(stockPortfolio, mutualFunds) {
     const key = getCanonicalPeriodKey(rawP, Number(r.timestamp || 0));
     if (!key) continue;
 
+    const symUpper = String(r.symbol ?? r.ticker ?? r.name ?? "").toUpperCase().trim();
+    const isMfRow = String(r.asset_class || "").toUpperCase() === "MUTUAL_FUND" || isMutualFundSymbol(symUpper);
     const isLive = /\(live\)/i.test(String(rawP));
     const ts = parseAnyPeriodToTimestamp(rawP, Number(r.timestamp || 0));
     if (!seenPeriods.has(key)) {
@@ -311,7 +342,7 @@ function getPortfolioIndex(stockPortfolio, mutualFunds) {
     } else {
       const prev = seenPeriods.get(key);
       if (ts > prev.timestamp) prev.timestamp = ts;
-      if (!isLive) prev.isLive = false;
+      if (!isLive && !isMfRow) prev.isLive = false;
     }
 
     let bucket = stockByPeriod.get(key);
@@ -321,11 +352,8 @@ function getPortfolioIndex(stockPortfolio, mutualFunds) {
     }
     bucket.push(r);
 
-    if (/^20\d{2}-\d{2}$/.test(key)) {
-      const sym = String(r.symbol ?? r.ticker ?? r.name ?? "").toUpperCase().trim();
-      if (String(r.asset_class || "").toUpperCase() === "MUTUAL_FUND" || isMutualFundSymbol(sym)) {
-        mfPeriodKeySet.add(key);
-      }
+    if (/^20\d{2}-\d{2}$/.test(key) && isMfRow) {
+      mfPeriodKeySet.add(key);
     }
   }
 
@@ -342,7 +370,7 @@ function getPortfolioIndex(stockPortfolio, mutualFunds) {
     } else {
       const prev = seenPeriods.get(key);
       if (ts > prev.timestamp) prev.timestamp = ts;
-      if (!isLive) prev.isLive = false;
+      // Do not clobber (Live) stock status with non-live MUTUAL_FUNDS sheet rows
     }
 
     let bucket = mfByPeriod.get(key);
@@ -532,10 +560,11 @@ export function computePeriodPortfolioSummary(stockPortfolio = [], periodKey, mu
     .sort((a, b) => b.market_value - a.market_value);
 
   let mfHoldings = parsedItems
-    .filter((i) => i.assetClass === "MUTUAL_FUND")
+    .filter((i) => i.assetClass === "MUTUAL_FUND" && (i.qty > 0 || i.market_value > 0))
     .sort((a, b) => b.market_value - a.market_value);
 
-  if (mfHoldings.length === 0 && /^20\d{2}-\d{2}$/.test(targetCanonical)) {
+  const hasExplicitMfInPeriod = index.mfPeriodKeys.includes(targetCanonical);
+  if (mfHoldings.length === 0 && !hasExplicitMfInPeriod && /^20\d{2}-\d{2}$/.test(targetCanonical)) {
     let latestPriorMfKey = "";
     for (let i = index.mfPeriodKeys.length - 1; i >= 0; i--) {
       const pk = index.mfPeriodKeys[i];

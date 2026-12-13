@@ -128,7 +128,7 @@ function syncDailyStockPricesCore_() {
 
   const [cy, cm] = currentYm.split("-").map(n => parseInt(n, 10));
   const livePeriodLabel = `${BULAN_ID_PRICE[cm - 1]} ${cy} (Live)`;
-  const liveTs = new Date(cy, cm - 1, 1).getTime();
+  const liveTs = new Date(`${cy}-${String(cm).padStart(2, "0")}-01T00:00:00+07:00`).getTime();
 
   let updatedCount = 0;
   liveStockRows.forEach(row => {

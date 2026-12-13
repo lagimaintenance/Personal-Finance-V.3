@@ -52,7 +52,7 @@ export function normalizeBudgets(rawBudgets = []) {
         budget_group: group
       };
     })
-    .filter((b) => b.id_category > 0 && b.budget_amount > 0);
+    .filter((b) => b.id_category > 0 && b.id_category !== 42 && b.budget_amount > 0);
 }
 
 /**

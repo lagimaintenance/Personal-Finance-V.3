@@ -41,20 +41,30 @@ export function parseBibitSoaDeterministic(rawText, periodHint = "", existingSto
 
   let section = null;
   const mfRows = [];
+  const sbnRows = [];
   const reportedStockSymbols = [];
   let reportedStockTotal = 0;
   let reportedStockSum = 0;
+
+  const existingPeriodSummary = computePeriodPortfolioSummary(existingStockPortfolio, finalPeriod);
+  const existingBondCodes = new Set(
+    (existingPeriodSummary?.bondHoldings || []).map((b) => String(b.symbol || "").toUpperCase())
+  );
 
   for (const line of lines) {
     if (/^Mutual\s+Fund/i.test(line) && !/%/.test(line)) {
       section = "MF";
       continue;
     }
+    if (/^(?:SBN|Obligasi|Government\s+Bonds?)\b/i.test(line) && !/%/.test(line)) {
+      section = "BOND";
+      continue;
+    }
     if (/^Stocks\b/i.test(line) && !/Rp/i.test(line) && !/%/.test(line)) {
       section = "STOCKS";
       continue;
     }
-    if (/^(Cash|Obligasi|SBN)\b/i.test(line) && !/Rp/i.test(line) && !/%/.test(line)) {
+    if (/^Cash\b/i.test(line) && !/Rp/i.test(line) && !/%/.test(line)) {
       section = "OTHER";
       continue;
     }
@@ -100,6 +110,44 @@ export function parseBibitSoaDeterministic(rawText, periodHint = "", existingSto
           equity_nab: 0
         });
       }
+    } else if (section === "BOND") {
+      if (/^Total\b/i.test(line)) {
+        section = null;
+        continue;
+      }
+      const mBond = line.match(
+        /^((?:ORI|SR|ST|SBR|FR|PBS)[A-Z0-9-]+)\b.*?\s+([\d,]+(?:\.\d+)?)\s+([\d,]+(?:\.\d+)?)\s+([\d,]+(?:\.\d+)?)\s+([\d,]+(?:\.\d+)?)\s+([\d,]+(?:\.\d+)?)$/i
+      );
+      if (mBond) {
+        const bondCode = mBond[1].toUpperCase().replace(/[^A-Z0-9]/g, "");
+        if (!bondCode || existingBondCodes.has(bondCode)) continue;
+        const qty = parseNumberLoose(mBond[2]);
+        const avgPrice = parseNumberLoose(mBond[3]);
+        const lastPrice = parseNumberLoose(mBond[4]);
+        const buyVal = parseNumberLoose(mBond[5]);
+        const mktVal = parseNumberLoose(mBond[6]);
+        if (mktVal <= 0 && buyVal <= 0) continue;
+        const unRp = Math.round((mktVal - buyVal) * 100) / 100;
+        const unPct = buyVal > 0 ? Number(((unRp / buyVal) * 100).toFixed(2)) : 0;
+        sbnRows.push({
+          period_str: finalPeriod,
+          timestamp: periodTimestamp,
+          symbol: `OBL:${bondCode}`,
+          display_name: bondCode,
+          asset_class: "BOND",
+          qty,
+          avg_price: avgPrice,
+          last_price: lastPrice,
+          buy_value: buyVal,
+          market_value: mktVal,
+          unrealized_rp: unRp,
+          unrealized_pct: unPct,
+          total_modal: 0,
+          total_aset: 0,
+          total_unrealized_rp: 0,
+          equity_nab: 0
+        });
+      }
     } else if (section === "STOCKS") {
       const mTot = line.match(/^Total\s+Rp\s*([\d,]+(?:\.\d+)?)/i);
       if (mTot) {
@@ -117,7 +165,8 @@ export function parseBibitSoaDeterministic(rawText, periodHint = "", existingSto
     }
   }
 
-  if (mfRows.length === 0) return null;
+  const allRows = [...mfRows, ...sbnRows];
+  if (allRows.length === 0) return null;
 
   // Fallback to summary page Stocks value if Stocks Total line wasn't matched
   if (!reportedStockTotal) {
@@ -128,11 +177,10 @@ export function parseBibitSoaDeterministic(rawText, periodHint = "", existingSto
     }
   }
 
-  const totalMfBuy = mfRows.reduce((a, b) => a + b.buy_value, 0);
-  const totalMfMkt = mfRows.reduce((a, b) => a + b.market_value, 0);
+  const totalMfBuy = allRows.reduce((a, b) => a + b.buy_value, 0);
+  const totalMfMkt = allRows.reduce((a, b) => a + b.market_value, 0);
 
   // Crosscheck against Stockbit stocks for the same canonical month
-  const existingPeriodSummary = computePeriodPortfolioSummary(existingStockPortfolio, finalPeriod);
   const stockbitSavedVal = existingPeriodSummary.stockAset;
   const stockbitSymbols = existingPeriodSummary.stockHoldings.map((h) => h.symbol);
 
@@ -160,7 +208,7 @@ export function parseBibitSoaDeterministic(rawText, periodHint = "", existingSto
       diff,
       status
     },
-    portfolioRows: mfRows,
+    portfolioRows: allRows,
     transactionRows: [],
     cashflowRows: []
   };
