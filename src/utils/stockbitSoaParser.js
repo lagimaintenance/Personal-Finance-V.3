@@ -3,7 +3,7 @@ import {
   formatMonthFullLabel,
   getCanonicalPeriodKey,
   parseAnyPeriodToTimestamp
-} from "./formatters";
+} from "./formatters.js";
 
 export function isStockbitSoaText(rawText) {
   const t = String(rawText || "");

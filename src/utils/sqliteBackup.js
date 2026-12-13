@@ -1,4 +1,4 @@
-import { parseNumberLoose, formatPeriodDisplay, parseAnyPeriodToTimestamp } from "./formatters";
+import { parseNumberLoose, formatPeriodDisplay, parseAnyPeriodToTimestamp } from "./formatters.js";
 
 async function getSqlEngine() {
   if (!window.initSqlJs) {

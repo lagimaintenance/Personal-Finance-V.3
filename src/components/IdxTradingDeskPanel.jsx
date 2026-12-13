@@ -571,10 +571,14 @@ export default function IdxTradingDeskPanel({
   const execPlan = useMemo(() => {
     if (!judge || !finalVerdict) return null;
     if (runAnalysisMode === "audit_position" && posAudit && posLawsEval) {
+      const planEntry =
+        finalVerdict === "TRIM" || finalVerdict === "EXIT"
+          ? posAudit.lastPrice || posAudit.addPrice
+          : posAudit.addPrice;
       return buildIdxExecutionPlan({
         symbol: symInfo.base,
         action: finalVerdict,
-        entry: posAudit.addPrice,
+        entry: planEntry,
         stop: posAudit.trailingStop,
         target1: posAudit.target1,
         target2: posAudit.target2,

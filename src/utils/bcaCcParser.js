@@ -19,8 +19,8 @@
  *    disimpan sebagai `actual_date` agar anti-duplikat mencocokkan KEDUA tanggal terhadap data Gmail.
  */
 
-import { generateTxRefNo } from "./formatters";
-import { suggestInitialCategory } from "./bcaRegexParser";
+import { generateTxRefNo } from "./formatters.js";
+import { suggestInitialCategory } from "./bcaRegexParser.js";
 
 const SHORT_MONTH_MAP = {
   JAN: 0,

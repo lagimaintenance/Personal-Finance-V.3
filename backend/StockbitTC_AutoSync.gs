@@ -29,25 +29,40 @@ const BULAN_ID_TC = [
   "Juli", "Agustus", "September", "Oktober", "November", "Desember"
 ];
 
-function rapikanDatabaseDanSyncLive() {
-  const ss = getTargetSpreadsheet_();
-  const ownerCfg = getTcOwnerSettings_(ss);
-  PropertiesService.getScriptProperties().setProperty("LATEST_OFFICIAL_SOA_YM", ownerCfg.defaultAnchorSoaYm);
-
-  repairAndDeduplicateStockTransactions_(ss);
-  cleanAndDeduplicateStockPortfolio_(ss, ownerCfg.defaultAnchorSoaYm);
-  const res = syncStockbitTradeConfirmationsInternal_(ss, 45, true);
-  const txReport = repairAndDeduplicateStockTransactions_(ss);
-  rebuildLivePortfolioFromAnchor_(ss);
-
-  if (typeof syncDailyStockPrices === "function") {
-    syncDailyStockPrices();
+function withTcLock_(fn) {
+  const lock = LockService.getScriptLock();
+  if (!lock.tryLock(30000)) {
+    Logger.log("StockbitTC_AutoSync dilewati karena proses lain sedang berjalan.");
+    return;
   }
+  try {
+    return fn();
+  } finally {
+    try { lock.releaseLock(); } catch (_) {}
+  }
+}
 
-  Logger.log(
-    `SELESAI! TC baru: ${res.inserted}, TC di-upgrade dari partial fill: ${res.upgraded}. ` +
-    `STOCK_TRANSACTIONS: ${txReport.after} baris unik (tgl terbalik fixed: ${txReport.flippedFixed}, duplikat dibuang: ${txReport.dupsRemoved}).`
-  );
+function rapikanDatabaseDanSyncLive() {
+  return withTcLock_(function () {
+    const ss = getTargetSpreadsheet_();
+    const ownerCfg = getTcOwnerSettings_(ss);
+    PropertiesService.getScriptProperties().setProperty("LATEST_OFFICIAL_SOA_YM", ownerCfg.defaultAnchorSoaYm);
+
+    repairAndDeduplicateStockTransactions_(ss);
+    cleanAndDeduplicateStockPortfolio_(ss, ownerCfg.defaultAnchorSoaYm);
+    const res = syncStockbitTradeConfirmationsInternal_(ss, 45, true);
+    const txReport = repairAndDeduplicateStockTransactions_(ss);
+    rebuildLivePortfolioFromAnchor_(ss);
+
+    if (typeof syncDailyStockPrices === "function") {
+      syncDailyStockPrices();
+    }
+
+    Logger.log(
+      `SELESAI! TC baru: ${res.inserted}, TC di-upgrade dari partial fill: ${res.upgraded}. ` +
+      `STOCK_TRANSACTIONS: ${txReport.after} baris unik (tgl terbalik fixed: ${txReport.flippedFixed}, duplikat dibuang: ${txReport.dupsRemoved}).`
+    );
+  });
 }
 
 function perbaikiDanKunciPortofolioOktober2026() {
@@ -55,47 +70,53 @@ function perbaikiDanKunciPortofolioOktober2026() {
 }
 
 function syncStockbitTradeConfirmations(lookbackDays) {
-  const days = Number(lookbackDays) || TC_CONFIG.DEFAULT_LOOKBACK_DAYS;
-  const divDays = Number(lookbackDays) || TC_CONFIG.DIVIDEND_LOOKBACK_DAYS;
-  const wdDays = Number(lookbackDays) || TC_CONFIG.WITHDRAWAL_LOOKBACK_DAYS;
-  const bibitDays = Number(lookbackDays) || TC_CONFIG.BIBIT_LOOKBACK_DAYS;
-  const ss = getTargetSpreadsheet_();
+  return withTcLock_(function () {
+    const days = Number(lookbackDays) || TC_CONFIG.DEFAULT_LOOKBACK_DAYS;
+    const divDays = Number(lookbackDays) || TC_CONFIG.DIVIDEND_LOOKBACK_DAYS;
+    const wdDays = Number(lookbackDays) || TC_CONFIG.WITHDRAWAL_LOOKBACK_DAYS;
+    const bibitDays = Number(lookbackDays) || TC_CONFIG.BIBIT_LOOKBACK_DAYS;
+    const ss = getTargetSpreadsheet_();
 
-  const res = syncStockbitTradeConfirmationsInternal_(ss, days, false);
-  const divRes = syncStockbitDividendsInternal_(ss, divDays, false);
-  const wdRes = syncStockbitWithdrawalsInternal_(ss, wdDays, false);
-  const bibitRes = syncBibitTransactionsInternal_(ss, bibitDays, false);
-  const bibitUnitRes = syncBibitUnitSettledInternal_(ss, bibitDays, false);
-  const bibitSellRes = syncBibitRedemptionsInternal_(ss, bibitDays, false);
-  rebuildLivePortfolioFromAnchor_(ss);
+    const res = syncStockbitTradeConfirmationsInternal_(ss, days, false);
+    const divRes = syncStockbitDividendsInternal_(ss, divDays, false);
+    const wdRes = syncStockbitWithdrawalsInternal_(ss, wdDays, false);
+    const bibitRes = syncBibitTransactionsInternal_(ss, bibitDays, false);
+    const bibitUnitRes = syncBibitUnitSettledInternal_(ss, bibitDays, false);
+    const bibitSellRes = syncBibitRedemptionsInternal_(ss, bibitDays, false);
+    rebuildLivePortfolioFromAnchor_(ss);
 
-  if ((res.inserted > 0 || res.upgraded > 0) && typeof syncDailyStockPrices === "function") {
-    syncDailyStockPrices();
-  }
+    if ((res.inserted > 0 || res.upgraded > 0) && typeof syncDailyStockPrices === "function") {
+      syncDailyStockPrices();
+    }
 
-  Logger.log(
-    `Selesai sync Investasi. TC: +${res.inserted}/${res.upgraded}fix | ` +
-    `Dividen: +${divRes.inserted} | Withdraw RDN: +${wdRes.inserted} | ` +
-    `Bibit Beli: +${bibitRes.inserted} (Unit masuk: +${bibitUnitRes.inserted}/${bibitUnitRes.upgraded}fix) | ` +
-    `Bibit Jual: +${bibitSellRes.inserted}.`
-  );
+    Logger.log(
+      `Selesai sync Investasi. TC: +${res.inserted}/${res.upgraded}fix | ` +
+      `Dividen: +${divRes.inserted} | Withdraw RDN: +${wdRes.inserted} | ` +
+      `Bibit Beli: +${bibitRes.inserted} (Unit masuk: +${bibitUnitRes.inserted}/${bibitUnitRes.upgraded}fix) | ` +
+      `Bibit Jual: +${bibitSellRes.inserted}.`
+    );
+  });
 }
 
 function syncStockbitWithdrawals(lookbackDays) {
-  const days = Number(lookbackDays) || TC_CONFIG.WITHDRAWAL_LOOKBACK_DAYS;
-  const ss = getTargetSpreadsheet_();
-  const res = syncStockbitWithdrawalsInternal_(ss, days, false);
-  Logger.log(`Selesai sync Penarikan Dana Stockbit. Baru: ${res.inserted}.`);
+  return withTcLock_(function () {
+    const days = Number(lookbackDays) || TC_CONFIG.WITHDRAWAL_LOOKBACK_DAYS;
+    const ss = getTargetSpreadsheet_();
+    const res = syncStockbitWithdrawalsInternal_(ss, days, false);
+    Logger.log(`Selesai sync Penarikan Dana Stockbit. Baru: ${res.inserted}.`);
+  });
 }
 
 function syncBibitTransactions(lookbackDays) {
-  const days = Number(lookbackDays) || TC_CONFIG.BIBIT_LOOKBACK_DAYS;
-  const ss = getTargetSpreadsheet_();
-  const payRes = syncBibitTransactionsInternal_(ss, days, false);
-  const unitRes = syncBibitUnitSettledInternal_(ss, days, false);
-  const sellRes = syncBibitRedemptionsInternal_(ss, days, false);
-  rebuildLivePortfolioFromAnchor_(ss);
-  Logger.log(`Selesai sync Bibit. Bayar: +${payRes.inserted} | Unit Masuk: +${unitRes.inserted}/${unitRes.upgraded}fix | Jual/Cair: +${sellRes.inserted}.`);
+  return withTcLock_(function () {
+    const days = Number(lookbackDays) || TC_CONFIG.BIBIT_LOOKBACK_DAYS;
+    const ss = getTargetSpreadsheet_();
+    const payRes = syncBibitTransactionsInternal_(ss, days, false);
+    const unitRes = syncBibitUnitSettledInternal_(ss, days, false);
+    const sellRes = syncBibitRedemptionsInternal_(ss, days, false);
+    rebuildLivePortfolioFromAnchor_(ss);
+    Logger.log(`Selesai sync Bibit. Bayar: +${payRes.inserted} | Unit Masuk: +${unitRes.inserted}/${unitRes.upgraded}fix | Jual/Cair: +${sellRes.inserted}.`);
+  });
 }
 
 /**
@@ -104,31 +125,33 @@ function syncBibitTransactions(lookbackDays) {
  * ke baris STOCK_TRANSACTIONS yang sebelumnya kehilangan tag metode bayar, lalu menyinkronkan Cash RDN & Portofolio.
  */
 function perbaikiTagBibitRdn(lookbackDays) {
-  const days = Number(lookbackDays) || 45;
-  const ss = getTargetSpreadsheet_();
-  const query = `${TC_CONFIG.BIBIT_GMAIL_QUERY} newer_than:${days}d`;
-  const threads = GmailApp.search(query, 0, 100);
-  const messages = [];
-  threads.forEach(th => th.getMessages().forEach(m => messages.push(m)));
-  messages.sort((a, b) => a.getDate().getTime() - b.getDate().getTime());
+  return withTcLock_(function () {
+    const days = Number(lookbackDays) || 45;
+    const ss = getTargetSpreadsheet_();
+    const query = `${TC_CONFIG.BIBIT_GMAIL_QUERY} newer_than:${days}d`;
+    const threads = GmailApp.search(query, 0, 100);
+    const messages = [];
+    threads.forEach(th => th.getMessages().forEach(m => messages.push(m)));
+    messages.sort((a, b) => a.getDate().getTime() - b.getDate().getTime());
 
-  let upgraded = 0;
-  let inserted = 0;
-  messages.forEach(msg => {
-    const order = parseBibitConfirmationEmail_(msg);
-    if (!order || order.totalAmount <= 0 || !order.funds.length) return;
-    order.funds.forEach(f => {
-      const st = upsertBibitFundPurchaseSafe_(ss, order, f);
-      if (st === "UPGRADED") upgraded++;
-      else if (st === "INSERTED") inserted++;
+    let upgraded = 0;
+    let inserted = 0;
+    messages.forEach(msg => {
+      const order = parseBibitConfirmationEmail_(msg);
+      if (!order || order.totalAmount <= 0 || !order.funds.length) return;
+      order.funds.forEach(f => {
+        const st = upsertBibitFundPurchaseSafe_(ss, order, f);
+        if (st === "UPGRADED") upgraded++;
+        else if (st === "INSERTED") inserted++;
+      });
     });
-  });
 
-  const unitRes = syncBibitUnitSettledInternal_(ss, days, false);
-  rebuildLivePortfolioFromAnchor_(ss);
-  Logger.log(
-    `SELESAI perbaikiTagBibitRdn (${days}h)! Tag diperbaiki: ${upgraded} | Baru: ${inserted} | Unit Masuk: +${unitRes.inserted}/${unitRes.upgraded}fix.`
-  );
+    const unitRes = syncBibitUnitSettledInternal_(ss, days, false);
+    rebuildLivePortfolioFromAnchor_(ss);
+    Logger.log(
+      `SELESAI perbaikiTagBibitRdn (${days}h)! Tag diperbaiki: ${upgraded} | Baru: ${inserted} | Unit Masuk: +${unitRes.inserted}/${unitRes.upgraded}fix.`
+    );
+  });
 }
 
 /**
@@ -136,10 +159,12 @@ function perbaikiTagBibitRdn(lookbackDays) {
  * Sudah otomatis ikut terpanggil juga oleh syncStockbitTradeConfirmations().
  */
 function syncStockbitDividends(lookbackDays) {
-  const days = Number(lookbackDays) || TC_CONFIG.DIVIDEND_LOOKBACK_DAYS;
-  const ss = getTargetSpreadsheet_();
-  const res = syncStockbitDividendsInternal_(ss, days, false);
-  Logger.log(`Selesai sync Dividen Stockbit. Baru: ${res.inserted}, Upgrade: ${res.upgraded}.`);
+  return withTcLock_(function () {
+    const days = Number(lookbackDays) || TC_CONFIG.DIVIDEND_LOOKBACK_DAYS;
+    const ss = getTargetSpreadsheet_();
+    const res = syncStockbitDividendsInternal_(ss, days, false);
+    Logger.log(`Selesai sync Dividen Stockbit. Baru: ${res.inserted}, Upgrade: ${res.upgraded}.`);
+  });
 }
 
 function syncStockbitTradeConfirmationsInternal_(ss, days, forceRescanMessages) {
@@ -489,6 +514,12 @@ function cleanAndDeduplicateStockPortfolio_(ss, anchorYm) {
   }
 }
 
+function isBondSymbolTc_(sym) {
+  const s = String(sym || "").toUpperCase().trim();
+  if (s.startsWith("OBL:") || s.startsWith("SBN:")) return true;
+  return /^(FR|PBS|ORI|SR|ST|SBR)\d{2,4}$/.test(s);
+}
+
 function rebuildLivePortfolioFromAnchor_(ss) {
   const headers = [
     "period_str", "timestamp", "symbol", "qty", "avg_price", "last_price",
@@ -541,12 +572,12 @@ function rebuildLivePortfolioFromAnchor_(ss) {
     }
   });
 
-  if (Object.keys(holdingsMap).length === 0) {
+  const hasAnchorRow = Object.keys(holdingsMap).length > 0 || Boolean(latestMfYm);
+  const txValues = txSheet.getRange(2, 1, txSheet.getLastRow() - 1, 5).getValues();
+  if (!hasAnchorRow && txValues.length === 0) {
     Logger.log(`Anchor SOA ${anchorYm} tidak ditemukan di STOCK_PORTFOLIO.`);
     return;
   }
-
-  const txValues = txSheet.getRange(2, 1, txSheet.getLastRow() - 1, 5).getValues();
   const postAnchorTrades = [];
   const seenRefs = new Set();
   const seenSigs = new Set();
@@ -641,6 +672,12 @@ function rebuildLivePortfolioFromAnchor_(ss) {
 
   const liveList = Object.values(holdingsMap).filter(h => h.qty > 0);
   liveList.forEach(h => {
+    if (isBondSymbolTc_(h.symbol)) {
+      if (!(h.market_value > 0)) {
+        h.market_value = h.buy_value > 0 ? h.buy_value : Math.round(h.qty * h.last_price);
+      }
+      return;
+    }
     if (cachedLivePrices[h.symbol] > 0) h.last_price = cachedLivePrices[h.symbol];
     h.market_value = Math.round(h.qty * h.last_price);
   });
@@ -695,17 +732,17 @@ function rebuildLivePortfolioFromAnchor_(ss) {
     const amt = Number(r[4]) || 0;
     if (amt <= 0) return;
 
-    const refM = desc.match(/Bibit\s+Ref:\s*([A-Z0-9_-]+)/i);
-    if (refM) {
-      const rk = (isBuyMf ? "B|" : "S|") + refM[1].toUpperCase();
-      if (seenBibitRefs.has(rk)) return;
-      seenBibitRefs.add(rk);
-    }
-
     const nameM = desc.match(/(?:Beli|Jual)\s+RD:\s*(.+?)(?:\s+[—\-–]\s+[\d,.]+\s*unit|\s+via\s+|\s*->\s*|\s*\(Bibit\s+Ref:|$)/i);
     const rawFundName = nameM ? nameM[1].trim() : "";
     const fundName = normalizeBibitFundName_(rawFundName);
     if (!fundName) return;
+
+    const refM = desc.match(/Bibit\s+Ref:\s*([A-Z0-9_-]+)/i);
+    if (refM) {
+      const rk = (isBuyMf ? "B|" : "S|") + refM[1].toUpperCase() + "|" + fundName.toUpperCase();
+      if (seenBibitRefs.has(rk)) return;
+      seenBibitRefs.add(rk);
+    }
 
     const unitM = desc.match(/[—\-–]\s*([\d,.]+)\s*unit(?:\s*@\s*Rp\.?\s*([\d,.]+))?/i);
     const exactUnits = unitM ? parseBibitUnitNum_(unitM[1]) : 0;
@@ -944,11 +981,10 @@ function formatYmToFullLabel_(ym) {
 }
 
 function canonicalPeriodKeyTc_(rawVal) {
-  if (rawVal instanceof Date) return `${rawVal.getFullYear()}-${String(rawVal.getMonth() + 1).padStart(2, "0")}`;
+  if (rawVal instanceof Date) return Utilities.formatDate(rawVal, "Asia/Jakarta", "yyyy-MM");
   const num = Number(rawVal);
   if (isFinite(num) && num > 100000000000) {
-    const d = new Date(num);
-    return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}`;
+    return Utilities.formatDate(new Date(num), "Asia/Jakarta", "yyyy-MM");
   }
   const s = String(rawVal || "").trim().toLowerCase();
   const ym = s.match(/^(20\d{2})[-/](\d{1,2})/);

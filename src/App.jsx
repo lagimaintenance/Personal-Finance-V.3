@@ -456,6 +456,24 @@ export default function App() {
   }
 
   async function handleAddCashTransfer(transferPayload, silent = false) {
+    if (demoMode) {
+      const incoming = Array.isArray(transferPayload) ? transferPayload : [transferPayload];
+      const added = incoming
+        .filter((it) => it && Number(it.amount) > 0)
+        .map((it) => ({
+          date_ms: Number(it.date_ms) || Date.now(),
+          kind: String(it.kind || "CC_PAYMENT").toUpperCase(),
+          amount: Math.round(Number(it.amount) || 0),
+          desc: String(it.desc || "Pelunasan Kartu Kredit BCA"),
+          ref_no: String(it.ref_no || `DEMO_CF_${Date.now()}`),
+          source: String(it.source || "Demo Mode")
+        }));
+      if (added.length > 0) {
+        setCashTransfers((prev) => [...prev, ...added]);
+      }
+      if (!silent) showToast("Pelunasan CC dicatat (Mode Demo).", "success");
+      return;
+    }
     try {
       const res = await post({
         action: "addCashTransfer",
@@ -470,6 +488,20 @@ export default function App() {
   }
 
   async function handleDeleteCashTransfer(item) {
+    if (demoMode) {
+      setCashTransfers((prev) =>
+        prev.filter(
+          (cf) =>
+            !(
+              (item.ref_no && cf.ref_no === item.ref_no) ||
+              (Number(cf.date_ms) === Number(item.date_ms) &&
+                Math.round(Number(cf.amount)) === Math.round(Number(item.amount)))
+            )
+        )
+      );
+      showToast("Pelunasan CC dihapus (Mode Demo).", "success");
+      return;
+    }
     try {
       const res = await post({
         action: "deleteCashTransfer",
@@ -501,6 +533,14 @@ export default function App() {
   }
 
   async function handleSaveBudgets(items, nextBudgetConfig = null) {
+    if (demoMode) {
+      setMonthlyBudgets(items || []);
+      if (nextBudgetConfig && typeof nextBudgetConfig === "object") {
+        setBudgetConfig(normalizeBudgetConfig(nextBudgetConfig));
+      }
+      showToast("Budget tersimpan (Mode Demo).", "success");
+      return;
+    }
     try {
       const payload = {
         action: "saveBudgets",
@@ -524,6 +564,11 @@ export default function App() {
   }
 
   async function handleSaveAiConfig(cfg) {
+    if (demoMode) {
+      setAiConfig((prev) => ({ ...prev, ...cfg, configured: Boolean(cfg?.apiKey || prev?.configured) }));
+      showToast("Pengaturan AI diperbarui (Mode Demo).", "success");
+      return;
+    }
     try {
       const res = await post({
         action: "saveAiConfig",
@@ -538,6 +583,19 @@ export default function App() {
   }
 
   async function handleSetContextSession(cfg) {
+    if (demoMode) {
+      const startMs = cfg?.start_iso ? new Date(cfg.start_iso).getTime() : Date.now();
+      const endMs = cfg?.end_iso ? new Date(cfg.end_iso).getTime() : Date.now() + 4 * 3600 * 1000;
+      setContextSession({
+        allocation: cfg?.allocation || "PARTNER",
+        start_ms: Number.isFinite(startMs) ? startMs : Date.now(),
+        end_ms: Number.isFinite(endMs) ? endMs : Date.now() + 4 * 3600 * 1000,
+        end_label: "Demo",
+        note: cfg?.note || ""
+      });
+      showToast("Mode Jalan diperbarui (Mode Demo).", "success");
+      return;
+    }
     try {
       const res = await post({
         action: "setContextSession",
@@ -552,6 +610,11 @@ export default function App() {
   }
 
   async function handleClearContextSession() {
+    if (demoMode) {
+      setContextSession(null);
+      showToast("Mode Jalan dimatikan (Mode Demo).", "info");
+      return;
+    }
     try {
       const res = await post({ action: "clearContextSession" });
       setContextSession(null);
@@ -593,11 +656,7 @@ export default function App() {
 
   async function handleBatchUpdateTransactions(updates) {
     if (!Array.isArray(updates) || !updates.length) return;
-    try {
-      const res = await post({
-        action: "batchUpdateTransactions",
-        updates
-      });
+    const applyPatchLocally = () => {
       const patchById = new Map(updates.map((u) => [Number(u._id), u]));
       setTransactions((prev) =>
         prev.map((t) => {
@@ -616,6 +675,18 @@ export default function App() {
           };
         })
       );
+    };
+    if (demoMode) {
+      applyPatchLocally();
+      showToast(`${updates.length} transaksi tersimpan (Mode Demo).`, "success");
+      return;
+    }
+    try {
+      const res = await post({
+        action: "batchUpdateTransactions",
+        updates
+      });
+      applyPatchLocally();
       if (res?.data?.categoryRules) setCategoryRules(res.data.categoryRules);
       showToast(res.message || `${updates.length} transaksi tersimpan.`, "success");
     } catch (err) {
@@ -625,6 +696,14 @@ export default function App() {
   }
 
   async function handleSaveCategories(items) {
+    if (demoMode) {
+      const nextCats = [...(items || [])].sort((a, b) =>
+        String(a.NAME || "").localeCompare(String(b.NAME || ""))
+      );
+      setCategories(nextCats);
+      showToast("Kategori tersimpan (Mode Demo).", "success");
+      return;
+    }
     try {
       const res = await post({
         action: "saveCategories",
@@ -642,6 +721,19 @@ export default function App() {
   }
 
   async function handleSaveCategoryRule(rulePayload) {
+    if (demoMode) {
+      const kw = String(rulePayload?.keyword || "").toLowerCase().trim();
+      const tp = Number(rulePayload?.tx_type) === 1 ? 1 : 0;
+      const cid = Number(rulePayload?.id_category || 0);
+      if (kw && cid) {
+        setCategoryRules((prev) => [
+          ...prev.filter((r) => !(String(r.keyword).toLowerCase() === kw && Number(r.tx_type) === tp)),
+          { keyword: kw, tx_type: tp, id_category: cid }
+        ]);
+      }
+      showToast("Aturan kategori tersimpan (Mode Demo).", "success");
+      return;
+    }
     try {
       const res = await post({
         action: "saveCategoryRule",
@@ -656,6 +748,15 @@ export default function App() {
   }
 
   async function handleDeleteCategoryRule(keyword, txType) {
+    if (demoMode) {
+      const kw = String(keyword || "").toLowerCase().trim();
+      const tp = Number(txType) === 1 ? 1 : 0;
+      setCategoryRules((prev) =>
+        prev.filter((r) => !(String(r.keyword).toLowerCase() === kw && Number(r.tx_type) === tp))
+      );
+      showToast("Aturan kategori dihapus (Mode Demo).", "success");
+      return;
+    }
     try {
       const res = await post({
         action: "deleteCategoryRule",
@@ -846,8 +947,8 @@ export default function App() {
           if (u.amount !== undefined && Number(u.amount) >= 0) {
             out.amount = Math.round((Number(u.amount) || 0) * 100) / 100;
           }
-          if (u.tx_type !== undefined || u.flow_type !== undefined) {
-            out.type = Number(u.tx_type ?? u.flow_type) === 1 ? 1 : 0;
+          if (u.tx_type !== undefined || u.flow_type !== undefined || u.type !== undefined) {
+            out.type = Number(u.tx_type ?? u.flow_type ?? u.type) === 1 ? 1 : 0;
           }
           if (u.source !== undefined) out.source = String(u.source);
           if (u.allocation !== undefined) out.allocation = String(u.allocation);

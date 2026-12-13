@@ -6,9 +6,9 @@ import {
   toIsoDateInputValue,
   getUniqueStockPeriods,
   computePeriodPortfolioSummary
-} from "./formatters";
-import { getPreviousMonthKey } from "./budgetAnalytics";
-import { resolveTxAllocation } from "./liveCashEngine";
+} from "./formatters.js";
+import { getPreviousMonthKey } from "./budgetAnalytics.js";
+import { resolveTxAllocation } from "./liveCashEngine.js";
 
 /**
  * Resolve effective YYYY-MM focus month when user selects "all" or a specific month.

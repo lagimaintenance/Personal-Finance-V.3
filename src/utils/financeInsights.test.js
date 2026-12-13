@@ -9,9 +9,9 @@ import {
   computeRunwayAndGoals,
   simulateImpulsePurchase,
   DEFAULT_FINANCIAL_GOALS
-} from "./financeInsights";
-import { computeBudgetAndBurnRate } from "./budgetAnalytics";
-import { buildDemoDataset } from "./demoDataset";
+} from "./financeInsights.js";
+import { computeBudgetAndBurnRate } from "./budgetAnalytics.js";
+import { buildDemoDataset } from "./demoDataset.js";
 
 const REF_DATE = new Date(2026, 11, 12, 12, 0, 0); // 12 Dec 2026
 const DEMO = buildDemoDataset(REF_DATE);

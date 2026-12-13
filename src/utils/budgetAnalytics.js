@@ -1,4 +1,4 @@
-import { getMonthKey, getCategoryName, parseNumberLoose } from "./formatters";
+import { getMonthKey, getCategoryName, parseNumberLoose } from "./formatters.js";
 
 export const DEFAULT_FIXED_CAT_IDS = new Set([33, 35, 37]); // Rumah / Kos, Tagihan, Pulsa & Data
 export const SUGGESTED_BUDGET_CAT_IDS = [33, 35, 37, 25, 38, 15, 21, 30, 24, 39];

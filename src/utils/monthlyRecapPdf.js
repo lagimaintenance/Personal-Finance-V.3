@@ -8,14 +8,14 @@ import {
   getCategoryName,
   getUniqueStockPeriods,
   computePeriodPortfolioSummary
-} from "./formatters";
-import { computeBudgetAndBurnRate, getPreviousMonthKey } from "./budgetAnalytics";
+} from "./formatters.js";
+import { computeBudgetAndBurnRate, getPreviousMonthKey } from "./budgetAnalytics.js";
 import {
   normalizeStockTransactions,
   computeMonthlyXirrSeries,
   evaluatePortfolioRules,
   buildBehavioralAndAttributionAudit
-} from "./portfolioAnalytics";
+} from "./portfolioAnalytics.js";
 
 /**
  * Compile structured data + prioritized directives for the Bloomberg Terminal Monthly Recap PDF.

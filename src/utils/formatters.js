@@ -183,6 +183,11 @@ export function parseNumberLoose(val) {
     } else {
       s = s.replace(/,/g, "");
     }
+  } else if (hasDot) {
+    const dotParts = s.split(".");
+    if (dotParts.length > 2) {
+      s = s.replace(/\./g, "");
+    }
   }
   const num = Number(s);
   return Number.isFinite(num) ? num : 0;
@@ -542,8 +547,8 @@ export function computePeriodPortfolioSummary(stockPortfolio = [], periodKey, mu
 
     if (latestPriorMfKey) {
       const cfMap = new Map();
-      const priorRows = index.stockByPeriod.get(latestPriorMfKey) || [];
-      priorRows.forEach((r) => {
+      const priorStockRows = index.stockByPeriod.get(latestPriorMfKey) || [];
+      priorStockRows.forEach((r) => {
         const rawSym = String(r.symbol ?? r.ticker ?? "").trim();
         const upperSym = rawSym.toUpperCase();
         if (String(r.asset_class || "").toUpperCase() !== "MUTUAL_FUND" && !isMutualFundSymbol(upperSym)) return;
@@ -565,6 +570,35 @@ export function computePeriodPortfolioSummary(stockPortfolio = [], periodKey, mu
           last_price: lastPrice,
           buy_value: buyValue,
           market_value: marketValue,
+          unrealized_rp: unrealizedRp,
+          unrealized_pct: unrealizedPct,
+          total_modal: 0,
+          total_aset: 0,
+          total_unrealized_rp: 0,
+          equity_nab: 0,
+          _carriedForwardFrom: latestPriorMfKey
+        });
+      });
+      const priorMfRows = index.mfByPeriod.get(latestPriorMfKey) || [];
+      priorMfRows.forEach((r) => {
+        const name = String(r.name ?? r.fund_name ?? r.symbol ?? "").trim();
+        if (!name || cfMap.has(name.toUpperCase())) return;
+        const unit = parseNumberLoose(r.unit ?? r.qty);
+        const avgPrice = parseNumberLoose(r.avg_price);
+        const curPrice = parseNumberLoose(r.current_price ?? r.last_price);
+        const invested = parseNumberLoose(r.invested ?? r.buy_value) || unit * avgPrice;
+        const mktVal = parseNumberLoose(r.market_value) || unit * curPrice;
+        const unrealizedRp = mktVal - invested;
+        const unrealizedPct = invested > 0 ? (unrealizedRp / invested) * 100 : 0;
+        cfMap.set(name.toUpperCase(), {
+          rawSymbol: `RD:${name}`,
+          symbol: name,
+          assetClass: "MUTUAL_FUND",
+          qty: unit,
+          avg_price: avgPrice,
+          last_price: curPrice,
+          buy_value: invested,
+          market_value: mktVal,
           unrealized_rp: unrealizedRp,
           unrealized_pct: unrealizedPct,
           total_modal: 0,

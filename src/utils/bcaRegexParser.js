@@ -1,4 +1,4 @@
-import { generateTxRefNo } from "./formatters";
+import { generateTxRefNo } from "./formatters.js";
 
 export function suggestInitialCategory(desc, type, accountSettings = null) {
   const d = String(desc || "").toLowerCase();
@@ -340,7 +340,12 @@ export function parseBcaStatementDetailed(text, accountSettings = null) {
             : Math.round((runningBalance - currentTx.amount) * 100) / 100;
       }
 
-      const cleanedDesc = buildCleanBcaDescription(currentTx.headWithoutAmounts, currentTx.extra, finalType);
+      const cleanedDesc = buildCleanBcaDescription(
+        currentTx.headWithoutAmounts,
+        currentTx.extra,
+        finalType,
+        accountSettings
+      );
       const epochMs = new Date(currentTx.year, currentTx.month, currentTx.day, 12, 0, 0).getTime();
       const actualDateMs = extractEmbeddedTxDate(
         currentTx.headWithoutAmounts,
@@ -366,7 +371,7 @@ export function parseBcaStatementDetailed(text, accountSettings = null) {
         date: epochMs,
         actual_date: actualDateMs || epochMs,
         type: finalType,
-        id_category: suggestInitialCategory(cleanedDesc, finalType),
+        id_category: suggestInitialCategory(cleanedDesc, finalType, accountSettings),
         desc: cleanedDesc,
         amount: currentTx.amount,
         source: "BCA Import",

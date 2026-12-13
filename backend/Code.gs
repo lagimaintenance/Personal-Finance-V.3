@@ -96,7 +96,25 @@ function doGet() {
   });
 }
 
+function isWriteAction_(action) {
+  const readOnly = {
+    verify: 1,
+    getAll: 1,
+    td_get_config: 1,
+    td_market_data: 1,
+    td_strategist: 1,
+    td_committee_judge: 1,
+    td_get_journal: 1,
+    td_portfolio_audit: 1,
+    td_scan_watchlist: 1,
+    td_test_models: 1,
+    aiChat: 1
+  };
+  return !readOnly[String(action || "")];
+}
+
 function doPost(e) {
+  let writeLock = null;
   try {
     const raw = e && e.postData && e.postData.contents ? e.postData.contents : "{}";
     const payload = JSON.parse(raw);
@@ -105,6 +123,13 @@ function doPost(e) {
 
     if (!checkAuth_(password)) {
       return jsonResponse_({ status: "error", code: "UNAUTHORIZED", message: "Password salah atau tidak valid." });
+    }
+
+    if (isWriteAction_(action)) {
+      writeLock = LockService.getScriptLock();
+      if (!writeLock.tryLock(25000)) {
+        return jsonResponse_({ status: "error", message: "Server sedang memproses pembaruan lain. Coba lagi sebentar." });
+      }
     }
 
     const ss = getAppSpreadsheet_();
@@ -318,6 +343,10 @@ function doPost(e) {
     return jsonResponse_({ status: "error", message: "Action tidak dikenali: " + action });
   } catch (err) {
     return jsonResponse_({ status: "error", message: err && err.message ? err.message : String(err) });
+  } finally {
+    if (writeLock) {
+      try { writeLock.releaseLock(); } catch (_) {}
+    }
   }
 }
 
@@ -539,6 +568,7 @@ function upsertCategoryRulesBatch_(ss, entries) {
   }
 
   const toAppend = [];
+  const inBatchIdx = {};
   entries.forEach(en => {
     const kw = String(en.keyword || "").toLowerCase().trim();
     const tp = Number(en.tx_type) === 1 ? 1 : 0;
@@ -547,11 +577,13 @@ function upsertCategoryRulesBatch_(ss, entries) {
     if (!kw || !cid || cid === 39 || cid === 40 || cid === 41 || isAmbiguousRuleKeyword_(kw, readSettings_(ss))) return;
     const mapKey = kw + "|" + tp;
     const rowValues = [kw, tp, cid, cname, nowStr];
-    if (existingMap[mapKey]) {
+    if (inBatchIdx[mapKey] !== undefined) {
+      toAppend[inBatchIdx[mapKey]] = rowValues;
+    } else if (existingMap[mapKey]) {
       sheet.getRange(existingMap[mapKey], 1, 1, 5).setValues([rowValues]);
     } else {
+      inBatchIdx[mapKey] = toAppend.length;
       toAppend.push(rowValues);
-      existingMap[mapKey] = lastRow + toAppend.length;
     }
   });
 
@@ -621,12 +653,16 @@ function suggestCategoryFromRules_(ss, desc, txType) {
 }
 
 function parseWibTimestamp_(str) {
+  if (str instanceof Date) return str.getTime();
   const s = String(str || "").trim();
   const m = s.match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})(?:\s+(\d{1,2}):(\d{2}))?/);
   if (!m) return 0;
-  const d = parseInt(m[1], 10), mo = parseInt(m[2], 10) - 1, y = parseInt(m[3], 10);
-  const hh = m[4] ? parseInt(m[4], 10) : 0, mm = m[5] ? parseInt(m[5], 10) : 0;
-  return new Date(y, mo, d, hh, mm, 0).getTime();
+  const iso =
+    m[3] + "-" + String(m[2]).padStart(2, "0") + "-" + String(m[1]).padStart(2, "0") +
+    "T" + String(m[4] ? parseInt(m[4], 10) : 0).padStart(2, "0") + ":" +
+    String(m[5] ? parseInt(m[5], 10) : 0).padStart(2, "0") + ":00+07:00";
+  const ms = new Date(iso).getTime();
+  return isFinite(ms) ? ms : 0;
 }
 
 function readLatestCashPosition_(ss) {
@@ -1128,12 +1164,21 @@ function appendTransactions_(ss, items) {
     const forceInsert = Boolean(it.force_insert);
     const itType = Number(it.type !== undefined ? it.type : 0);
     const itAmount = Number(it.amount || 0);
-    const itDay = toWibDayIndex_(it.date || Date.now());
+    const rawDateNum = Number(it.date);
+    const parsedDateMs = isFinite(rawDateNum) && rawDateNum > 100000000000
+      ? rawDateNum
+      : (typeof it.date === "string" && it.date ? Date.parse(it.date) : NaN);
+    const safeItDateMs = isFinite(parsedDateMs) && parsedDateMs > 0 ? parsedDateMs : Date.now();
+    const itDay = toWibDayIndex_(safeItDateMs);
     const itActualDay = it.actual_date ? toWibDayIndex_(it.actual_date) : itDay;
     const itDesc = String(it.desc || "");
     const specificity = getAmountSpecificity_(itAmount);
 
-    if (!forceInsert && (it.is_cc_payment || it.is_cc_installment || it.is_cc_reversal || isCreditCardPayment_(itDesc) || isCcInstallmentOrReversal_(itDesc))) {
+    if (
+      !forceInsert &&
+      itType === 0 &&
+      (it.is_cc_payment || it.is_cc_installment || it.is_cc_reversal || isCreditCardPayment_(itDesc) || isCcInstallmentOrReversal_(itDesc))
+    ) {
       skippedCc++;
       continue;
     }
@@ -1193,7 +1238,7 @@ function appendTransactions_(ss, items) {
     if (idxCat !== -1) rowArr[idxCat] = Number(it.id_category || 39);
     if (idxDesc !== -1) rowArr[idxDesc] = itDesc;
     if (idxType !== -1) rowArr[idxType] = itType;
-    if (idxDate !== -1) rowArr[idxDate] = Number(it.date || Date.now());
+    if (idxDate !== -1) rowArr[idxDate] = safeItDateMs;
     if (idxAmount !== -1) rowArr[idxAmount] = itAmount;
     if (idxSource !== -1) rowArr[idxSource] = String(it.source || "Web App");
     if (idxVal !== -1) rowArr[idxVal] = String(it.validation_status || "MANUAL");
@@ -1366,14 +1411,11 @@ function writeCashPosition_(ss, payload) {
 
 function canonicalPeriodKey_(rawVal) {
   if (rawVal instanceof Date) {
-    const y = rawVal.getFullYear();
-    const m = String(rawVal.getMonth() + 1).padStart(2, "0");
-    return y + "-" + m;
+    return Utilities.formatDate(rawVal, "Asia/Jakarta", "yyyy-MM");
   }
   const num = Number(rawVal);
   if (isFinite(num) && num > 100000000000) {
-    const d = new Date(num);
-    return d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0");
+    return Utilities.formatDate(new Date(num), "Asia/Jakarta", "yyyy-MM");
   }
   const s = String(rawVal || "").trim().toLowerCase();
   const ym = s.match(/^(20\d{2})[-/](\d{1,2})/);
@@ -1563,10 +1605,14 @@ function mergeSoaTransactionsPreservingTc_(ss, sheetName, defaultHeaders, period
       const desc = String(row[3] || "");
       const amt = Number(row[4]) || 0;
       const isTcRow = /TC\s+Ref:|\[TC\]/i.test(desc);
-      const isDivEmailRow = /\(Dividen Email\)|\(Bibit Ref:|\(WD Ref:|\(WD Email\)/i.test(desc);
+      const isDivEmailRow = /\(Dividen Email\)/i.test(desc);
+      const isOtherAutoRow = /\(Bibit Ref:|\(WD Ref:|\(WD Email\)/i.test(desc);
 
       if (pKey !== targetKey) {
-        keptRows.push([String(row[0] || ""), cleanDate, cat, desc, amt]);
+        const cleanPeriodCell = row[0] instanceof Date
+          ? Utilities.formatDate(row[0], "Asia/Jakarta", "yyyy-MM")
+          : String(row[0] || "");
+        keptRows.push([cleanPeriodCell, cleanDate, cat, desc, amt]);
       } else if (isTcRow) {
         // Always keep Trade Confirmation rows as primary source
         keptRows.push([periodStr, cleanDate, cat, desc, amt]);
@@ -1580,6 +1626,10 @@ function mergeSoaTransactionsPreservingTc_(ss, sheetName, defaultHeaders, period
         // Keep Email-synced Dividend rows unless SOA provides the same date+amount dividend
         keptRows.push([periodStr, cleanDate, cat, desc, amt]);
         tcSignatures["DIV|" + cleanDate + "|" + Math.round(amt)] = true;
+      } else if (isOtherAutoRow) {
+        keptRows.push([periodStr, cleanDate, cat, desc, amt]);
+        const refAutoM = desc.match(/(?:Bibit|WD)\s+Ref:\s*([A-Z0-9_-]+)/i);
+        if (refAutoM) tcRefs[refAutoM[1].toUpperCase()] = true;
       }
     });
   }
@@ -1590,8 +1640,8 @@ function mergeSoaTransactionsPreservingTc_(ss, sheetName, defaultHeaders, period
     const cat = String(nr[2] || "").trim();
     const desc = String(nr[3] || "");
     const amt = Number(nr[4]) || 0;
-    const refM = desc.match(/Ref:\s*(\d{5,8})/i);
-    if (refM && tcRefs[refM[1]]) return false;
+    const refM = desc.match(/Ref:\s*([A-Z0-9_-]+)/i);
+    if (refM && tcRefs[refM[1].toUpperCase()]) return false;
     const symM = desc.match(/saham\s+([A-Z]{4})/i);
     if (symM) {
       const sig = cleanDate + "|" + cat + "|" + symM[1].toUpperCase() + "|" + Math.round(amt);
@@ -2140,7 +2190,7 @@ function computeLiveCashPositionServer_(anchors, fallbackPos, transactions, stoc
 
       if (/^(Beli|BUY|Beli\s+IPO|Beli\s+Obligasi|Denda\s+T\+2)$/i.test(cat)) {
         delta -= amt;
-      } else if (/^(Jual|SELL|Refund\s+IPO|Redeem\s+Obligasi|Dividen|Kupon\s+Obligasi)$/i.test(cat)) {
+      } else if (/^(Jual|SELL|Jual\s+Obligasi|Refund\s+IPO|Redeem\s+Obligasi|Dividen|Kupon\s+Obligasi)$/i.test(cat)) {
         delta += amt;
       } else if (/^Beli\s+Reksa\s+Dana$/i.test(cat) && /\bvia\s+rdn\b/i.test(desc)) {
         delta -= amt;

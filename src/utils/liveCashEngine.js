@@ -365,7 +365,7 @@ export function computeLiveCashState({
       if (/^(Beli|BUY|Beli\s+IPO|Beli\s+Obligasi|Denda\s+T\+2)$/i.test(cat)) {
         buyTotal += amt;
         eventCount++;
-      } else if (/^(Jual|SELL|Refund\s+IPO|Redeem\s+Obligasi)$/i.test(cat)) {
+      } else if (/^(Jual|SELL|Jual\s+Obligasi|Refund\s+IPO|Redeem\s+Obligasi)$/i.test(cat)) {
         sellTotal += amt;
         eventCount++;
       } else if (/^(Dividen|Kupon\s+Obligasi)$/i.test(cat)) {

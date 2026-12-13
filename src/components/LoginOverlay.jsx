@@ -19,7 +19,7 @@ export default function LoginOverlay({
   }, [initialUrl]);
 
   useEffect(() => {
-    if (initialPassword) setPassword(initialPassword);
+    setPassword(initialPassword || "");
   }, [initialPassword]);
 
   if (!visible) return null;

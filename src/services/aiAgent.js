@@ -9,7 +9,8 @@ import {
   parseNumberLoose,
   generateTxRefNo,
   isMutualFundSymbol,
-  parseAnyPeriodToTimestamp
+  parseAnyPeriodToTimestamp,
+  parseDateFlexibleToMs
 } from "../utils/formatters";
 import { parseBibitSoaDeterministic, isBibitSoaText } from "../utils/bibitSoaParser";
 import { parseStockbitSoaDeterministic, isStockbitSoaText } from "../utils/stockbitSoaParser";
@@ -967,11 +968,11 @@ ${clippedText}`;
   );
 
   const cashflowRows = (Array.isArray(parsed.cashflowRows) ? parsed.cashflowRows : []).map((c) => {
-    const ts = c.date_str ? new Date(`${c.date_str}T12:00:00+07:00`).getTime() : periodTimestamp;
+    const ts = parseDateFlexibleToMs(c.date_str);
     return {
       period_str: finalPeriod,
       date_str: String(c.date_str || ""),
-      timestamp: Number.isNaN(ts) ? periodTimestamp : ts,
+      timestamp: ts > 0 ? ts : periodTimestamp,
       category: String(c.category || "CASHFLOW").toUpperCase(),
       amount: parseNumberLoose(c.amount)
     };

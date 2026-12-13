@@ -34,7 +34,7 @@ function syncMyBcaEmailsCore_() {
   const acct = getBcaOwnerSettings_(ss);
 
   const transactSheet = ss.getSheetByName('TRANSACT');
-  const logSheet = ss.getSheetByName('EMAIL_LOG');
+  const logSheet = ensureBcaEmailLogSheet_(ss);
   const rules = loadCategoryRules_(ss, acct);
   const existingState = loadExistingState_(transactSheet, logSheet);
 
@@ -409,7 +409,7 @@ function syncBcaCreditCardEmailsCore_() {
   const acct = getBcaOwnerSettings_(ss);
 
   const transactSheet = ss.getSheetByName('TRANSACT');
-  const logSheet = ss.getSheetByName('EMAIL_LOG');
+  const logSheet = ensureBcaEmailLogSheet_(ss);
   const rules = loadCategoryRules_(ss, acct);
   const existingState = loadExistingState_(transactSheet, logSheet);
 
@@ -581,6 +581,15 @@ function isOwnerNameMatchBca_(text, acct) {
   const s = String(text || '').toLowerCase();
   if (!s || !acct || !acct.ownerTokens || !acct.ownerTokens.length) return false;
   return acct.ownerTokens.some(tok => new RegExp('\\b' + tok.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '\\b', 'i').test(s));
+}
+
+function ensureBcaEmailLogSheet_(ss) {
+  let sheet = ss.getSheetByName('EMAIL_LOG');
+  if (!sheet) {
+    sheet = ss.insertSheet('EMAIL_LOG');
+    sheet.appendRow(['message_id', 'ref_no', 'tx_id', 'desc / note', 'amount', 'imported_at']);
+  }
+  return sheet;
 }
 
 function ensureExtendedTransactSchema_(ss) {

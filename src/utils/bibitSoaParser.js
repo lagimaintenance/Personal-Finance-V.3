@@ -4,7 +4,7 @@ import {
   formatMonthFullLabel,
   getCanonicalPeriodKey,
   parseAnyPeriodToTimestamp
-} from "./formatters";
+} from "./formatters.js";
 
 export function isBibitSoaText(rawText) {
   return /PT\s+BIBIT\s+TUMBUH\s+BERSAMA|Mutual\s+Fund\s*-\s*IDR|Trading\s+Balance/i.test(

@@ -1,4 +1,4 @@
-import { formatRpWhole } from "./formatters";
+import { formatRpWhole } from "./formatters.js";
 
 export function normalizeIdxTicker(rawSymbol = "") {
   const cleaned = String(rawSymbol || "")

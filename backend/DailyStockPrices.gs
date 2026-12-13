@@ -19,6 +19,19 @@ const BULAN_ID_PRICE = [
 ];
 
 function syncDailyStockPrices() {
+  const lock = LockService.getScriptLock();
+  if (!lock.tryLock(30000)) {
+    Logger.log("syncDailyStockPrices dilewati karena proses lain sedang berjalan.");
+    return;
+  }
+  try {
+    syncDailyStockPricesCore_();
+  } finally {
+    try { lock.releaseLock(); } catch (_) {}
+  }
+}
+
+function syncDailyStockPricesCore_() {
   const ss = priceGetSpreadsheet_();
 
   // Pastikan lot Live sudah sinkron dengan SOA Okt 2026 + semua TC terbaru sebelum update harga
@@ -42,7 +55,8 @@ function syncDailyStockPrices() {
   const allRows = portSheet.getRange(2, 1, lastRow - 1, lastCol).getValues();
 
   const props = PropertiesService.getScriptProperties();
-  const anchorYm = props.getProperty("LATEST_OFFICIAL_SOA_YM") || PRICE_SYNC_CONFIG.DEFAULT_ANCHOR_SOA_YM;
+  const settingsAnchorYm = typeof readSettings_ === "function" ? readSettings_(ss).anchor_soa_ym : "";
+  const anchorYm = props.getProperty("LATEST_OFFICIAL_SOA_YM") || settingsAnchorYm || PRICE_SYNC_CONFIG.DEFAULT_ANCHOR_SOA_YM;
   const now = new Date();
   const currentYm = Utilities.formatDate(now, "Asia/Jakarta", "yyyy-MM");
 
@@ -249,11 +263,10 @@ function priceRound2_(num) {
 }
 
 function priceCanonicalYm_(rawVal) {
-  if (rawVal instanceof Date) return `${rawVal.getFullYear()}-${String(rawVal.getMonth() + 1).padStart(2, "0")}`;
+  if (rawVal instanceof Date) return Utilities.formatDate(rawVal, "Asia/Jakarta", "yyyy-MM");
   const num = Number(rawVal);
   if (isFinite(num) && num > 100000000000) {
-    const d = new Date(num);
-    return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}`;
+    return Utilities.formatDate(new Date(num), "Asia/Jakarta", "yyyy-MM");
   }
   const s = String(rawVal || "").trim().toLowerCase();
   const ym = s.match(/^(20\d{2})[-/](\d{1,2})/);

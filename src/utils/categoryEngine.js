@@ -7,7 +7,7 @@
  * agar transaksi dengan tujuan berbeda-beda tidak pernah salah dikelompokkan.
  */
 
-import { suggestInitialCategory } from "./bcaRegexParser";
+import { suggestInitialCategory } from "./bcaRegexParser.js";
 
 const GENERIC_CAT_IDS = new Set([39, 40, 41]);
 

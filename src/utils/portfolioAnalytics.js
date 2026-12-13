@@ -8,7 +8,7 @@ import {
   computePeriodPortfolioSummary,
   getCanonicalPeriodKey,
   formatRp
-} from "./formatters";
+} from "./formatters.js";
 
 export const TRADING_RULES = {
   TIER1_CORE: new Set([
@@ -339,12 +339,24 @@ export function computeMonthlyXirrSeries({
       const ts = parseDateFlexibleToMs(r.timestamp || r.date_str);
       const amt = parseNumberLoose(r.amount);
       if (!ts || !amt) return null;
-      return { day: ts / 86400000, amount: amt, periodKey: getCanonicalPeriodKey(r.period_str ?? "", ts) };
+      const category = String(r.category || "").toUpperCase().trim();
+      const isPassive = /^(DIVIDEND|BOND_COUPON|COUPON|KUPON|DIVIDEN)$/i.test(category);
+      return {
+        day: ts / 86400000,
+        amount: amt,
+        periodKey: getCanonicalPeriodKey(r.period_str ?? "", ts),
+        isPassive
+      };
     })
     .filter(Boolean)
     .sort((a, b) => a.day - b.day);
 
-  const explicitPeriods = new Set(explicitCfs.map((c) => c.periodKey));
+  const explicitCapitalPeriods = new Set(
+    explicitCfs.filter((c) => !c.isPassive).map((c) => c.periodKey)
+  );
+  const explicitPassivePeriods = new Set(
+    explicitCfs.filter((c) => c.isPassive).map((c) => c.periodKey)
+  );
   const divs = normalizedEvents?.dividends || [];
   const cpns = normalizedEvents?.coupons || [];
 
@@ -362,13 +374,15 @@ export function computeMonthlyXirrSeries({
       yr && mo ? new Date(yr, mo - 1, 15, 12, 0, 0).getTime() : monthEndMs;
     const endDay = monthEndMs / 86400000;
 
-    // If this period has no rows in STOCKBIT_CASHFLOW, derive implied cashflow from delta modal + passive income
-    if (!explicitPeriods.has(p.key)) {
+    // Derive implied capital cashflow from delta modal unless explicit capital flows exist for this period
+    if (!explicitCapitalPeriods.has(p.key)) {
       const deltaModal = summary.totalModal - prevModal;
       if (Math.abs(deltaModal) > 100) {
         impliedCfsSoFar.push({ day: monthMidMs / 86400000, amount: -deltaModal });
       }
-      // Include dividends & coupons in this period as positive cash returned if not already in cashflow
+    }
+    // Include dividends & coupons in this period as positive cash returned if not already in STOCKBIT_CASHFLOW
+    if (!explicitPassivePeriods.has(p.key)) {
       divs
         .filter((d) => d.periodKey === p.key && d.ts > 0)
         .forEach((d) => impliedCfsSoFar.push({ day: d.ts / 86400000, amount: d.amount }));
