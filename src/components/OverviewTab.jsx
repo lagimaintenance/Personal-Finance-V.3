@@ -58,11 +58,9 @@ import RunwayAndSandboxPanel from "./RunwayAndSandboxPanel";
 import MonthlyStoryModal from "./MonthlyStoryModal";
 
 const PRIVACY_KEY = "rifqi_fin_privacy_mode";
-// Non-Latin-lookalike Russian Cyrillic + Greek + cryptographic/math glyphs + digits
-const CRYPTO_CIPHER =
-  "БГДЖЗИЙЛПФЦЧШЩЪЫЭЮЯбгджзийлпфцчшщъыэюяΓΔΘΛΞΠΣΦΨΩ∆∑§0123456789";
-const CRYPTO_SCRAMBLE =
-  "БГДЖЗИЙЛПФЦЧШЩЪЫЭЮЯΓΔΘΛΞΠΣΦΨΩ∆∑§#×◈";
+// Cryptex-inspired cipher: crisp uppercase hex balanced with select Russian Cyrillic & Greek capitals
+const CRYPTO_CIPHER = "0123456789ABCDEFДЖЗЛФЦШЭЯΔΛΣΦΨΩ";
+const CRYPTO_SCRAMBLE = "ABCDEF0123456789ДЖЗЛФЦШЭЯΔΛΣΦΨΩ";
 
 function scrambleToCrypto(rawStr, tick = 0, useSymbols = false) {
   const s = String(rawStr || "");
