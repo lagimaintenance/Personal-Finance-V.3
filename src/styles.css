@@ -5934,13 +5934,13 @@ body,
 }
 
 .ov-kpi-tile {
-  padding: 0.95rem 1.05rem;
-  border-radius: 12px;
+  padding: 0.95rem 1.1rem;
+  border-radius: 14px;
   border: 1px solid var(--border);
-  background: var(--bg-elevated);
+  background: var(--bg-card);
   display: flex;
   flex-direction: column;
-  gap: 0.35rem;
+  gap: 0.32rem;
   text-align: left;
   width: 100%;
   font-family: inherit;

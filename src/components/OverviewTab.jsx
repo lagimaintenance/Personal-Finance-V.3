@@ -166,6 +166,38 @@ function getBudgetPulseQuote(budgetData, seedOffset = 0) {
   return { tone, text: list[idx] };
 }
 
+function SubtleSparkline({ values = [] }) {
+  if (!values || values.length < 2) return null;
+  const W = 72;
+  const H = 20;
+  const pad = 2.5;
+  const min = Math.min(...values);
+  const max = Math.max(...values);
+  const span = Math.max(max - min, 1);
+
+  const pts = values.map((v, i) => ({
+    x: pad + (i / (values.length - 1)) * (W - pad * 2),
+    y: pad + (1 - (v - min) / span) * (H - pad * 2)
+  }));
+  const d = pts
+    .map((p, i) => `${i === 0 ? "M" : "L"} ${p.x.toFixed(1)} ${p.y.toFixed(1)}`)
+    .join(" ");
+  const last = pts[pts.length - 1];
+  const isUp = values[values.length - 1] >= values[0];
+
+  return (
+    <svg viewBox={`0 0 ${W} ${H}`} className="ed-spark" aria-hidden="true">
+      <path d={d} className={`ed-spark-line ${isUp ? "is-up" : "is-down"}`} fill="none" />
+      <circle
+        cx={last.x}
+        cy={last.y}
+        r="2"
+        className={`ed-spark-dot ${isUp ? "is-up" : "is-down"}`}
+      />
+    </svg>
+  );
+}
+
 export default function OverviewTab({
   transactions,
   categories,
@@ -1274,7 +1306,7 @@ export default function OverviewTab({
               className="ov-reveal-pill is-active"
               onClick={() => jumpToSection(visualsSectionRef)}
             >
-              <span>Arus Kas &amp; Kalender</span>
+              <span>Saldo, Arus Kas &amp; Kalender</span>
             </button>
             <button
               type="button"
@@ -1289,7 +1321,7 @@ export default function OverviewTab({
             className="ov-scroll-cue"
             onClick={() => jumpToSection(visualsSectionRef)}
           >
-            <span>Scroll ke Arus Kas &amp; Kalender</span>
+            <span>Scroll untuk saldo, arus kas &amp; kalender</span>
             <ChevronDown size={14} className="ov-cue-chevron" />
           </button>
         </div>
@@ -1335,9 +1367,103 @@ export default function OverviewTab({
         </div>
       )}
 
-      {/* ==================== OPTIONAL INLINE ANCHOR EDITOR (ON DEMAND) ==================== */}
-      {editingCash && (
-        <div ref={cashEditorRef} className="ed-edit-strip ed-anchor-panel ov-inline-anchor-drawer">
+      {/* ==================== STAGE 2: BALANCE STRIP + EQUAL VISUAL TWINS (ARUS KAS + KALENDER) ==================== */}
+      <div className="ov-visual-stage" ref={visualsSectionRef}>
+        <div className="ov-kpi-trio" aria-label="Ringkasan Saldo dan Investasi">
+          {/* Cash Bersih */}
+          <div className="ov-kpi-tile">
+            <div className="ed-metric-top">
+              <span className="ed-lbl">
+                Cash Bersih
+                {liveCashState?.anyAnchored && (
+                  <span className="ed-live-chip" title="Dihitung otomatis dari Anchor + transaksi setelahnya">
+                    Live
+                  </span>
+                )}
+              </span>
+              <button
+                type="button"
+                className="ed-inline-icon"
+                onClick={() => openLiquidityEditor()}
+                title="Edit BCA, RDN & CC"
+                aria-label="Edit Cash Bersih"
+              >
+                {editingCash ? <X size={13} /> : <Pencil size={12} />}
+              </button>
+            </div>
+            <div className={`ed-val num-cell ${metrics.aktualCash < 0 ? "text-danger" : ""}`}>
+              <RollingNumber
+                value={metrics.aktualCash}
+                formatter={formatRpWhole}
+                masked={isMasked}
+                maskFn={mask}
+              />
+            </div>
+            <div className="ed-sub num-cell">
+              BCA {mask(formatCompactRp(metrics.saldoBcaNum))}
+              {metrics.cashRdnNum > 0 ? ` · RDN ${mask(formatCompactRp(metrics.cashRdnNum))}` : ""} · CC{" "}
+              {mask(formatCompactRp(metrics.tagihanCcNum))}
+            </div>
+          </div>
+
+          {/* Arus Kas */}
+          <div className="ov-kpi-tile">
+            <div className="ed-metric-top">
+              <span className="ed-lbl">Arus Kas</span>
+              <span className="ed-lbl-muted num-cell" title={`Savings rate: ${metrics.savingsRate}%`}>
+                {metrics.savingsRateDisplay}
+              </span>
+            </div>
+            <div className={`ed-val num-cell ${metrics.net >= 0 ? "text-success" : "text-danger"}`}>
+              <RollingNumber
+                value={metrics.net}
+                prefix={metrics.net >= 0 ? "+" : ""}
+                formatter={formatRpWhole}
+                masked={isMasked}
+                maskFn={mask}
+              />
+            </div>
+            <div className="ed-sub num-cell">
+              ↑ {mask(formatCompactRp(metrics.income))} · ↓ {mask(formatCompactRp(metrics.expense))}
+            </div>
+          </div>
+
+          {/* Investasi */}
+          <button
+            type="button"
+            className="ov-kpi-tile ed-metric-link"
+            onClick={onNavigateToPortfolio}
+            title="Buka tab Portofolio"
+          >
+            <div className="ed-metric-top">
+              <span className="ed-lbl">Investasi</span>
+              <ArrowUpRight size={14} className="ed-arrow" />
+            </div>
+            <div className="ed-val num-cell">
+              <RollingNumber
+                value={metrics.totalInvestasi}
+                formatter={formatRpWhole}
+                masked={isMasked}
+                maskFn={mask}
+              />
+            </div>
+            <div className="ed-sub-spark">
+              <span
+                className={`ed-sub num-cell ${
+                  metrics.investUnrealizedRp >= 0 ? "text-success" : "text-danger"
+                }`}
+              >
+                {metrics.investUnrealizedRp >= 0 ? "+" : ""}
+                {mask(formatCompactRp(metrics.investUnrealizedRp))} ({metrics.investUnrealizedPct}%)
+              </span>
+              <SubtleSparkline values={metrics.sparklineValues} />
+            </div>
+          </button>
+        </div>
+
+        {/* OPTIONAL INLINE ANCHOR EDITOR (ONLY WHEN EDITING) */}
+        {editingCash && (
+          <div ref={cashEditorRef} className="ed-edit-strip ed-anchor-panel">
           {liveCashState?.anyAnchored && (
             <div className="anchor-breakdown-grid">
               {[
@@ -1563,8 +1689,6 @@ export default function OverviewTab({
         </div>
       )}
 
-      {/* ==================== STAGE 2: EQUAL ANALYTICAL TWINS (ARUS KAS + KALENDER) ==================== */}
-      <div className="ov-visual-stage" ref={visualsSectionRef}>
         <div className="ov-twin-grid">
           {/* Twin 1: Arus Kas Sankey Flow */}
           <section className="ov-twin-card" aria-label="Diagram Aliran Arus Kas">
