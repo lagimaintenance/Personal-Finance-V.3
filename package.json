@@ -7,6 +7,8 @@
     "dev": "vite --port=3000 --host=0.0.0.0",
     "build": "vite build",
     "deploy": "npm run build && firebase deploy --only hosting",
+    "deploy:gas": "node scripts/deploy-gas.mjs",
+    "check": "npm run lint && node --test src/utils/*.test.js && node scripts/deploy-gas.mjs --check-only",
     "preview": "vite preview",
     "clean": "rm -rf dist server.js",
     "lint": "tsc --noEmit"
