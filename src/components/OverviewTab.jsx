@@ -58,18 +58,21 @@ import RunwayAndSandboxPanel from "./RunwayAndSandboxPanel";
 import MonthlyStoryModal from "./MonthlyStoryModal";
 
 const PRIVACY_KEY = "rifqi_fin_privacy_mode";
-const CRYPTO_HEX = "0123456789ABCDEF";
-const CRYPTO_SCRAMBLE = "0123456789ABCDEF§#×";
+// Non-Latin-lookalike Russian Cyrillic + Greek + cryptographic/math glyphs + digits
+const CRYPTO_CIPHER =
+  "БГДЖЗИЙЛПФЦЧШЩЪЫЭЮЯбгджзийлпфцчшщъыэюяΓΔΘΛΞΠΣΦΨΩ∆∑§0123456789";
+const CRYPTO_SCRAMBLE =
+  "БГДЖЗИЙЛПФЦЧШЩЪЫЭЮЯΓΔΘΛΞΠΣΦΨΩ∆∑§#×◈";
 
 function scrambleToCrypto(rawStr, tick = 0, useSymbols = false) {
   const s = String(rawStr || "");
-  const pool = useSymbols ? CRYPTO_SCRAMBLE : CRYPTO_HEX;
+  const pool = useSymbols ? CRYPTO_SCRAMBLE : CRYPTO_CIPHER;
   let out = "";
   let dIdx = 0;
   for (let i = 0; i < s.length; i++) {
     const ch = s[i];
     if (ch >= "0" && ch <= "9") {
-      // Deterministic hash per position + slow tick offset so digits look like a subtle hex cipher
+      // Deterministic hash per position + slow tick offset so digits render as a multi-script cipher
       const code = (ch.charCodeAt(0) * 17 + i * 31 + dIdx * 13 + tick * 7) % pool.length;
       out += pool[Math.abs(code)];
       dIdx++;
@@ -301,6 +304,7 @@ export default function OverviewTab({
       const resolvedCount = Math.floor(progress * len);
       const frameSalt = Math.floor(elapsed / 38);
       let out = "";
+      let dIdx = 0;
 
       for (let i = 0; i < len; i++) {
         const ch = realText[i];
@@ -317,13 +321,14 @@ export default function OverviewTab({
           }
         } else {
           if (i < resolvedCount) {
-            const idx = (ch.charCodeAt(0) * 17 + i * 31 + (cryptoTick + 1) * 7) % CRYPTO_HEX.length;
-            out += CRYPTO_HEX[idx];
+            const idx = (ch.charCodeAt(0) * 17 + i * 31 + dIdx * 13 + cryptoTick * 7) % CRYPTO_CIPHER.length;
+            out += CRYPTO_CIPHER[idx];
           } else {
             const idx = (i * 13 + frameSalt * 7) % CRYPTO_SCRAMBLE.length;
             out += CRYPTO_SCRAMBLE[idx];
           }
         }
+        dIdx++;
       }
 
       setHeroDisplayOverride(out);
