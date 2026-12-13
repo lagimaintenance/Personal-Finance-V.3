@@ -20,11 +20,11 @@ import { formatRp, formatDateShort, getCategoryName } from "../utils/formatters"
 import { getAllocationMeta } from "../utils/liveCashEngine";
 
 const QUICK_PROMPTS = [
-  "Hari ini aku jalan sama pacar",
-  "Evaluasi pengeluaran pacaran bulan ini",
-  "Audit pengeluaran sebulan terakhir",
-  "Catat makan 35rb pakai tunai",
-  "Evaluasi aset bersih & rebalancing saham"
+  "Diagnosa kondisi keuanganku bulan ini",
+  "Evaluasi rasio tabungan & kebocoran belanja",
+  "Audit portofolio saham, risiko, & alokasi kas",
+  "Catat pengeluaran baru hari ini",
+  "Hari ini aku jalan sama pacar"
 ];
 
 function FormattedMessage({ text }) {
@@ -407,7 +407,9 @@ export default function AiChatWidget({
   onSaveAiConfig,
   contextSession = null,
   onClearContextSession,
-  onExecuteAction
+  onExecuteAction,
+  embedded = false,
+  hideFab = false
 }) {
   const [expanded, setExpanded] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
@@ -710,15 +712,22 @@ export default function AiChatWidget({
             ? aiConfig.geminiModel || "gemini-4-hydrogen"
             : "Gemini (Firebase AI)";
 
+  const isOpen = embedded || open;
+  if (!isOpen && hideFab) return null;
+
   return (
-    <div className="ai-widget-anchor">
-      {open ? (
-        <div className={`ai-panel ${expanded ? "ai-panel-expanded" : ""}`}>
+    <div className={embedded ? "ai-widget-embedded" : "ai-widget-anchor"}>
+      {isOpen ? (
+        <div
+          className={`ai-panel ${embedded ? "is-embedded" : ""} ${
+            !embedded && expanded ? "ai-panel-expanded" : ""
+          }`}
+        >
           <div className="ai-panel-header">
             <div className="ai-header-brand">
               <Sparkles size={14} className="ai-brand-icon" />
               <div className="ai-brand-text">
-                <div className="ai-title">AI Assistant</div>
+                <div className="ai-title">AI Wealth Advisor</div>
                 <div className="ai-subtitle" title={activeSubtitle}>
                   {activeSubtitle}
                 </div>
@@ -735,15 +744,17 @@ export default function AiChatWidget({
               >
                 <Settings size={14} />
               </button>
-              <button
-                type="button"
-                className="icon-btn ai-expand-btn"
-                onClick={() => setExpanded((e) => !e)}
-                title={expanded ? "Perkecil" : "Perbesar"}
-                aria-label={expanded ? "Perkecil" : "Perbesar"}
-              >
-                {expanded ? <Minimize2 size={14} /> : <Maximize2 size={14} />}
-              </button>
+              {!embedded && (
+                <button
+                  type="button"
+                  className="icon-btn ai-expand-btn"
+                  onClick={() => setExpanded((e) => !e)}
+                  title={expanded ? "Perkecil" : "Perbesar"}
+                  aria-label={expanded ? "Perkecil" : "Perbesar"}
+                >
+                  {expanded ? <Minimize2 size={14} /> : <Maximize2 size={14} />}
+                </button>
+              )}
               <button
                 type="button"
                 className="icon-btn"
@@ -753,15 +764,17 @@ export default function AiChatWidget({
               >
                 <RotateCcw size={14} />
               </button>
-              <button
-                type="button"
-                className="icon-btn ai-close-btn"
-                onClick={() => onSetOpen(false)}
-                title="Tutup (Esc)"
-                aria-label="Tutup AI Assistant"
-              >
-                <X size={16} />
-              </button>
+              {!embedded && onSetOpen && (
+                <button
+                  type="button"
+                  className="icon-btn ai-close-btn"
+                  onClick={() => onSetOpen(false)}
+                  title="Tutup (Esc)"
+                  aria-label="Tutup AI Assistant"
+                >
+                  <X size={16} />
+                </button>
+              )}
             </div>
           </div>
 

@@ -1610,11 +1610,11 @@ textarea:focus {
 .mobile-dock-inner {
     pointer-events: auto;
     display: grid;
-    grid-template-columns: repeat(3, 1fr);
-    gap: 0.25rem;
+    grid-template-columns: repeat(5, minmax(0, 1fr));
+    gap: 0.12rem;
     width: 100%;
-    max-width: 340px;
-    padding: 0.32rem;
+    max-width: 440px;
+    padding: 0.28rem;
     border-radius: 999px;
     background: var(--bg-elevated);
     backdrop-filter: blur(18px);
@@ -1628,15 +1628,16 @@ textarea:focus {
     flex-direction: column;
     align-items: center;
     justify-content: center;
-    gap: 0.16rem;
-    padding: 0.45rem 0.5rem;
+    gap: 0.14rem;
+    padding: 0.42rem 0.2rem;
     border: none;
     border-radius: 999px;
     background: transparent;
     color: var(--text-muted);
     font-family: inherit;
-    font-size: 0.66rem;
+    font-size: 0.62rem;
     font-weight: 600;
+    white-space: nowrap;
     cursor: pointer;
     transition: background 0.16s ease, color 0.16s ease;
   }
@@ -5478,25 +5479,30 @@ body,
 }
 
 .ov-zen-stage {
-  min-height: calc(100svh - 108px);
+  min-height: auto;
   display: flex;
   flex-direction: column;
   justify-content: space-between;
-  padding: 0.25rem 0 1.25rem;
-  gap: 1.75rem;
+  padding: 0.25rem 0 0.9rem;
+  gap: 1.1rem;
 }
 
 .ov-zen-topbar {
   border-bottom: 1px solid var(--border);
-  padding-bottom: 0.85rem;
+  padding-bottom: 0.75rem;
 }
 
 .ov-zen-center {
   width: 100%;
-  max-width: 680px;
+  max-width: 720px;
   margin: auto;
   display: flex;
   flex-direction: column;
+  gap: 1.25rem;
+  padding: 0.35rem 0;
+}
+
+.ov-zen-stage.is-fullscreen-locked .ov-zen-center {
   gap: 2.25rem;
   padding: 0.75rem 0;
 }
@@ -7652,6 +7658,516 @@ body,
   .hm-cell,
   .story-prog-fill {
     transition: none !important;
+  }
+}
+
+/* ==================== PHASE 2: 5-AREA ARCHITECTURE & COHESIVE POLISH ==================== */
+.icon-btn.active-ai-nav {
+  color: var(--accent-green);
+  background: var(--accent-green-soft);
+  border-color: var(--accent-green-border);
+}
+
+.ed-page-title {
+  margin: 0;
+  font-size: 1.05rem;
+  font-weight: 700;
+  letter-spacing: -0.02em;
+}
+
+.ed-two-col {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 1.75rem;
+  align-items: start;
+}
+
+.ed-stacked-bar {
+  display: flex;
+  width: 100%;
+  height: 8px;
+  border-radius: 999px;
+  overflow: hidden;
+  gap: 2px;
+  margin-bottom: 0.85rem;
+  background: var(--surface-2);
+}
+
+/* Structured 3-Step Wealth Insights (What -> Why -> Next) */
+.wm-insights-section {
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+}
+
+.wm-insights-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(250px, 1fr));
+  gap: 0.85rem;
+}
+
+.wm-insights-stack {
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+}
+
+.wm-insight-card {
+  display: flex;
+  flex-direction: column;
+  gap: 0.65rem;
+  padding: 0.95rem 1.05rem;
+  border-radius: 14px;
+  border: 1px solid var(--border);
+  background: color-mix(in srgb, var(--surface) 78%, transparent);
+  transition: border-color 0.16s ease, transform 0.16s ease;
+}
+
+.wm-insight-card:hover {
+  border-color: var(--border-strong);
+}
+
+.wm-insight-card.sev-danger,
+.wm-insight-card.tone-danger {
+  border-color: rgba(239, 68, 68, 0.28);
+  background: linear-gradient(180deg, rgba(239, 68, 68, 0.06), transparent 65%);
+}
+
+.wm-insight-card.sev-warn,
+.wm-insight-card.tone-warn {
+  border-color: rgba(245, 158, 11, 0.28);
+  background: linear-gradient(180deg, rgba(245, 158, 11, 0.05), transparent 65%);
+}
+
+.wm-insight-card.sev-ok,
+.wm-insight-card.tone-ok {
+  border-color: var(--accent-green-border);
+  background: linear-gradient(180deg, rgba(16, 185, 129, 0.05), transparent 65%);
+}
+
+.wm-insight-head {
+  display: flex;
+  align-items: center;
+  gap: 0.45rem;
+  flex-wrap: wrap;
+  font-size: 0.84rem;
+}
+
+.wm-insight-icon {
+  display: inline-flex;
+  align-items: center;
+  color: var(--text-muted);
+}
+
+.wm-insight-card.sev-danger .wm-insight-icon,
+.wm-insight-card.tone-danger .wm-insight-icon { color: var(--danger); }
+.wm-insight-card.sev-warn .wm-insight-icon,
+.wm-insight-card.tone-warn .wm-insight-icon { color: #f59e0b; }
+.wm-insight-card.sev-ok .wm-insight-icon,
+.wm-insight-card.tone-ok .wm-insight-icon { color: var(--accent-green); }
+
+.wm-insight-tone {
+  display: inline-flex;
+  align-items: center;
+  padding: 0.1rem 0.45rem;
+  border-radius: 999px;
+  font-size: 0.65rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  background: var(--surface-2);
+  color: var(--text-muted);
+}
+
+.wm-insight-tone.tone-danger { color: var(--danger); background: rgba(239, 68, 68, 0.12); }
+.wm-insight-tone.tone-warn { color: #f59e0b; background: rgba(245, 158, 11, 0.12); }
+.wm-insight-tone.tone-ok { color: var(--accent-green); background: var(--accent-green-soft); }
+
+.wm-insight-title {
+  font-size: 0.85rem;
+  font-weight: 700;
+  color: var(--text);
+}
+
+.wm-insight-body {
+  display: flex;
+  flex-direction: column;
+  gap: 0.32rem;
+  font-size: 0.78rem;
+  line-height: 1.45;
+}
+
+.wm-insight-body p,
+.wm-insight-what,
+.wm-insight-why,
+.wm-insight-next {
+  margin: 0;
+}
+
+.wm-step-tag {
+  font-weight: 600;
+  color: var(--text-muted);
+  margin-right: 0.22rem;
+}
+
+.wm-insight-next {
+  color: var(--text);
+}
+
+.wm-insight-cta {
+  align-self: flex-start;
+  display: inline-flex;
+  align-items: center;
+  gap: 0.25rem;
+  margin-top: 0.15rem;
+  padding: 0;
+  background: none;
+  border: none;
+  color: var(--accent-green);
+  font-size: 0.75rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.wm-insight-cta:hover {
+  text-decoration: underline;
+}
+
+/* Financial Behavior Tab */
+.beh-trend-strip {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(105px, 1fr));
+  gap: 0.5rem;
+  margin-top: 0.85rem;
+  padding-top: 0.75rem;
+  border-top: 1px solid var(--border);
+}
+
+.beh-trend-pill {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  padding: 0.35rem 0.55rem;
+  border-radius: 8px;
+  background: var(--surface-2);
+  font-size: 0.73rem;
+}
+
+.beh-summary-stack {
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+}
+
+.beh-stat-card {
+  padding: 0.85rem 1rem;
+  border-radius: 12px;
+  border: 1px solid var(--border);
+  background: color-mix(in srgb, var(--surface) 75%, transparent);
+}
+
+.beh-stat-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 0.75rem;
+  font-size: 0.8rem;
+  margin-top: 0.35rem;
+}
+
+.beh-merchant-list {
+  display: flex;
+  flex-direction: column;
+  gap: 0.45rem;
+}
+
+/* AI Wealth Assistant Hub (Embedded Chat + Side Focus) */
+.wm-assistant-layout {
+  display: grid;
+  grid-template-columns: minmax(0, 1.55fr) minmax(260px, 0.85fr);
+  gap: 1.15rem;
+  align-items: start;
+}
+
+.ai-widget-embedded {
+  width: 100%;
+}
+
+.ai-panel.is-embedded {
+  position: static !important;
+  width: 100% !important;
+  max-width: 100% !important;
+  height: 580px;
+  max-height: 72vh;
+  border-radius: 16px;
+  box-shadow: none;
+  border: 1px solid var(--border);
+}
+
+.wm-assistant-side {
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+}
+
+.wm-assistant-shortcut {
+  display: flex;
+  flex-direction: column;
+  gap: 0.45rem;
+  padding: 0.85rem 1rem;
+  border-radius: 12px;
+  border: 1px dashed var(--border-strong);
+  font-size: 0.76rem;
+}
+
+/* Portfolio Tab Enhancements */
+.pf-attribution-strip {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(135px, 1fr));
+  gap: 0.65rem;
+  padding: 0.75rem 1rem;
+  border-radius: 12px;
+  border: 1px solid var(--border);
+  background: color-mix(in srgb, var(--surface) 72%, transparent);
+}
+
+.pf-attr-item {
+  display: flex;
+  flex-direction: column;
+  gap: 0.16rem;
+  font-size: 0.78rem;
+}
+
+.pf-attr-item strong {
+  font-size: 0.9rem;
+}
+
+.pf-chart-caption {
+  margin: -0.25rem 0 0.65rem;
+  font-size: 0.76rem;
+  line-height: 1.4;
+}
+
+.pf-mobile-cards {
+  display: none;
+  flex-direction: column;
+  gap: 0.65rem;
+}
+
+.pf-mobile-card {
+  padding: 0.8rem 0.9rem;
+  border-radius: 12px;
+  border: 1px solid var(--border);
+  background: color-mix(in srgb, var(--surface) 76%, transparent);
+  display: flex;
+  flex-direction: column;
+  gap: 0.32rem;
+}
+
+.pf-mc-top,
+.pf-mc-mid,
+.pf-mc-bot {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.pf-mc-title {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+}
+
+.pf-mc-mid,
+.pf-mc-bot {
+  font-size: 0.75rem;
+}
+
+.pf-beh-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(250px, 1fr));
+  gap: 0.75rem;
+}
+
+.pf-beh-card {
+  padding: 0.8rem 0.95rem;
+  border-radius: 12px;
+  border: 1px solid var(--border);
+  display: flex;
+  flex-direction: column;
+  gap: 0.35rem;
+  font-size: 0.77rem;
+}
+
+.pf-beh-card p {
+  margin: 0;
+  line-height: 1.4;
+}
+
+.pf-beh-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 0.5rem;
+}
+
+.pf-beh-meta {
+  display: flex;
+  flex-direction: column;
+  gap: 0.15rem;
+  margin-top: 0.25rem;
+  padding-top: 0.35rem;
+  border-top: 1px dashed var(--border);
+}
+
+.pf-desk-handoff {
+  margin-top: 0.85rem;
+  padding-top: 0.75rem;
+  border-top: 1px solid var(--border);
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: center;
+  gap: 0.75rem;
+  font-size: 0.78rem;
+}
+
+/* Transactions / Data Management Workspaces */
+.tx-workspace-nav {
+  display: flex;
+  align-items: center;
+  gap: 0.35rem;
+  flex-wrap: wrap;
+}
+
+.tx-ws-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  padding: 0.38rem 0.72rem;
+  border-radius: 999px;
+  border: 1px solid var(--border);
+  background: transparent;
+  color: var(--text-muted);
+  font-family: inherit;
+  font-size: 0.76rem;
+  font-weight: 600;
+  cursor: pointer;
+  transition: all 0.15s ease;
+}
+
+.tx-ws-pill:hover {
+  color: var(--text);
+  border-color: var(--border-strong);
+}
+
+.tx-ws-pill.active {
+  color: var(--primary-fg);
+  background: var(--primary-bg);
+  border-color: transparent;
+}
+
+.tx-ws-count {
+  font-size: 0.68rem;
+  opacity: 0.78;
+}
+
+.tx-budget-subnav {
+  display: flex;
+  align-items: center;
+  justify-content: flex-start;
+}
+
+.tx-workspace-panel {
+  margin-top: 0;
+}
+
+.tx-account-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+  gap: 1rem;
+  margin-top: 0.65rem;
+}
+
+.tx-acc-card {
+  padding: 1rem 1.1rem;
+  border-radius: 12px;
+  border: 1px solid var(--border);
+  background: color-mix(in srgb, var(--surface) 75%, transparent);
+  display: flex;
+  flex-direction: column;
+  gap: 0.35rem;
+}
+
+.tx-acc-card p {
+  margin: 0;
+  font-size: 0.77rem;
+  line-height: 1.45;
+}
+
+.tx-acc-val {
+  font-size: 0.94rem;
+}
+
+.tx-acc-foot {
+  margin-top: 1rem;
+  padding-top: 0.75rem;
+  border-top: 1px solid var(--border);
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: center;
+  gap: 0.5rem;
+  font-size: 0.74rem;
+}
+
+@media (max-width: 960px) {
+  .wm-assistant-layout {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+@media (max-width: 768px) {
+  .ed-two-col {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 1.15rem;
+  }
+
+  .pf-desktop-table {
+    display: none;
+  }
+
+  .pf-mobile-cards {
+    display: flex;
+  }
+
+  .ai-panel.is-embedded {
+    height: 500px;
+    max-height: 68vh;
+  }
+}
+
+@media (max-width: 640px) {
+  .dock-item {
+    font-size: 0.59rem;
+    padding: 0.38rem 0.1rem;
+  }
+
+  .tx-workspace-nav {
+    width: 100%;
+    overflow-x: auto;
+    flex-wrap: nowrap;
+    padding-bottom: 0.15rem;
+    scrollbar-width: none;
+  }
+
+  .tx-workspace-nav::-webkit-scrollbar {
+    display: none;
+  }
+
+  .tx-ws-pill {
+    white-space: nowrap;
   }
 }
 

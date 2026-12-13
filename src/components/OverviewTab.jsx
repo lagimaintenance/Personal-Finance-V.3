@@ -5,7 +5,6 @@ import {
   Pencil,
   ArrowUpRight,
   ChevronRight,
-  ChevronDown,
   X,
   Eye,
   EyeOff,
@@ -13,11 +12,7 @@ import {
   Plus,
   Trash2,
   RefreshCw,
-  Sparkles,
-  Flame,
-  AlertTriangle,
-  ShieldAlert,
-  Info
+  Sparkles
 } from "lucide-react";
 import {
   formatRpWhole,
@@ -42,7 +37,7 @@ import {
   computeCashflowSankeyData,
   computeDailySpendHeatmap,
   computeMonthlyStory,
-  computeSmartAlerts
+  computeStructuredWealthInsights
 } from "../utils/financeInsights";
 import {
   playVaultUnlock,
@@ -221,7 +216,9 @@ export default function OverviewTab({
   onRelockZen,
   onNavigateToBudget,
   onNavigateToTransactions,
-  onNavigateToPortfolio
+  onNavigateToPortfolio,
+  onNavigateToBehavior,
+  onNavigateToAssistant
 }) {
   const [privacyMode, setPrivacyMode] = useState(
     () => localStorage.getItem(PRIVACY_KEY) === "1"
@@ -232,7 +229,6 @@ export default function OverviewTab({
   const [storyOpen, setStoryOpen] = useState(false);
   const [showAllCats, setShowAllCats] = useState(false);
   const [hoveredCatId, setHoveredCatId] = useState(null);
-  const [creatorExpanded, setCreatorExpanded] = useState(false);
   const [quoteOffset, setQuoteOffset] = useState(0);
   const [barHoverZone, setBarHoverZone] = useState(null); // null | 'spent' | 'remain'
   const [barPointerPct, setBarPointerPct] = useState(50);
@@ -623,17 +619,18 @@ export default function OverviewTab({
     [transactions, categories, stockPortfolio, mutualFunds, budgetData, selectedMonth]
   );
 
-  const smartAlerts = useMemo(
+  const structuredInsights = useMemo(
     () =>
-      computeSmartAlerts({
+      computeStructuredWealthInsights({
         transactions,
         categories,
+        cashPosition,
         stockPortfolio,
         mutualFunds,
         budgetData,
         selectedMonth
       }),
-    [transactions, categories, stockPortfolio, mutualFunds, budgetData, selectedMonth]
+    [transactions, categories, cashPosition, stockPortfolio, mutualFunds, budgetData, selectedMonth]
   );
 
   useEffect(() => {
@@ -643,15 +640,21 @@ export default function OverviewTab({
     }
   }, [zenLocked, walletMood.celebrate]);
 
-  function handleSmartAlertClick(alert) {
+  function handleInsightClick(insight) {
     playSoftClick();
-    if (!alert?.nav) return;
-    if (alert.nav.tab === "transactions" && onNavigateToTransactions) {
-      onNavigateToTransactions(alert.nav.filter || { month: selectedMonth });
-    } else if (alert.nav.tab === "budget" && onNavigateToBudget) {
-      onNavigateToBudget(alert.nav.month || selectedMonth);
-    } else if (alert.nav.tab === "portfolio" && onNavigateToPortfolio) {
+    if (!insight?.nav) return;
+    if (insight.nav.tab === "overview-cash") {
+      openLiquidityEditor();
+    } else if (insight.nav.tab === "transactions" && onNavigateToTransactions) {
+      onNavigateToTransactions(insight.nav.filter || { month: selectedMonth });
+    } else if (insight.nav.tab === "budget" && onNavigateToBudget) {
+      onNavigateToBudget(insight.nav.month || selectedMonth);
+    } else if (insight.nav.tab === "portfolio" && onNavigateToPortfolio) {
       onNavigateToPortfolio();
+    } else if (insight.nav.tab === "behavior" && onNavigateToBehavior) {
+      onNavigateToBehavior();
+    } else if (insight.nav.tab === "assistant" && onNavigateToAssistant) {
+      onNavigateToAssistant();
     }
   }
 
@@ -815,16 +818,7 @@ export default function OverviewTab({
   const previewNetCash =
     (Number(saldoBca) || 0) + (Number(cashRdn) || 0) - (Number(tagihanCc) || 0);
 
-  const visualsSectionRef = useRef(null);
-  const breakdownSectionRef = useRef(null);
   const cashEditorRef = useRef(null);
-
-  function jumpToSection(targetRef) {
-    playSoftClick();
-    if (targetRef?.current) {
-      targetRef.current.scrollIntoView({ behavior: "smooth", block: "start" });
-    }
-  }
 
   function openLiquidityEditor() {
     playSoftClick();
@@ -1335,77 +1329,72 @@ export default function OverviewTab({
           </div>
         </div>
 
-        {/* 3. CREATIVE INTERACTIVE REVEAL DOCK */}
-        <div className="ov-reveal-dock">
-          <div className="ov-reveal-pills" role="navigation" aria-label="Lompat ke analitik">
-            <button
-              type="button"
-              className="ov-reveal-pill is-active"
-              onClick={() => jumpToSection(visualsSectionRef)}
-            >
-              <span>Saldo, Arus Kas &amp; Kalender</span>
-            </button>
-            <button
-              type="button"
-              className="ov-reveal-pill"
-              onClick={() => jumpToSection(breakdownSectionRef)}
-            >
-              <span>Rincian Pengeluaran</span>
-            </button>
-          </div>
-          <button
-            type="button"
-            className="ov-scroll-cue"
-            onClick={() => jumpToSection(visualsSectionRef)}
-          >
-            <span>Scroll untuk saldo, arus kas &amp; kalender</span>
-            <ChevronDown size={14} className="ov-cue-chevron" />
-          </button>
-        </div>
       </div>
 
-      {/* ==================== SMART ANOMALY & DRIFT ALERTS (0 AI TOKENS) ==================== */}
-      {!zenLocked && smartAlerts.length > 0 && (
-        <div className="ov-alerts-strip" data-testid="smart-alerts-strip" aria-label="Peringatan Finansial Otomatis">
-          <div className="ov-alerts-head">
-            <span className="ed-lbl">Radar Anomali &amp; Drift</span>
-            <span className="muted num-cell">{smartAlerts.length} temuan</span>
+      {/* ==================== FOKUS FINANSIAL (MAX 3 INSIGHTS: WHAT -> WHY -> NEXT) ==================== */}
+      {!zenLocked && structuredInsights.length > 0 && (
+        <section className="wm-insights-section" aria-label="Fokus Finansial Bulan Ini">
+          <div className="ed-sec-head">
+            <span className="ed-lbl">Fokus &amp; Arah Keputusan</span>
+            {onNavigateToAssistant && (
+              <button
+                type="button"
+                className="ed-text-link"
+                onClick={() => {
+                  playSoftClick();
+                  onNavigateToAssistant();
+                }}
+              >
+                <Sparkles size={12} />
+                <span>Tanya AI Wealth</span>
+                <ArrowUpRight size={12} />
+              </button>
+            )}
           </div>
-          <div className="ov-alerts-list">
-            {smartAlerts.map((al) => {
-              const IconComp =
-                al.severity === "danger"
-                  ? ShieldAlert
-                  : al.severity === "warn"
-                  ? AlertTriangle
-                  : Info;
-              return (
-                <button
-                  key={al.id}
-                  type="button"
-                  className={`ov-alert-row sev-${al.severity}`}
-                  onClick={() => handleSmartAlertClick(al)}
-                >
-                  <span className="ov-alert-left">
-                    <IconComp size={14} className="ov-alert-icon" />
-                    <span className="ov-alert-copy">
-                      <strong>{al.title}</strong>
-                      <span className="muted"> · {al.detail}</span>
-                    </span>
+          <div className="wm-insights-grid" data-testid="structured-insights-grid">
+            {structuredInsights.map((ins) => (
+              <article key={ins.id} className={`wm-insight-card tone-${ins.tone}`}>
+                <div className="wm-insight-head">
+                  <span className={`wm-insight-tone tone-${ins.tone}`}>
+                    {ins.tone === "danger"
+                      ? "Perhatian"
+                      : ins.tone === "warn"
+                      ? "Pantau"
+                      : ins.tone === "ok"
+                      ? "Sehat"
+                      : "Info"}
                   </span>
-                  <span className="ov-alert-cta">
-                    <span>{al.actionLabel}</span>
+                  <strong className="wm-insight-title">{ins.category}</strong>
+                </div>
+                <div className="wm-insight-body">
+                  <p>
+                    <span className="wm-step-tag">Fakta:</span> {ins.whatHappened}
+                  </p>
+                  <p>
+                    <span className="wm-step-tag">Dampak:</span> {ins.whyItMatters}
+                  </p>
+                  <p>
+                    <span className="wm-step-tag">Langkah:</span> {ins.nextAction}
+                  </p>
+                </div>
+                {ins.actionLabel && ins.nav && (
+                  <button
+                    type="button"
+                    className="wm-insight-cta"
+                    onClick={() => handleInsightClick(ins)}
+                  >
+                    <span>{ins.actionLabel}</span>
                     <ArrowUpRight size={13} />
-                  </span>
-                </button>
-              );
-            })}
+                  </button>
+                )}
+              </article>
+            ))}
           </div>
-        </div>
+        </section>
       )}
 
       {/* ==================== STAGE 2: BALANCE STRIP + EQUAL VISUAL TWINS (ARUS KAS + KALENDER) ==================== */}
-      <div className="ov-visual-stage" ref={visualsSectionRef}>
+      <div className="ov-visual-stage">
         <div className="ov-kpi-trio" aria-label="Ringkasan Saldo dan Investasi">
           {/* Cash Bersih */}
           <div className="ov-kpi-tile">
@@ -1806,7 +1795,7 @@ export default function OverviewTab({
         </div>
 
         {/* Full-Width Compact Expense Breakdown Card */}
-        <section className="ov-breakdown-card" ref={breakdownSectionRef} aria-label="Rincian Pengeluaran">
+        <section className="ov-breakdown-card" aria-label="Rincian Pengeluaran">
           <div className="ed-sec-head ed-spend-head">
             <div className="ed-sec-title">
               <h3>Rincian Pengeluaran</h3>
@@ -1831,11 +1820,25 @@ export default function OverviewTab({
                 </button>
               </div>
 
+              {onNavigateToBehavior && (
+                <button
+                  type="button"
+                  className="ed-text-link ed-budget-link"
+                  onClick={() => {
+                    playSoftClick();
+                    onNavigateToBehavior();
+                  }}
+                  title="Buka Analisis Perilaku & Tren"
+                >
+                  <span>Tren &amp; Perilaku</span>
+                  <ArrowUpRight size={13} />
+                </button>
+              )}
               <button
                 type="button"
                 className="ed-text-link ed-budget-link"
                 onClick={() => onNavigateToBudget(selectedMonth)}
-                title="Buka Budget di tab Transaksi"
+                title="Buka Budget di tab Data"
               >
                 <span>Budget</span>
                 <ArrowUpRight size={13} />
@@ -1949,52 +1952,6 @@ export default function OverviewTab({
             </button>
           )}
         </section>
-      </div>
-
-      {/* CREATOR CREDIT TOGGLE WIDGET (Under Ringkasan on Web, Bottom of Dashboard on Mobile) */}
-      <div className="creator-strip">
-        <div className="creator-bar">
-          <button
-            type="button"
-            className={`creator-toggle-btn ${creatorExpanded ? "is-open" : ""}`}
-            onClick={() => setCreatorExpanded((v) => !v)}
-            aria-expanded={creatorExpanded}
-          >
-            <span className={`creator-switch ${creatorExpanded ? "is-on" : ""}`} aria-hidden="true">
-              <i className="creator-switch-knob" />
-            </span>
-            <span className="creator-label">
-              Built by <strong>Rifqi Hasperi</strong>
-            </span>
-          </button>
-
-          <a
-            href="https://rifqihasperi-21.web.app/"
-            target="_blank"
-            rel="noopener noreferrer"
-            className="creator-link"
-          >
-            <span>rifqihasperi-21.web.app</span>
-            <ArrowUpRight size={13} />
-          </a>
-        </div>
-
-        {creatorExpanded && (
-          <div className="creator-detail">
-            <span className="creator-bio">
-              Personal Finance — dirancang &amp; dibangun secara independen oleh Rifqi Hasperi.
-            </span>
-            <a
-              href="https://rifqihasperi-21.web.app/"
-              target="_blank"
-              rel="noopener noreferrer"
-              className="creator-visit-pill"
-            >
-              <span>Kunjungi Web</span>
-              <ArrowUpRight size={13} />
-            </a>
-          </div>
-        )}
       </div>
 
       <AnimatePresence>

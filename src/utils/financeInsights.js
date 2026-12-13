@@ -3,6 +3,8 @@ import {
   getCategoryName,
   formatMonthLabel,
   formatDateShort,
+  formatCompactRp,
+  formatRpWhole,
   toIsoDateInputValue,
   getUniqueStockPeriods,
   computePeriodPortfolioSummary
@@ -1197,4 +1199,250 @@ export function simulateImpulsePurchase({
     verdictTone,
     verdictReason
   };
+}
+
+/**
+ * 8. MONTHLY CASHFLOW & SAVINGS CONSISTENCY TRENDS
+ * Separates real income, consumption expenses, and investment outflows (#42) cleanly.
+ */
+export function computeMonthlyCashflowTrends({ transactions = [], limit = 6 } = {}) {
+  const byMonth = new Map();
+  for (const tx of transactions || []) {
+    const mk = getMonthKey(tx.date);
+    if (!/^\d{4}-\d{2}$/.test(mk)) continue;
+    const row = byMonth.get(mk) || {
+      monthKey: mk,
+      label: formatMonthLabel(mk),
+      realIncome: 0,
+      totalIncome: 0,
+      consumptionExpense: 0,
+      investOutflow: 0,
+      txCount: 0
+    };
+    const amt = Math.max(0, Number(tx.amount) || 0);
+    const cid = Number(tx.id_category);
+    if (Number(tx.type) === 1) {
+      row.totalIncome += amt;
+      if (!NON_REAL_INCOME_CAT_IDS.has(cid)) row.realIncome += amt;
+    } else if (cid === 42) {
+      row.investOutflow += amt;
+    } else {
+      row.consumptionExpense += amt;
+    }
+    row.txCount += 1;
+    byMonth.set(mk, row);
+  }
+
+  const sorted = Array.from(byMonth.values()).sort((a, b) => a.monthKey.localeCompare(b.monthKey));
+  const sliced = limit > 0 ? sorted.slice(-limit) : sorted;
+
+  return sliced.map((r) => {
+    const incomeBasis = r.realIncome > 0 ? r.realIncome : r.totalIncome;
+    const surplus = Math.round(incomeBasis - r.consumptionExpense);
+    const savingsRatePct =
+      incomeBasis > 0 ? Number(((surplus / incomeBasis) * 100).toFixed(1)) : 0;
+    const investRatePct =
+      incomeBasis > 0 ? Number(((r.investOutflow / incomeBasis) * 100).toFixed(1)) : 0;
+    return {
+      ...r,
+      realIncome: Math.round(r.realIncome),
+      totalIncome: Math.round(r.totalIncome),
+      incomeBasis: Math.round(incomeBasis),
+      consumptionExpense: Math.round(r.consumptionExpense),
+      investOutflow: Math.round(r.investOutflow),
+      surplus,
+      savingsRatePct,
+      investRatePct
+    };
+  });
+}
+
+/**
+ * 9. STRUCTURED EARLY-CAREER WEALTH INSIGHTS (MAX 3)
+ * Every insight strictly answers: What happened -> Why it matters -> What I should do next.
+ * Returns empty / conservative messages when data is insufficient instead of fabricating conclusions.
+ */
+export function computeStructuredWealthInsights({
+  transactions = [],
+  categories = [],
+  cashPosition = {},
+  stockPortfolio = [],
+  mutualFunds = [],
+  budgetData = null,
+  selectedMonth = "all",
+  referenceDate = new Date()
+} = {}) {
+  const focusMonth = resolveFocusMonth(transactions, selectedMonth, referenceDate);
+  const monthTxs = (transactions || []).filter((t) => getMonthKey(t.date) === focusMonth);
+  const insights = [];
+
+  if (monthTxs.length < 3) {
+    return [
+      {
+        id: "insufficient-data",
+        tone: "info",
+        category: "Data Dasar",
+        whatHappened: `Baru ada ${monthTxs.length} transaksi tercatat pada ${formatMonthLabel(focusMonth)}.`,
+        whyItMatters: "Kesimpulan kebiasaan dan tren arus kas butuh minimal 3–5 hari aktivitas agar akurat.",
+        nextAction: "Lanjutkan sinkronisasi email atau import e-Statement BCA di menu Data & Transaksi.",
+        actionLabel: "Kelola Data",
+        nav: { tab: "transactions" }
+      }
+    ];
+  }
+
+  let realIncome = 0;
+  let totalIncome = 0;
+  let consumptionExpense = 0;
+  let investOutflow = 0;
+  for (const tx of monthTxs) {
+    const amt = Math.max(0, Number(tx.amount) || 0);
+    const cid = Number(tx.id_category);
+    if (Number(tx.type) === 1) {
+      totalIncome += amt;
+      if (!NON_REAL_INCOME_CAT_IDS.has(cid)) realIncome += amt;
+    } else if (cid === 42) {
+      investOutflow += amt;
+    } else {
+      consumptionExpense += amt;
+    }
+  }
+  const incomeBasis = realIncome > 0 ? realIncome : totalIncome;
+  const savingsRate =
+    incomeBasis > 0 ? Math.round(((incomeBasis - consumptionExpense) / incomeBasis) * 100) : null;
+
+  // Insight 1: Savings Consistency / Cashflow Cushion
+  if (savingsRate !== null && incomeBasis > 0) {
+    if (savingsRate < 15) {
+      insights.push({
+        id: "savings-tight",
+        tone: savingsRate < 0 ? "danger" : "warn",
+        category: "Retensi Penghasilan",
+        whatHappened: `Savings rate ${formatMonthLabel(focusMonth)} di ${savingsRate}% (konsumsi ${formatCompactRp(consumptionExpense)} vs pemasukan ${formatCompactRp(incomeBasis)}).`,
+        whyItMatters: "Di tahap awal membangun kekayaan, retensi minimal 20% menentukan kecepatan akumulasi modal.",
+        nextAction: "Tinjau 2 kategori konsumsi terbesar di tab Perilaku dan tahan belanja non-esensial.",
+        actionLabel: "Lihat Perilaku",
+        nav: { tab: "behavior" }
+      });
+    } else if (
+      budgetData?.masterCapActive &&
+      budgetData.investTargetAmount > 0 &&
+      budgetData.investProgressPct < 50 &&
+      budgetData.pacingPct > 55
+    ) {
+      insights.push({
+        id: "invest-pace",
+        tone: "info",
+        category: "Akumulasi Modal",
+        whatHappened: `Surplus cukup baik (${savingsRate}%), tapi setoran investasi baru BCA baru ${Math.round(budgetData.investProgressPct)}% dari target ${formatCompactRp(budgetData.investTargetAmount)}.`,
+        whyItMatters: "Dana surplus yang menganggur di rekening giro berisiko ikut terpakai untuk konsumsi.",
+        nextAction: "Sisihkan sisa porsi target investasi ke RD Pasar Uang atau RDN lebih awal.",
+        actionLabel: "Cek Portofolio",
+        nav: { tab: "portfolio" }
+      });
+    } else {
+      insights.push({
+        id: "savings-healthy",
+        tone: "ok",
+        category: "Fondasi Kas",
+        whatHappened: `Kamu mempertahankan ${savingsRate}% penghasilan dari konsumsi pada ${formatMonthLabel(focusMonth)}.`,
+        whyItMatters: `Surplus ${formatCompactRp(Math.max(0, incomeBasis - consumptionExpense))} memberi ruang aman untuk dana darurat & aset produktif.`,
+        nextAction: "Pertahankan alokasi otomatis ke pos defensif/investasi agar compounding tetap konsisten.",
+        actionLabel: "Evaluasi di AI",
+        nav: { tab: "assistant" }
+      });
+    }
+  }
+
+  // Insight 2: Spending Spike or Weekend Shift (from computeSmartAlerts / Heatmap)
+  const alerts = computeSmartAlerts({
+    transactions,
+    categories,
+    stockPortfolio,
+    mutualFunds,
+    budgetData,
+    selectedMonth: focusMonth,
+    referenceDate
+  });
+  const spendAlert = alerts.find((a) => a.kind === "SPEND_SPIKE" || a.kind === "BURN_PACE");
+  const heatmap = computeDailySpendHeatmap({ transactions, selectedMonth: focusMonth, referenceDate });
+
+  if (spendAlert) {
+    insights.push({
+      id: `insight-${spendAlert.id}`,
+      tone: spendAlert.severity === "danger" ? "danger" : "warn",
+      category: "Pola Belanja",
+      whatHappened: spendAlert.title + ".",
+      whyItMatters: spendAlert.detail + ".",
+      nextAction: "Buka transaksi terkait untuk memastikan pengeluaran ini satu kali (non-rutin) atau kebiasaan baru.",
+      actionLabel: spendAlert.actionLabel,
+      nav: spendAlert.nav
+    });
+  } else if (heatmap.weekendCount > 0 && heatmap.weekendSpikePct >= 35 && heatmap.weekendAvg > 150_000) {
+    insights.push({
+      id: "weekend-spike",
+      tone: "warn",
+      category: "Ritme Harian",
+      whatHappened: `Pengeluaran akhir pekan rata-rata ${formatCompactRp(heatmap.weekendAvg)}/hr (+${heatmap.weekendSpikePct}% dibanding hari kerja).`,
+      whyItMatters: "Lonjakan akhir pekan sering menjadi kebocoran diam-diam dari anggaran bulanan.",
+      nextAction: "Tetapkan batas tunai/QRIS khusus akhir pekan agar sisa plafon mingguan terjaga.",
+      actionLabel: "Cek Kalender",
+      nav: { tab: "behavior" }
+    });
+  }
+
+  // Insight 3: Liquidity / Runway or Portfolio Risk
+  const portAlert = alerts.find((a) => a.kind === "PORTFOLIO_DRIFT");
+  const runway = computeRunwayAndGoals({
+    cashPosition,
+    transactions,
+    stockPortfolio,
+    mutualFunds,
+    referenceDate
+  });
+  const saldoBca = Number(cashPosition.saldo_bca) || 0;
+  const tagihanCc = Number(cashPosition.tagihan_cc) || 0;
+
+  if (tagihanCc > saldoBca && tagihanCc > 0) {
+    insights.push({
+      id: "cc-liquidity-tight",
+      tone: "danger",
+      category: "Likuiditas",
+      whatHappened: `Tagihan CC berjalan (${formatRpWhole(tagihanCc)}) melampaui saldo kas BCA saat ini (${formatRpWhole(saldoBca)}).`,
+      whyItMatters: "Berpotensi mengganggu pelunasan penuh saat jatuh tempo jika tidak ditopang pemasukan berikutnya.",
+      nextAction: "Tahan transaksi CC baru dan siapkan pelunasan penuh dari kas/gaji sebelum jatuh tempo.",
+      actionLabel: "Catat Pelunasan",
+      nav: { tab: "overview-cash" }
+    });
+  } else if (portAlert) {
+    insights.push({
+      id: "insight-port-drift",
+      tone: "warn",
+      category: "Risiko Portofolio",
+      whatHappened: portAlert.title + ".",
+      whyItMatters: "Konsentrasi terlalu tinggi pada satu saham memperbesar dampak volatilitas ke total kekayaan.",
+      nextAction: "Tinjau sinyal rebalancing atau evaluasi posisi emiten tersebut di AI Trading Desk.",
+      actionLabel: "Buka Portofolio",
+      nav: { tab: "portfolio" }
+    });
+  } else if (runway.sampleMonthCount >= 1 && runway.avgMonthlyBurn > 0) {
+    insights.push({
+      id: "runway-check",
+      tone: runway.cashRunwayMonths < 3 ? "warn" : "ok",
+      category: "Ketahanan Kas",
+      whatHappened: `Kas cair menutup sekitar ${runway.cashRunwayMonths} bulan biaya hidup rata-rata (${formatCompactRp(runway.avgMonthlyBurn)}/bln).`,
+      whyItMatters:
+        runway.cashRunwayMonths < 6
+          ? "Target aman awal karier adalah dana darurat 3–6 bulan pengeluaran sebelum agresif di aset berisiko."
+          : "Bantalan daruratmu kuat sehingga kamu bisa fokus mengalokasikan surplus ke aset bertumbuh.",
+      nextAction:
+        runway.cashRunwayMonths < 6
+          ? "Prioritaskan menambah kas cair / RD Pasar Uang hingga menyentuh 6 bulan biaya hidup."
+          : "Review komposisi aset & potensi rebalancing di Portofolio.",
+      actionLabel: runway.cashRunwayMonths < 6 ? "Cek Alokasi" : "Lihat Portofolio",
+      nav: { tab: runway.cashRunwayMonths < 6 ? "behavior" : "portfolio" }
+    });
+  }
+
+  return insights.slice(0, 3);
 }

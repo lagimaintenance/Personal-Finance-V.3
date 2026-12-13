@@ -11,7 +11,10 @@ import {
   AlertTriangle,
   Scale,
   Award,
-  Target
+  Target,
+  Activity,
+  Sparkles,
+  ArrowUpRight
 } from "lucide-react";
 import {
   formatRp,
@@ -36,7 +39,6 @@ import {
   computeNetWealthProjection
 } from "../utils/portfolioAnalytics";
 import { computeBudgetAndBurnRate } from "../utils/budgetAnalytics";
-import IdxTradingDeskPanel from "./IdxTradingDeskPanel";
 
 function getRuleBadgeClass(status) {
   if (status === "DANGER") return "rule-pill rule-danger";
@@ -58,7 +60,7 @@ export default function PortfolioTab({
   onUpsertStockPeriod,
   onUpsertStockPeriodsBatch,
   onReconcileCashRdn,
-  onRunDeskAction,
+  onNavigateToTradingDesk,
   showToast
 }) {
   const periods = useMemo(
@@ -72,8 +74,7 @@ export default function PortfolioTab({
   // Expandable sections
   const [soaDrawerOpen, setSoaDrawerOpen] = useState(false);
   const [rulesOpen, setRulesOpen] = useState(false);
-  const [deskOpen, setDeskOpen] = useState(false);
-  const [deskVerdictBadge, setDeskVerdictBadge] = useState(null);
+  const [behOpen, setBehOpen] = useState(false);
   const [attrOpen, setAttrOpen] = useState(false);
   const [rdnHistoryOpen, setRdnHistoryOpen] = useState(false);
 
@@ -750,6 +751,18 @@ export default function PortfolioTab({
         </div>
 
         <div className="ed-bar-actions">
+          {onNavigateToTradingDesk && (
+            <button
+              type="button"
+              className="ed-action-link"
+              onClick={onNavigateToTradingDesk}
+              title="Buka AI Trading Desk di tab AI Wealth"
+            >
+              <Sparkles size={13} />
+              <span>AI Trading Desk</span>
+              <ArrowUpRight size={12} />
+            </button>
+          )}
           <button
             type="button"
             className={`ed-action-link ${soaDrawerOpen ? "active" : ""}`}
@@ -1091,6 +1104,41 @@ export default function PortfolioTab({
         </div>
       </div>
 
+      {/* ATTRIBUTION STRIP: MODAL VS RETURN MURNI */}
+      <div className="pf-attribution-strip num-cell" aria-label="Pemisahan Modal vs Hasil Investasi">
+        <div className="pf-attr-item">
+          <span className="muted">Modal Disetor</span>
+          <strong>{formatCompactRp(periodData.totalModal)}</strong>
+        </div>
+        <div className="pf-attr-item">
+          <span className="muted">Est. Realized</span>
+          <strong className={behavior.totalRealizedRp >= 0 ? "text-success" : "text-danger"}>
+            {behavior.totalRealizedRp >= 0 ? "+" : ""}
+            {formatCompactRp(behavior.totalRealizedRp)}
+          </strong>
+        </div>
+        <div className="pf-attr-item">
+          <span className="muted">Dividen &amp; Kupon</span>
+          <strong className="text-success">
+            +{formatCompactRp(behavior.totalPassiveIncome)}
+          </strong>
+        </div>
+        <div className="pf-attr-item">
+          <span className="muted">Win Rate</span>
+          <strong>
+            {behavior.totalWins + behavior.totalLosses > 0
+              ? `${behavior.winRatePct.toFixed(0)}% (${behavior.totalWins}W/${behavior.totalLosses}L)`
+              : "—"}
+          </strong>
+        </div>
+        <div className="pf-attr-item">
+          <span className="muted">Fee &amp; Denda</span>
+          <strong className={behavior.totalPenalties > 0 ? "text-danger" : ""}>
+            -{formatCompactRp(behavior.totalFees + behavior.totalPenalties)}
+          </strong>
+        </div>
+      </div>
+
       {/* OPEN CHART SECTION (DIRECTLY ON CANVAS) */}
       <div className="ed-section">
         <div className="ed-sec-head">
@@ -1153,6 +1201,15 @@ export default function PortfolioTab({
             )}
           </div>
         </div>
+        <p className="pf-chart-caption muted">
+          {chartMode === "value"
+            ? "Membandingkan nilai pasar portofolio terhadap modal yang Anda setor dari waktu ke waktu."
+            : chartMode === "xirr"
+            ? "Imbal hasil tahunan efektif (XIRR) yang sudah memisahkan top-up modal dari keuntungan investasi."
+            : chartMode === "combo"
+            ? "Gabungan pertumbuhan nilai aset (Rp) dan laju efisiensi return tahunan (XIRR %)."
+            : "Rekam jejak total kekayaan bersih (Kas + RDN + Portofolio - Utang CC) & proyeksi target."}
+        </p>
 
         {chartMode === "netwealth" && simOpen && (
           <div className="nw-sim-strip">
@@ -1249,12 +1306,13 @@ export default function PortfolioTab({
           </div>
         </div>
 
-        <div className="table-responsive">
+        <div className="table-responsive pf-desktop-table">
           <table className="data-table ed-table ed-table-sticky">
             <thead>
               <tr>
                 <th>Instrumen</th>
                 <th>Kelas</th>
+                <th className="text-right">Bobot</th>
                 <th className="text-right">Qty / Unit</th>
                 <th className="text-right">Avg</th>
                 <th className="text-right">Last</th>
@@ -1267,7 +1325,7 @@ export default function PortfolioTab({
             <tbody>
               {!periodData.visibleHoldings.length ? (
                 <tr>
-                  <td colSpan="9" className="text-center muted">
+                  <td colSpan="10" className="text-center muted">
                     Belum ada data pada filter ini.
                   </td>
                 </tr>
@@ -1276,6 +1334,8 @@ export default function PortfolioTab({
                   const cls = r.unrealized_rp >= 0 ? "text-success" : "text-danger";
                   const isMf = r.assetClass === "MUTUAL_FUND";
                   const isBond = r.assetClass === "BOND";
+                  const weightPct =
+                    periodData.totalAset > 0 ? (r.market_value / periodData.totalAset) * 100 : 0;
 
                   return (
                     <tr key={`${r.assetClass}-${r.symbol}-${i}`}>
@@ -1287,6 +1347,7 @@ export default function PortfolioTab({
                             {isMf ? "RD" : isBond ? "Obligasi" : "Saham"}
                           </span>
                         </td>
+                        <td className="text-right num-cell muted">{weightPct.toFixed(1)}%</td>
                         <td className="text-right num-cell">
                           {r.qty.toLocaleString("id-ID", {
                             maximumFractionDigits: isMf ? 4 : 0
@@ -1320,6 +1381,52 @@ export default function PortfolioTab({
               )}
             </tbody>
           </table>
+        </div>
+
+        {/* MOBILE ZERO-OVERFLOW HOLDINGS CARDS */}
+        <div className="pf-mobile-cards">
+          {!periodData.visibleHoldings.length ? (
+            <div className="ed-empty">Belum ada data pada filter ini.</div>
+          ) : (
+            periodData.visibleHoldings.map((r, i) => {
+              const cls = r.unrealized_rp >= 0 ? "text-success" : "text-danger";
+              const isMf = r.assetClass === "MUTUAL_FUND";
+              const isBond = r.assetClass === "BOND";
+              const weightPct =
+                periodData.totalAset > 0 ? (r.market_value / periodData.totalAset) * 100 : 0;
+              return (
+                <div key={`mob-${r.assetClass}-${r.symbol}-${i}`} className="pf-mobile-card">
+                  <div className="pf-mc-top">
+                    <div className="pf-mc-title">
+                      <strong>{r.symbol}</strong>
+                      <span className="mono-badge">
+                        {isMf ? "RD" : isBond ? "FR" : "Saham"}
+                      </span>
+                      <span className="muted num-cell">{weightPct.toFixed(1)}%</span>
+                    </div>
+                    <strong className="num-cell">{formatRpWhole(r.market_value)}</strong>
+                  </div>
+                  <div className="pf-mc-mid num-cell muted">
+                    <span>
+                      Qty {r.qty.toLocaleString("id-ID", { maximumFractionDigits: isMf ? 4 : 0 })}
+                    </span>
+                    <span>
+                      Avg {r.avg_price.toLocaleString("id-ID", { maximumFractionDigits: isMf || isBond ? 2 : 0 })} →{" "}
+                      {r.last_price.toLocaleString("id-ID", { maximumFractionDigits: isMf || isBond ? 2 : 0 })}
+                    </span>
+                  </div>
+                  <div className={`pf-mc-bot num-cell ${cls}`}>
+                    <span>Modal {formatCompactRp(r.buy_value)}</span>
+                    <strong>
+                      {r.unrealized_rp >= 0 ? "+" : ""}
+                      {formatCompactRp(r.unrealized_rp)} ({r.unrealized_pct >= 0 ? "+" : ""}
+                      {r.unrealized_pct.toFixed(2)}%)
+                    </strong>
+                  </div>
+                </div>
+              );
+            })
+          )}
         </div>
       </div>
 
@@ -1469,57 +1576,69 @@ export default function PortfolioTab({
         )}
       </div>
 
-      {/* EXPANDABLE 2: IDX GEMINI TRADING DESK (PORTED FROM AWESOME-CHATGPT-TRADING) */}
+      {/* EXPANDABLE 2: KEBIASAAN & DISIPLIN TRADING + SHORTCUT KE AI TRADING DESK */}
       <div className="ed-disclosure">
         <button
           type="button"
           className="ed-disclosure-trigger"
-          onClick={() => setDeskOpen((o) => !o)}
-          aria-expanded={deskOpen}
+          onClick={() => setBehOpen((o) => !o)}
+          aria-expanded={behOpen}
         >
           <div className="accordion-left">
-            <Scale size={15} className="td-accent-icon" />
-            <span className="accordion-title">IDX AI Trading Desk</span>
-            <span className="muted">
-              Dual-Brain Audit · 4-Strategi Backtest · Risk Parity · Screener · Auto-Resolve Jurnal
+            <Activity size={15} className="muted-icon" />
+            <span className="accordion-title">Kebiasaan &amp; Disiplin Trading</span>
+            <span className="muted num-cell">
+              {behavior.totalTrades} order · Fee {formatCompactRp(behavior.totalFees)}
+              {behavior.totalPenalties > 0 ? ` · Denda ${formatCompactRp(behavior.totalPenalties)}` : ""}
             </span>
           </div>
           <div className="accordion-right">
-            {deskVerdictBadge ? (
-              <span
-                className={
-                  "rule-pill " +
-                  (deskVerdictBadge.verdict === "GO" ||
-                  deskVerdictBadge.verdict === "HOLD" ||
-                  String(deskVerdictBadge.verdict || "").startsWith("ADD")
-                    ? "rule-profit"
-                    : deskVerdictBadge.verdict === "GO SMALLER" ||
-                      deskVerdictBadge.verdict === "TRIM"
-                    ? "rule-warn"
-                    : "rule-danger")
-                }
-              >
-                {deskVerdictBadge.symbol}: {deskVerdictBadge.verdict}
-              </span>
+            {behavior.negativeBehaviorCount > 0 ? (
+              <span className="rule-pill rule-warn">{behavior.negativeBehaviorCount} Pola Berisiko</span>
             ) : (
-              <span className="rule-pill rule-profit">IDX Ready</span>
+              <span className="rule-pill rule-ok">Disiplin Terjaga</span>
             )}
-            {deskOpen ? <ChevronUp size={16} /> : <ChevronDown size={16} />}
+            {behOpen ? <ChevronUp size={16} /> : <ChevronDown size={16} />}
           </div>
         </button>
 
-        {deskOpen && (
+        {behOpen && (
           <div className="ed-disclosure-body">
-            <IdxTradingDeskPanel
-              stockHoldings={latestPeriodSummary?.stockHoldings || periodData.stockHoldings}
-              latestPeriodLabel={periods[periods.length - 1]?.label || activePeriodLabel}
-              defensiveAset={latestPeriodSummary?.defensiveAset || 0}
-              totalPortfolioValue={latestPeriodSummary?.totalAset || 0}
-              cashPosition={cashPosition}
-              onRunDeskAction={onRunDeskAction}
-              onVerdictChange={setDeskVerdictBadge}
-              showToast={showToast}
-            />
+            <div className="pf-beh-grid">
+              {behavior.behaviorGroups.map((g) => (
+                <div key={g.id} className={`pf-beh-card sev-${String(g.severity || "OK").toLowerCase()}`}>
+                  <div className="pf-beh-head">
+                    <strong>{g.title}</strong>
+                    <span className={getRuleBadgeClass(g.severity)}>
+                      {g.transactions.length}x
+                    </span>
+                  </div>
+                  <p className="muted">{g.subtitle}</p>
+                  {g.transactions.length > 0 && (
+                    <div className="pf-beh-meta num-cell">
+                      <span>{g.impactLabel}: {formatCompactRp(g.impactRp)}</span>
+                      <span className="muted">{g.ruleHint}</span>
+                    </div>
+                  )}
+                </div>
+              ))}
+            </div>
+            {onNavigateToTradingDesk && (
+              <div className="pf-desk-handoff">
+                <span className="muted">
+                  Butuh rekomendasi Buy/Hold/Reduce berbantuan AI berbasis posisi &amp; kas RDN Anda?
+                </span>
+                <button
+                  type="button"
+                  className="ed-action-link"
+                  onClick={onNavigateToTradingDesk}
+                >
+                  <Sparkles size={13} />
+                  <span>Buka AI Trading Desk</span>
+                  <ArrowUpRight size={13} />
+                </button>
+              </div>
+            )}
           </div>
         )}
       </div>

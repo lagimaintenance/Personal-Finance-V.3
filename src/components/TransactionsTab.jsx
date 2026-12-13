@@ -20,7 +20,12 @@ import {
   SlidersHorizontal,
   Tag,
   Calendar,
-  Pencil
+  Pencil,
+  HardDriveDownload,
+  RefreshCw,
+  LogOut,
+  BookOpen,
+  UserCheck
 } from "lucide-react";
 import { playSoftClick } from "../utils/soundFx";
 import {
@@ -529,6 +534,8 @@ export default function TransactionsTab({
   onSaveCategoryRule,
   onDeleteCategoryRule,
   defaultMonth = "all",
+  initialWorkspace = "ledger",
+  onClearInitialWorkspace,
   initialOpenBudget = false,
   onClearInitialOpenBudget,
   initialFilter = null,
@@ -538,6 +545,11 @@ export default function TransactionsTab({
   onDeleteTransaction,
   onBatchDeleteTransactions,
   onAddTransactions,
+  onOpenBackup,
+  onSync,
+  syncing = false,
+  onLogout,
+  onOpenStory,
   showToast
 }) {
   const [filterMonth, setFilterMonth] = useState(() =>
@@ -561,8 +573,11 @@ export default function TransactionsTab({
   const [pendingEdits, setPendingEdits] = useState({});
   const [batchSaving, setBatchSaving] = useState(false);
 
-  // Expandable Kategori & Aturan Ke Depan Drawer
-  const [catDrawerOpen, setCatDrawerOpen] = useState(false);
+  // Workspace Sub-Views: "ledger" | "import" | "budget" | "account"
+  const [workspace, setWorkspace] = useState(() =>
+    initialOpenBudget ? "budget" : initialWorkspace || "ledger"
+  );
+  const [budgetSubTab, setBudgetSubTab] = useState("budget"); // "budget" | "categories"
   const [catDrawerTab, setCatDrawerTab] = useState("categories"); // "categories" | "rules"
   const [draftCategories, setDraftCategories] = useState([]);
   const [newCatName, setNewCatName] = useState("");
@@ -574,8 +589,7 @@ export default function TransactionsTab({
   const [newRuleCatId, setNewRuleCatId] = useState(25);
   const [savingRule, setSavingRule] = useState(false);
 
-  // Expandable Budget Bulanan Drawer
-  const [budgetOpen, setBudgetOpen] = useState(Boolean(initialOpenBudget));
+  // Budget Bulanan State
   const [editingBudget, setEditingBudget] = useState(false);
   const [draftBudgets, setDraftBudgets] = useState([]);
   const [draftMasterEnabled, setDraftMasterEnabled] = useState(true);
@@ -585,13 +599,22 @@ export default function TransactionsTab({
 
   useEffect(() => {
     if (initialOpenBudget) {
-      setBudgetOpen(true);
+      setWorkspace("budget");
+      setBudgetSubTab("budget");
       if (onClearInitialOpenBudget) onClearInitialOpenBudget();
     }
   }, [initialOpenBudget, onClearInitialOpenBudget]);
 
   useEffect(() => {
+    if (initialWorkspace && ["ledger", "import", "budget", "account"].includes(initialWorkspace)) {
+      setWorkspace(initialWorkspace);
+      if (onClearInitialWorkspace) onClearInitialWorkspace();
+    }
+  }, [initialWorkspace, onClearInitialWorkspace]);
+
+  useEffect(() => {
     if (initialFilter) {
+      setWorkspace("ledger");
       if (initialFilter.month !== undefined) setFilterMonth(initialFilter.month);
       if (initialFilter.date !== undefined) setFilterDate(initialFilter.date || "");
       if (initialFilter.categoryId !== undefined) setFilterCategory(initialFilter.categoryId);
@@ -602,8 +625,7 @@ export default function TransactionsTab({
     }
   }, [initialFilter, onClearInitialFilter]);
 
-  // Expandable BCA Import Drawer
-  const [importOpen, setImportOpen] = useState(false);
+  // BCA Import State
   const [rawText, setRawText] = useState("");
   const [parsedRows, setParsedRows] = useState([]);
   const [previewFilter, setPreviewFilter] = useState("ALL"); // "ALL" | "NEW" | "SKIPPED"
@@ -969,18 +991,21 @@ export default function TransactionsTab({
     }
   }
 
-  function toggleCategoryDrawer() {
-    setCatDrawerOpen((prev) => {
-      const next = !prev;
-      if (next) {
-        setDraftCategories(
-          (categories || [])
-            .map((c) => ({ _id: Number(c._id), NAME: String(c.NAME || ""), TYPE: Number(c.TYPE) === 1 ? 1 : 0 }))
-            .sort((a, b) => a._id - b._id)
-        );
-      }
-      return next;
-    });
+  function syncDraftCategories() {
+    setDraftCategories(
+      (categories || [])
+        .map((c) => ({ _id: Number(c._id), NAME: String(c.NAME || ""), TYPE: Number(c.TYPE) === 1 ? 1 : 0 }))
+        .sort((a, b) => a._id - b._id)
+    );
+  }
+
+  function openBudgetWorkspace(sub = "budget") {
+    playSoftClick();
+    setWorkspace("budget");
+    setBudgetSubTab(sub);
+    if (sub === "categories") {
+      syncDraftCategories();
+    }
   }
 
   function handleAddDraftCategory() {
@@ -1000,7 +1025,6 @@ export default function TransactionsTab({
     setSavingCats(true);
     try {
       await onSaveCategories(draftCategories);
-      setCatDrawerOpen(false);
     } finally {
       setSavingCats(false);
     }
@@ -1343,7 +1367,7 @@ export default function TransactionsTab({
       setClosingOrphanChecks({});
       setRawText("");
       setStatusMsg("");
-      setImportOpen(false);
+      setWorkspace("ledger");
     } finally {
       setCommitting(false);
     }
@@ -1416,39 +1440,39 @@ export default function TransactionsTab({
           )}
         </div>
 
+        <div className="tx-workspace-nav" role="tablist" aria-label="Area Kerja Data">
+          {[
+            { id: "ledger", label: "Riwayat", badge: transactions.length },
+            { id: "import", label: "Import & Tutup Buku" },
+            {
+              id: "budget",
+              label: "Budget & Kategori",
+              alertDot: budgetData.overbudgetItems.length > 0
+            },
+            { id: "account", label: "Akun & Backup" }
+          ].map((w) => (
+            <button
+              key={w.id}
+              type="button"
+              role="tab"
+              aria-selected={workspace === w.id}
+              className={`tx-ws-pill ${workspace === w.id ? "active" : ""}`}
+              onClick={() => {
+                playSoftClick();
+                if (w.id === "budget" && budgetSubTab === "categories") {
+                  syncDraftCategories();
+                }
+                setWorkspace(w.id);
+              }}
+            >
+              <span>{w.label}</span>
+              {w.badge !== undefined && <span className="tx-ws-count num-cell">{w.badge}</span>}
+              {w.alertDot && <span className="btn-dot-danger" />}
+            </button>
+          ))}
+        </div>
+
         <div className="ed-bar-actions">
-          <button
-            type="button"
-            className={`ed-action-link ${catDrawerOpen ? "active" : ""}`}
-            onClick={toggleCategoryDrawer}
-            title="Kelola Kategori & Aturan Ke Depan"
-          >
-            <Tag size={13} />
-            <span>Kategori</span>
-          </button>
-
-          <button
-            type="button"
-            className={`ed-action-link ${budgetOpen ? "active" : ""}`}
-            onClick={() => setBudgetOpen((o) => !o)}
-            title="Budget Bulanan & Burn Rate"
-          >
-            <SlidersHorizontal size={13} />
-            <span>Budget</span>
-            {budgetData.overbudgetItems.length > 0 && (
-              <span className="btn-dot-danger" title={`${budgetData.overbudgetItems.length} overbudget`} />
-            )}
-          </button>
-
-          <button
-            type="button"
-            className={`ed-action-link ${importOpen ? "active" : ""}`}
-            onClick={() => setImportOpen((o) => !o)}
-          >
-            <FileUp size={13} />
-            <span>Import BCA</span>
-          </button>
-
           <button type="button" className="ed-primary-pill" onClick={openAddModal}>
             <Plus size={13} />
             <span>Baru</span>
@@ -1456,8 +1480,31 @@ export default function TransactionsTab({
         </div>
       </div>
 
-      {catDrawerOpen && (
-        <div className="ed-drawer">
+      {workspace === "budget" && (
+        <div className="tx-budget-subnav">
+          <div className="segmented-mini">
+            <button
+              type="button"
+              className={`seg-btn ${budgetSubTab === "budget" ? "active" : ""}`}
+              onClick={() => setBudgetSubTab("budget")}
+            >
+              <SlidersHorizontal size={13} />
+              <span>Budget &amp; Master Cap</span>
+            </button>
+            <button
+              type="button"
+              className={`seg-btn ${budgetSubTab === "categories" ? "active" : ""}`}
+              onClick={() => openBudgetWorkspace("categories")}
+            >
+              <Tag size={13} />
+              <span>Kategori &amp; Aturan ({categories.length})</span>
+            </button>
+          </div>
+        </div>
+      )}
+
+      {workspace === "budget" && budgetSubTab === "categories" && (
+        <div className="ed-drawer tx-workspace-panel">
           <div className="card-header">
             <div className="title-with-badge">
               <h3>Kategori &amp; Aturan</h3>
@@ -1478,14 +1525,6 @@ export default function TransactionsTab({
                 </button>
               </div>
             </div>
-            <button
-              type="button"
-              className="icon-btn"
-              onClick={() => setCatDrawerOpen(false)}
-              title="Tutup"
-            >
-              <X size={14} />
-            </button>
           </div>
 
           {catDrawerTab === "categories" ? (
@@ -1627,8 +1666,8 @@ export default function TransactionsTab({
         </div>
       )}
 
-      {budgetOpen && (
-        <div className="ed-drawer">
+      {workspace === "budget" && budgetSubTab === "budget" && (
+        <div className="ed-drawer tx-workspace-panel">
           <div className="card-header">
             <div className="title-with-badge">
               <h3>Budget Bulanan</h3>
@@ -2066,8 +2105,8 @@ export default function TransactionsTab({
         </div>
       )}
 
-      {importOpen && (
-        <div className="ed-drawer">
+      {workspace === "import" && (
+        <div className="ed-drawer tx-workspace-panel">
           <div className="card-header">
             <h3>Import e-Statement BCA (Rekening &amp; Kartu Kredit)</h3>
             <div className="btn-row">
@@ -2646,6 +2685,95 @@ export default function TransactionsTab({
         </div>
       )}
 
+      {workspace === "account" && (
+        <div className="ed-drawer tx-workspace-panel tx-account-panel">
+          <div className="card-header">
+            <div className="title-with-badge">
+              <UserCheck size={16} className="muted-icon" />
+              <h3>Akun, Sinkronisasi &amp; Cadangan Data</h3>
+            </div>
+          </div>
+          <div className="tx-account-grid">
+            <div className="tx-acc-card">
+              <span className="ed-lbl">Sesi &amp; Basis Data</span>
+              <strong className="tx-acc-val">
+                {accountSettings?.email || "Akun Google Apps Script Aktif"}
+              </strong>
+              <p className="muted num-cell">
+                {transactions.length} transaksi · {categories.length} kategori tersinkronisasi
+              </p>
+              <div className="btn-row mt-1">
+                {onSync && (
+                  <button
+                    type="button"
+                    className="btn btn-primary btn-sm"
+                    disabled={syncing}
+                    onClick={onSync}
+                  >
+                    <RefreshCw size={13} className={syncing ? "spin" : ""} />
+                    <span>{syncing ? "Menyinkronkan..." : "Sinkronkan Sekarang"}</span>
+                  </button>
+                )}
+                {onOpenStory && (
+                  <button
+                    type="button"
+                    className="btn btn-ghost btn-sm"
+                    onClick={onOpenStory}
+                  >
+                    <BookOpen size={13} />
+                    <span>Laporan Bulanan</span>
+                  </button>
+                )}
+              </div>
+            </div>
+
+            <div className="tx-acc-card">
+              <span className="ed-lbl">Backup &amp; Akses</span>
+              <strong>Cadangan Lokal &amp; Pemulihan</strong>
+              <p className="muted">
+                Ekspor penuh seluruh transaksi, portofolio, budget, dan kategori ke JSON sebelum perubahan besar.
+              </p>
+              <div className="btn-row mt-1">
+                {onOpenBackup && (
+                  <button
+                    type="button"
+                    className="btn btn-ghost btn-sm"
+                    onClick={onOpenBackup}
+                  >
+                    <HardDriveDownload size={13} />
+                    <span>Buka Backup / Restore</span>
+                  </button>
+                )}
+                {onLogout && (
+                  <button
+                    type="button"
+                    className="btn btn-ghost btn-sm text-danger"
+                    onClick={onLogout}
+                  >
+                    <LogOut size={13} />
+                    <span>Keluar Akun</span>
+                  </button>
+                )}
+              </div>
+            </div>
+          </div>
+          <div className="tx-acc-foot muted">
+            <span>Personal Finance V.3 — Wealth Building Platform</span>
+            <a
+              href="https://rifqihasperi-21.web.app/"
+              target="_blank"
+              rel="noopener noreferrer"
+              className="ed-text-link"
+            >
+              rifqihasperi-21.web.app
+            </a>
+          </div>
+        </div>
+      )}
+
+      {/* ==================== LEDGER WORKSPACE (FILTER + MOBILE LIST + TABLE) ==================== */}
+      {workspace === "ledger" && (
+        <>
       {/* BORDERLESS SINGLE-LINE FILTER & PAGER BAR */}
       <div className="ed-filter-bar">
         <div className="ed-search-wrap">
@@ -2875,6 +3003,8 @@ export default function TransactionsTab({
             </button>
           </div>
         </div>
+      )}
+        </>
       )}
 
       {modalOpen && (

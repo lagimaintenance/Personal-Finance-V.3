@@ -8,6 +8,8 @@ import {
   computeSmartAlerts,
   computeRunwayAndGoals,
   simulateImpulsePurchase,
+  computeMonthlyCashflowTrends,
+  computeStructuredWealthInsights,
   DEFAULT_FINANCIAL_GOALS
 } from "./financeInsights.js";
 import { computeBudgetAndBurnRate } from "./budgetAnalytics.js";
@@ -192,4 +194,50 @@ test("simulateImpulsePurchase calculates runway impact, budget %, and target del
   });
   assert.equal(hugeBuy.verdict, "TAHAN DULU");
   assert.ok(hugeBuy.delayMonths > 0);
+});
+
+test("computeMonthlyCashflowTrends separates real income, consumption, and invest outflow", () => {
+  const trends = computeMonthlyCashflowTrends({ transactions: DEMO.transactions, limit: 6 });
+  assert.ok(trends.length >= 2);
+  const dec = trends.find((t) => t.monthKey === "2026-12");
+  assert.ok(dec);
+  assert.ok(dec.realIncome > 0);
+  assert.ok(dec.consumptionExpense > 0);
+  assert.ok(dec.investOutflow >= 4_100_000);
+  assert.equal(dec.surplus, Math.round(dec.incomeBasis - dec.consumptionExpense));
+});
+
+test("computeStructuredWealthInsights returns max 3 what->why->next items and safe empty-data notice", () => {
+  const emptyInsights = computeStructuredWealthInsights({
+    transactions: [],
+    categories: DEMO.categories,
+    selectedMonth: "2026-12",
+    referenceDate: REF_DATE
+  });
+  assert.equal(emptyInsights.length, 1);
+  assert.equal(emptyInsights[0].id, "insufficient-data");
+
+  const budgetData = computeBudgetAndBurnRate({
+    transactions: DEMO.transactions,
+    categories: DEMO.categories,
+    budgets: DEMO.monthlyBudgets,
+    budgetConfig: DEMO.budgetConfig,
+    selectedMonth: "2026-12",
+    referenceDate: REF_DATE
+  });
+  const insights = computeStructuredWealthInsights({
+    transactions: DEMO.transactions,
+    categories: DEMO.categories,
+    cashPosition: DEMO.cashPosition,
+    stockPortfolio: DEMO.stockPortfolio,
+    mutualFunds: DEMO.mutualFunds,
+    budgetData,
+    selectedMonth: "2026-12",
+    referenceDate: REF_DATE
+  });
+  assert.ok(insights.length >= 1 && insights.length <= 3);
+  for (const ins of insights) {
+    assert.ok(ins.whatHappened && ins.whyItMatters && ins.nextAction);
+    assert.ok(["danger", "warn", "ok", "info"].includes(ins.tone));
+  }
 });
