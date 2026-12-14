@@ -7,7 +7,7 @@ import { parseNumberLoose, computePeriodPortfolioSummary, getMonthKey, getCanoni
 import { computeLiveCashState, getTxSourceBadge, isRdnOnlyTx } from "./liveCashEngine.js";
 import { computeMonthlyXirrSeries, normalizeStockTransactions, computeNetWealthHistorySeries, buildBehavioralAndAttributionAudit } from "./portfolioAnalytics.js";
 import { parseBcaStatementDetailed } from "./bcaRegexParser.js";
-import { parseStockbitSoaDeterministic } from "./stockbitSoaParser.js";
+import { parseStockbitSoaDeterministic, parseStockbitTaxReportDeterministic, crossCheckTaxReportDividends } from "./stockbitSoaParser.js";
 import { parseBibitSoaDeterministic } from "./bibitSoaParser.js";
 import { computeIdxSizing, computeExistingPositionAudit } from "./tradingLaws.js";
 import { normalizeBudgets } from "./budgetAnalytics.js";
@@ -350,4 +350,69 @@ Sejumlah\t:\tRp8.500,00`;
     cardLast4: "9409"
   }, new Set(), new Set());
   assert.equal(target?._id, 51);
+});
+
+test("parseStockbitTaxReportDeterministic extracts 2024 & 2025 Tax Report dividends accurately and avoids email/SOA double counting", () => {
+  const tax2024 = `PT STOCKBIT SEKURITAS DIGITAL
+Tax Report
+Tanggal 31 Desember 2024
+Dividen Tunai Rp744,290
+Dividend History
+Cash Dividend
+Payment Date Symbol Quantity (shares) Dividend Amount Tax(%) Tax (Rp) Net Dividend (Rp)
+31/10/2024 ASII 200 98 19,600 0.00% 0 19,600
+20/11/2024 SIDO 1,200 18 21,600 0.00% 0 21,600
+06/12/2024 ADRO 500 1358.18 679,090 0.00% 0 679,090
+27/12/2024 NELY 1,600 15 24,000 0.00% 0 24,000
+TOTAL 0 744,290
+Stock Dividend`;
+
+  const tax2025 = `PT STOCKBIT SEKURITAS DIGITAL
+Tax Report
+Tanggal 31 Desember 2025
+Dividen Tunai Rp2,689,323
+Dividend History
+Cash Dividend
+15/01/2025 ADRO 700 106.84 74,788 0.00% 0 74,788
+23/04/2025 BMRI 1,400 466.18 652,658 0.00% 0 652,658
+20/05/2025 DMAS 10,000 29 290,000 0.00% 0 290,000
+26/05/2025 SIDO 3,600 21 75,600 0.00% 0 75,600
+05/06/2025 ASII 600 308 184,800 0.00% 0 184,800
+24/06/2025 NELY 4,800 10 48,000 0.00% 0 48,000
+26/06/2025 ADRO 3,300 166.69 550,077 0.00% 0 550,077
+26/06/2025 MPMX 2,000 120 240,000 0.00% 0 240,000
+17/07/2025 PBSA 7,000 55 385,000 0.00% 0 385,000
+31/10/2025 ASII 800 98 78,400 0.00% 0 78,400
+20/11/2025 SIDO 5,000 22 110,000 0.00% 0 110,000
+TOTAL 0 2,689,323`;
+
+  const p24 = parseStockbitTaxReportDeterministic(tax2024);
+  const p25 = parseStockbitTaxReportDeterministic(tax2025);
+  assert.ok(p24 && p25);
+  assert.equal(p24.taxDividends.length, 4);
+  assert.equal(p24.extractedDivTotal, 744290);
+  assert.equal(p25.taxDividends.length, 11);
+  assert.equal(p25.extractedDivTotal, 2689323);
+
+  // Verify Email + SOA Ref + Tax Report Ref rows on overlapping date/ticker are deduplicated cleanly
+  const norm = normalizeStockTransactions([
+    { period_str: "Januari 2025", date_str: "15/01/2025", category: "Dividen", description: "Dividend ADRO — 700 lembar @ Rp 106.84 (Dividen Email)", amount: 74788 },
+    { period_str: "Januari 2025", date_str: "15/01/2025", category: "Dividen", description: "Dividend ADRO 700 @ 106.84 Tax 0% (SOA Ref: 998877)", amount: 74788 },
+    ...p24.transactionRows,
+    ...p25.transactionRows
+  ]);
+  assert.equal(norm.dividends.length, 15);
+  const sumTotal = norm.dividends.reduce((a, b) => a + b.amount, 0);
+  assert.equal(sumTotal, 744290 + 2689323);
+
+  const audit = buildBehavioralAndAttributionAudit({ stockPortfolio: [], mutualFunds: [], normalizedEvents: norm });
+  assert.equal(audit.totalDividends, 3433613);
+  assert.deepEqual(audit.dividendsByYear, [
+    { year: "2024", totalRp: 744290, count: 4 },
+    { year: "2025", totalRp: 2689323, count: 11 }
+  ]);
+
+  const ck25 = crossCheckTaxReportDividends(p25, norm.dividends);
+  assert.equal(ck25.deltaRp, 0);
+  assert.equal(ck25.missingCount, 0);
 });

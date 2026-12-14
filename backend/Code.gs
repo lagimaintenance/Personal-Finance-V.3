@@ -1479,7 +1479,16 @@ function formatCleanDateStr_(rawVal) {
 
 function upsertStockPeriodData_(ss, periodStr, payload) {
   const broker = String(payload.broker || "STOCKBIT").toUpperCase();
+  const isTaxReport = Boolean(payload.isTaxReport) || broker === "STOCKBIT_TAX_REPORT";
   const targetKey = canonicalPeriodKey_(periodStr);
+
+  if (isTaxReport) {
+    const appendedCount = appendTaxReportDividendsSafely_(ss, payload.transactionRows || []);
+    return {
+      status: "ok",
+      message: "Sinkronisasi Tax Report selesai (" + appendedCount + " dividen baru ditambahkan, bebas duplikat & tanpa mengubah portofolio bulanan)."
+    };
+  }
 
   if (Array.isArray(payload.portfolioRows) && payload.portfolioRows.length > 0) {
     // Deduplicate incoming rows by symbol first
@@ -1620,7 +1629,7 @@ function mergeSoaTransactionsPreservingTc_(ss, sheetName, defaultHeaders, period
       const amt = Number(row[4]) || 0;
       const isTcRow = /TC\s+Ref:|\[TC\]/i.test(desc);
       const isDivEmailRow = /\(Dividen Email\)/i.test(desc);
-      const isOtherAutoRow = /\(Bibit Ref:|\(WD Ref:|\(WD Email\)/i.test(desc);
+      const isOtherAutoRow = /\(Bibit Ref:|\(WD Ref:|\(WD Email\)|\(Tax\s+Report\s+Ref:/i.test(desc);
 
       if (pKey !== targetKey) {
         const cleanPeriodCell = row[0] instanceof Date
@@ -1675,6 +1684,69 @@ function mergeSoaTransactionsPreservingTc_(ss, sheetName, defaultHeaders, period
     sheet.getRange(2, 1, merged.length, 2).setNumberFormat("@");
     sheet.getRange(2, 1, merged.length, defaultHeaders.length).setValues(merged);
   }
+}
+
+function appendTaxReportDividendsSafely_(ss, rows) {
+  if (!Array.isArray(rows) || !rows.length) return 0;
+  const headers = ["period_str", "date_str", "category", "description", "amount"];
+  let sheet = ss.getSheetByName(SHEET_NAMES.STOCK_TRANSACTIONS);
+  if (!sheet) {
+    sheet = ss.insertSheet(SHEET_NAMES.STOCK_TRANSACTIONS);
+    sheet.appendRow(headers);
+  }
+  const existingDivs = [];
+  const lastRow = sheet.getLastRow();
+  if (lastRow >= 2) {
+    const vals = sheet.getRange(2, 1, lastRow - 1, 5).getValues();
+    vals.forEach(r => {
+      const cat = String(r[2] || "").trim();
+      const desc = String(r[3] || "");
+      if (!/dividen/i.test(cat) && !/\bDividend\b/i.test(desc)) return;
+      const dt = formatCleanDateStr_(r[1]);
+      const symM = desc.match(/Dividend\s+([A-Z]{4})\b/i);
+      existingDivs.push({
+        dateMs: parseDateStrToMsSafe_(dt),
+        dateStr: dt,
+        sym: symM ? symM[1].toUpperCase() : "",
+        amt: Number(r[4]) || 0
+      });
+    });
+  }
+
+  const toAppend = [];
+  const WEEK_MS = 7 * 86400000;
+  rows.forEach(r => {
+    const dt = formatCleanDateStr_(r.date_str);
+    const amt = Number(r.amount || 0);
+    if (amt <= 0) return;
+    const desc = String(r.description || "");
+    const symM = desc.match(/Dividend\s+([A-Z]{4})\b/i);
+    const sym = symM ? symM[1].toUpperCase() : "";
+    const dtMs = parseDateStrToMsSafe_(dt);
+    const isDup = existingDivs.some(ex => {
+      if (Math.abs(ex.amt - amt) > 5) return false;
+      if (ex.sym && sym && ex.sym !== sym) return false;
+      if (dtMs > 0 && ex.dateMs > 0) return Math.abs(ex.dateMs - dtMs) <= WEEK_MS;
+      return ex.dateStr === dt;
+    });
+    if (isDup) return;
+    const periodStr = String(r.period_str || "").trim() || "Periode Baru";
+    toAppend.push([periodStr, dt, String(r.category || "Dividen"), desc, amt]);
+    existingDivs.push({ dateMs: dtMs, dateStr: dt, sym, amt });
+  });
+
+  if (toAppend.length > 0) {
+    const startRow = sheet.getLastRow() + 1;
+    sheet.getRange(startRow, 1, toAppend.length, 2).setNumberFormat("@");
+    sheet.getRange(startRow, 1, toAppend.length, headers.length).setValues(toAppend);
+  }
+  return toAppend.length;
+}
+
+function parseDateStrToMsSafe_(dmyStr) {
+  const m = String(dmyStr || "").match(/^(\d{2})\/(\d{2})\/(20\d{2})$/);
+  if (!m) return 0;
+  return new Date(`${m[3]}-${m[2]}-${m[1]}T12:00:00+07:00`).getTime();
 }
 
 function replacePeriodRows_(ss, sheetName, defaultHeaders, periodStr, newRows) {

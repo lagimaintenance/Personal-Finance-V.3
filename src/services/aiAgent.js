@@ -13,7 +13,12 @@ import {
   parseDateFlexibleToMs
 } from "../utils/formatters";
 import { parseBibitSoaDeterministic, isBibitSoaText } from "../utils/bibitSoaParser";
-import { parseStockbitSoaDeterministic, isStockbitSoaText } from "../utils/stockbitSoaParser";
+import {
+  parseStockbitSoaDeterministic,
+  parseStockbitTaxReportDeterministic,
+  isStockbitSoaText,
+  isStockbitTaxReportText
+} from "../utils/stockbitSoaParser";
 import { computeBudgetAndBurnRate, NON_REAL_INCOME_CAT_IDS } from "../utils/budgetAnalytics";
 import { getTxSourceBadge, resolveTxAllocation } from "../utils/liveCashEngine";
 import {
@@ -887,7 +892,16 @@ export async function parseInvestmentSoaWithAI(
   onProgress
 ) {
   const isBibitDoc = isBibitSoaText(rawText);
-  const isStockbitDoc = !isBibitDoc && isStockbitSoaText(rawText);
+  const isTaxReportDoc = !isBibitDoc && isStockbitTaxReportText(rawText);
+  const isStockbitDoc = !isBibitDoc && !isTaxReportDoc && isStockbitSoaText(rawText);
+
+  if (isTaxReportDoc) {
+    if (onProgress) onProgress("Mendeteksi Tax Report Stockbit — mengekstrak dividen & crosscheck...");
+    const parsedTax = parseStockbitTaxReportDeterministic(rawText);
+    if (parsedTax) {
+      return parsedTax;
+    }
+  }
 
   if (isBibitDoc) {
     if (onProgress) onProgress("Mendeteksi SOA Bibit — parsing lokal instan...");

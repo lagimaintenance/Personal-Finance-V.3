@@ -113,15 +113,28 @@ export function normalizeStockTransactions(rawTransactions = []) {
 
     if (!desc && !cat) continue;
 
-    // 1. Dividend
+    // 1. Dividend (deduplicate semantic duplicates across Dividen Email, SOA Ref, and Tax Report)
     const mDiv = desc.match(/Dividend\s+([A-Z]{4})\b/i);
     if (mDiv || /dividen/i.test(cat)) {
-      const sym = mDiv ? mDiv[1].toUpperCase() : "";
-      const refM = desc.match(/Ref:\s*(\d+)/i);
+      const mTaxSym = !mDiv ? desc.match(/Tax\s+Report[^A-Z]*([A-Z]{4})\b/i) : null;
+      const sym = mDiv ? mDiv[1].toUpperCase() : mTaxSym ? mTaxSym[1].toUpperCase() : "";
+      const refM = desc.match(/Ref:\s*([A-Z0-9_-]+)/i);
       const sig = refM ? `DIV-REF-${refM[1]}` : `DIV-${dateDmy}-${sym}-${Math.round(amount)}`;
-      if (!seenDivSig.has(sig) && amount > 0) {
-        seenDivSig.add(sig);
-        dividends.push({ dateStr: dateDmy, dateDisplay, ts, periodKey, symbol: sym, amount, desc });
+      if (amount > 0 && !seenDivSig.has(sig)) {
+        const WEEK_MS = 7 * 86400000;
+        const semanticDup = dividends.find((d) => {
+          if (Math.abs(d.amount - amount) > 5) return false;
+          if (ts > 0 && d.ts > 0 && Math.abs(d.ts - ts) > WEEK_MS) return false;
+          if (ts === 0 && d.dateStr !== dateDmy) return false;
+          return d.symbol === sym || !d.symbol || !sym;
+        });
+        if (semanticDup) {
+          seenDivSig.add(sig);
+          if (!semanticDup.symbol && sym) semanticDup.symbol = sym;
+        } else {
+          seenDivSig.add(sig);
+          dividends.push({ dateStr: dateDmy, dateDisplay, ts, periodKey, symbol: sym, amount, desc });
+        }
       }
       continue;
     }
@@ -949,11 +962,22 @@ export function buildBehavioralAndAttributionAudit({
     });
   });
 
+  const dividendsByYearMap = new Map();
   dividends.forEach((d) => {
-    if (!d.symbol) return;
-    const a = ensureAttr(d.symbol);
+    const symKey = d.symbol || "LAINNYA";
+    const a = ensureAttr(symKey);
     a.dividendsRp += d.amount;
+    const ym = /^\d{4}-\d{2}$/.test(d.periodKey) ? d.periodKey.slice(0, 4) : "";
+    const dm = String(d.dateStr || "").match(/(20\d{2})$/);
+    const yr = ym || (dm ? dm[1] : "Lainnya");
+    const yEntry = dividendsByYearMap.get(yr) || { year: yr, totalRp: 0, count: 0 };
+    yEntry.totalRp += d.amount;
+    yEntry.count += 1;
+    dividendsByYearMap.set(yr, yEntry);
   });
+  const dividendsByYear = Array.from(dividendsByYearMap.values()).sort((a, b) =>
+    a.year.localeCompare(b.year)
+  );
   coupons.forEach((c) => {
     if (!c.symbol) return;
     const a = ensureAttr(c.symbol);
@@ -1056,6 +1080,7 @@ export function buildBehavioralAndAttributionAudit({
     totalPenalties,
     penaltyCount: penalties.length,
     totalDividends: totalDiv,
+    dividendsByYear,
     totalCoupons,
     totalPassiveIncome: totalDiv + totalCoupons,
     totalWins,

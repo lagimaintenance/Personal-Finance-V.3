@@ -28,6 +28,7 @@ import {
 } from "../utils/formatters";
 import { extractTextFromUploadedFile } from "../utils/pdfExtractor";
 import { parseInvestmentSoaWithAI } from "../services/aiAgent";
+import { crossCheckTaxReportDividends } from "../utils/stockbitSoaParser";
 import {
   normalizeStockTransactions,
   computeMonthlyXirrSeries,
@@ -620,7 +621,9 @@ export default function PortfolioTab({
           ? ` · ${r.spilloverSkippedCount} trx T+2 bulan lalu difilter`
           : "";
         setSoaStatus(
-          r.broker === "BIBIT"
+          r.isTaxReport
+            ? `Tax Report ${r.taxYear} (${r.taxDividends?.length || 0} dividen = ${formatRp(r.reportedDividendTotal)}) siap dicocokkan`
+            : r.broker === "BIBIT"
             ? `Bibit SOA (${r.period_str}) via ${r.parserEngine}: ${r.portfolioRows.length} reksa dana (saham anti-double)`
             : `Stockbit SOA (${r.period_str}) via ${r.parserEngine}: ${r.portfolioRows.length} posisi · ${r.transactionRows.length} aktivitas${spillNote}`
         );
@@ -662,6 +665,16 @@ export default function PortfolioTab({
     setSoaSaving(true);
     try {
       const payloads = soaPreviews.map((item) => {
+        if (item.isTaxReport) {
+          return {
+            broker: "STOCKBIT_TAX_REPORT",
+            isTaxReport: true,
+            period_str: item.period_str,
+            portfolioRows: [],
+            transactionRows: item.transactionRows || [],
+            cashflowRows: []
+          };
+        }
         const periodStr =
           soaPreviews.length === 1
             ? soaPeriodInput.trim() || item.period_str
@@ -713,7 +726,7 @@ export default function PortfolioTab({
       setSoaPreviews([]);
       setSoaStatus("");
       setSoaDrawerOpen(false);
-      if (lastSaved?.period_str) {
+      if (lastSaved?.period_str && !lastSaved?.isTaxReport) {
         setSelectedPeriodKey(getCanonicalPeriodKey(lastSaved.period_str));
       }
     } finally {
@@ -722,6 +735,10 @@ export default function PortfolioTab({
   }
 
   const singlePreview = soaPreviews.length === 1 ? soaPreviews[0] : null;
+  const singleTaxCrosscheck = useMemo(() => {
+    if (!singlePreview?.isTaxReport) return null;
+    return crossCheckTaxReportDividends(singlePreview, normalizedEvents.dividends);
+  }, [singlePreview, normalizedEvents.dividends]);
 
   return (
     <section className="page-section ed-canvas">
@@ -767,7 +784,7 @@ export default function PortfolioTab({
       {soaDrawerOpen && (
         <div className="ed-drawer">
           <div className="card-header">
-            <h3>Upload SOA Stockbit / Bibit (Rekonsiliasi Bulanan)</h3>
+            <h3>Upload SOA Stockbit / Bibit atau Tax Report Stockbit</h3>
           </div>
           <div className="grid-1-1">
             <div className="form-group">
@@ -845,24 +862,43 @@ export default function PortfolioTab({
                     </tr>
                   </thead>
                   <tbody>
-                    {soaPreviews.map((item, idx) => (
+                    {soaPreviews.map((item, idx) => {
+                      const batchTaxCk = item.isTaxReport
+                        ? crossCheckTaxReportDividends(item, normalizedEvents.dividends)
+                        : null;
+                      return (
                       <tr key={`${item.fileName}-${idx}`}>
                         <td>
-                          <span className="mono-badge">{item.broker}</span>{" "}
+                          <span className="mono-badge">{item.isTaxReport ? "TAX REPORT" : item.broker}</span>{" "}
                           <span className="muted">{item.parserEngine}</span>
                         </td>
                         <td>
-                          <strong>{item.period_str}</strong>
+                          <strong>{item.isTaxReport ? `Tahun Pajak ${item.taxYear}` : item.period_str}</strong>
                         </td>
-                        <td className="text-right num-cell">{item.portfolioRows.length}</td>
+                        <td className="text-right num-cell">{item.isTaxReport ? `${item.taxDividends?.length || 0} div` : item.portfolioRows.length}</td>
                         <td className="text-right num-cell">
-                          {item.transactionRows.length}
-                          {item.spilloverSkippedCount > 0 && (
-                            <span className="muted"> (−{item.spilloverSkippedCount} T+2)</span>
+                          {batchTaxCk ? (
+                            <span className={batchTaxCk.missingCount > 0 ? "text-warning" : "text-success"}>
+                              {batchTaxCk.matchedCount}/{batchTaxCk.rows.length} cocok
+                            </span>
+                          ) : (
+                            <>
+                              {item.transactionRows.length}
+                              {item.spilloverSkippedCount > 0 && (
+                                <span className="muted"> (−{item.spilloverSkippedCount} T+2)</span>
+                              )}
+                            </>
                           )}
                         </td>
                         <td className="text-right num-cell">
-                          <strong>{formatRp(item.summary.total_aset)}</strong>
+                          {batchTaxCk ? (
+                            <span>
+                              <strong>{formatCompactRp(batchTaxCk.officialTotal)}</strong>{" "}
+                              <span className="muted">(DB {formatCompactRp(batchTaxCk.dbTotalYear)})</span>
+                            </span>
+                          ) : (
+                            <strong>{formatRp(item.summary.total_aset)}</strong>
+                          )}
                         </td>
                         <td className="text-center">
                           <button
@@ -875,7 +911,8 @@ export default function PortfolioTab({
                           </button>
                         </td>
                       </tr>
-                    ))}
+                    );
+                    })}
                   </tbody>
                 </table>
               </div>
@@ -922,11 +959,31 @@ export default function PortfolioTab({
 
               <div className="card-header mt-2">
                 <span className="muted">
-                  <span className="mono-badge">{singlePreview.broker}</span>{" "}
-                  <strong>{soaPeriodInput || singlePreview.period_str}</strong> · Nilai:{" "}
-                  <strong>{formatRp(singlePreview.summary.total_aset)}</strong>
-                  {singlePreview.transactionRows.length > 0 &&
-                    ` · ${singlePreview.transactionRows.length} aktivitas pelengkap`}
+                  <span className="mono-badge">{singlePreview.isTaxReport ? "TAX REPORT" : singlePreview.broker}</span>{" "}
+                  <strong>{soaPeriodInput || singlePreview.period_str}</strong>
+                  {singlePreview.isTaxReport ? (
+                    <>
+                      {" "}· Dividen Resmi: <strong>{formatRp(singlePreview.reportedDividendTotal)}</strong>
+                      {singleTaxCrosscheck && (
+                        <>
+                          {" "}· Di DB {singleTaxCrosscheck.taxYear}:{" "}
+                          <strong>{formatRp(singleTaxCrosscheck.dbTotalYear)}</strong>{" "}
+                          ({singleTaxCrosscheck.deltaRp === 0
+                            ? "Cocok 100%"
+                            : singleTaxCrosscheck.missingCount > 0
+                            ? `${singleTaxCrosscheck.missingCount} belum masuk DB`
+                            : `Selisih ${formatRp(singleTaxCrosscheck.deltaRp)}`})
+                        </>
+                      )}
+                    </>
+                  ) : (
+                    <>
+                      {" "}· Nilai:{" "}
+                      <strong>{formatRp(singlePreview.summary.total_aset)}</strong>
+                      {singlePreview.transactionRows.length > 0 &&
+                        ` · ${singlePreview.transactionRows.length} aktivitas pelengkap`}
+                    </>
+                  )}
                   {singlePreview.broker === "STOCKBIT" &&
                     singlePreview.headerMeta &&
                     (singlePreview.headerMeta.cashAvail > 0 ||
@@ -960,12 +1017,50 @@ export default function PortfolioTab({
                     disabled={soaSaving}
                   >
                     <Check size={14} />
-                    <span>{soaSaving ? "Menyimpan..." : "Rekonsiliasi & Simpan"}</span>
+                    <span>
+                      {soaSaving
+                        ? "Menyimpan..."
+                        : singlePreview.isTaxReport
+                        ? `Tambahkan Dividen Kurang (${singleTaxCrosscheck?.missingCount || 0})`
+                        : "Rekonsiliasi & Simpan"}
+                    </span>
                   </button>
                 </div>
               </div>
 
-              <div className="table-responsive max-h-300">
+              {singlePreview.isTaxReport && singleTaxCrosscheck ? (
+                <div className="table-responsive max-h-300">
+                  <table className="data-table ed-table">
+                    <thead>
+                      <tr>
+                        <th>Tanggal Bayar</th>
+                        <th>Emiten</th>
+                        <th className="text-right">Lembar</th>
+                        <th className="text-right">Net Dividen</th>
+                        <th className="text-center">Status di Database</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {singleTaxCrosscheck.rows.map((tr) => (
+                        <tr key={tr.ref_no}>
+                          <td className="num-cell">{tr.date_str}</td>
+                          <td><strong>{tr.symbol}</strong></td>
+                          <td className="text-right num-cell">{tr.qty.toLocaleString("id-ID")}</td>
+                          <td className="text-right num-cell text-success">
+                            +{formatRpWhole(tr.amount)}
+                          </td>
+                          <td className="text-center">
+                            <span className={`rule-pill ${tr.status === "MATCHED" ? "rule-ok" : "rule-warn"}`}>
+                              {tr.status === "MATCHED" ? "Cocok di DB" : "Belum Ada"}
+                            </span>
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              ) : (
+                <div className="table-responsive max-h-300">
                 <table className="data-table ed-table">
                   <thead>
                     <tr>
@@ -1027,6 +1122,7 @@ export default function PortfolioTab({
                   </tbody>
                 </table>
               </div>
+              )}
             </div>
           )}
         </div>
@@ -1692,6 +1788,17 @@ export default function PortfolioTab({
 
         {attrOpen && (
           <div className="ed-disclosure-body">
+            {behavior.dividendsByYear?.length > 0 && (
+              <div className="pf-div-year-strip num-cell" aria-label="Rekap Dividen per Tahun">
+                <span className="muted">Dividen Saham Tercatat:</span>
+                {behavior.dividendsByYear.map((yr) => (
+                  <span key={yr.year} className="mono-badge">
+                    {yr.year} ({yr.count}×): <strong className="text-success">{formatRpWhole(yr.totalRp)}</strong>
+                  </span>
+                ))}
+                <span className="muted">· Total: <strong>{formatRpWhole(behavior.totalDividends)}</strong></span>
+              </div>
+            )}
             <div className="table-responsive max-h-300">
               <table className="data-table ed-table ed-table-sticky">
                 <thead>
