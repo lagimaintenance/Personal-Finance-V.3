@@ -3363,12 +3363,18 @@ function handleAiDailyNotify_(ss, payload) {
     '</div>'
   ].join("");
 
-  MailApp.sendEmail({
-    to: recipient,
-    subject: "[Personal Finance AI] " + title + " — Review Preview",
-    htmlBody: htmlBody,
-    body: title + "\n\n" + summary + "\n\nPreview: " + previewUrl + "\nApprove (Go Live): " + approveUrl + "\nReject (Eval Besok): " + rejectUrl
-  });
+  const subject = "[Personal Finance AI] " + title + " — Review Preview";
+  const textBody = title + "\n\n" + summary + "\n\nPreview: " + previewUrl + "\nApprove (Go Live): " + approveUrl + "\nReject (Eval Besok): " + rejectUrl;
+  try {
+    GmailApp.sendEmail(recipient, subject, textBody, { htmlBody: htmlBody });
+  } catch (gmailErr) {
+    MailApp.sendEmail({
+      to: recipient,
+      subject: subject,
+      htmlBody: htmlBody,
+      body: textBody
+    });
+  }
 
   return { status: "ok", message: "Email review terkirim ke " + recipient, preview_url: previewUrl };
 }
