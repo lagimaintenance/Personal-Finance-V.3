@@ -1,5 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import crypto from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import vm from "node:vm";
@@ -415,4 +416,32 @@ TOTAL 0 2,689,323`;
   const ck25 = crossCheckTaxReportDividends(p25, norm.dividends);
   assert.equal(ck25.deltaRp, 0);
   assert.equal(ck25.missingCount, 0);
+});
+
+test("Code.gs AI daily review HMAC signature validates branches, rejects expiry/tampering, and escapes HTML", () => {
+  const gsPath = path.resolve(process.cwd(), "backend/Code.gs");
+  const gsCode = fs.readFileSync(gsPath, "utf8");
+  const ctx = {
+    console,
+    Utilities: {
+      computeHmacSha256Signature: (msg, sec) => crypto.createHmac("sha256", sec).update(msg).digest(),
+      base64WebSafeEncode: (buf) => Buffer.from(buf).toString("base64").replace(/\+/g, "-").replace(/\//g, "_")
+    },
+    PropertiesService: { getScriptProperties: () => ({ getProperty: () => null }) }
+  };
+  const exported = vm.runInNewContext(
+    `${gsCode}\n({ computeAiReviewSignature_, verifyAiReviewSignature_, escapeHtmlText_ })`,
+    ctx
+  );
+
+  const secret = "test_secret_123";
+  const now = 1_797_000_000_000;
+  const futureExp = now + 86_400_000;
+  const sig = exported.computeAiReviewSignature_("ai/daily-2026-12-14", futureExp, secret);
+
+  assert.equal(exported.verifyAiReviewSignature_("ai/daily-2026-12-14", futureExp, sig, secret, now).ok, true);
+  assert.equal(exported.verifyAiReviewSignature_("ai/daily-2026-12-14", futureExp, `${sig}x`, secret, now).code, "INVALID_SIGNATURE");
+  assert.equal(exported.verifyAiReviewSignature_("ai/daily-2026-12-14", now - 1000, sig, secret, now).code, "EXPIRED");
+  assert.equal(exported.verifyAiReviewSignature_("main", futureExp, sig, secret, now).code, "INVALID_BRANCH");
+  assert.equal(exported.escapeHtmlText_("<script>alert('x')</script>"), "&lt;script&gt;alert(&#39;x&#39;)&lt;/script&gt;");
 });

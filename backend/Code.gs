@@ -21,7 +21,8 @@ const SHEET_NAMES = {
   CATEGORY: "CATEGORY",
   CATEGORY_RULES: "CATEGORY_RULES",
   MONTHLY_BUDGET: "MONTHLY_BUDGET",
-  SETTINGS: "SETTINGS"
+  SETTINGS: "SETTINGS",
+  AI_FEEDBACK: "AI_FEEDBACK"
 };
 
 const DEFAULT_CATEGORIES = [
@@ -88,7 +89,11 @@ function jsonResponse_(obj) {
     .setMimeType(ContentService.MimeType.JSON);
 }
 
-function doGet() {
+function doGet(e) {
+  const params = (e && e.parameter) || {};
+  if (params.action === "ai_review") {
+    return handleAiReviewGet_(params);
+  }
   return jsonResponse_({
     status: "ok",
     service: "Personal Finance v3.2.1 API (Full Quant IDX Desk)",
@@ -120,8 +125,10 @@ function doPost(e) {
     const payload = JSON.parse(raw);
     const action = payload.action || "getAll";
     const password = payload.password || "";
+    const webhookSecret = payload.webhook_secret || "";
+    const isWebhookAllowed = action === "ai_daily_notify" || action === "ai_get_feedback";
 
-    if (!checkAuth_(password)) {
+    if (!checkAuth_(password) && !(isWebhookAllowed && checkAiWebhookSecret_(webhookSecret))) {
       return jsonResponse_({ status: "error", code: "UNAUTHORIZED", message: "Password salah atau tidak valid." });
     }
 
@@ -338,6 +345,18 @@ function doPost(e) {
         return jsonResponse_({ status: "error", message: "period_str wajib diisi (contoh: Oktober 2026)." });
       }
       return jsonResponse_(upsertStockPeriodData_(ss, periodStr, payload));
+    }
+
+    if (action === "ai_save_github_config") {
+      return jsonResponse_(saveAiReviewConfig_(payload));
+    }
+
+    if (action === "ai_daily_notify") {
+      return jsonResponse_(handleAiDailyNotify_(ss, payload));
+    }
+
+    if (action === "ai_get_feedback") {
+      return jsonResponse_(handleAiGetFeedback_(ss));
     }
 
     return jsonResponse_({ status: "error", message: "Action tidak dikenali: " + action });
@@ -3141,4 +3160,368 @@ function clearContextSession_() {
     data: null,
     message: "Mode Jalan dinonaktifkan (kembali ke default Diri Sendiri)."
   };
+}
+
+// ==================== AI DAILY PREVIEW -> 1-CLICK APPROVE / REJECT WORKFLOW ====================
+const AI_GITHUB_REPO = "lagimaintenance/Personal-Finance-V.3";
+
+function getOrCreateAiReviewSecret_() {
+  const props = PropertiesService.getScriptProperties();
+  let secret = props.getProperty("AI_REVIEW_SECRET");
+  if (!secret) {
+    secret = Utilities.getUuid().replace(/-/g, "") + Utilities.getUuid().replace(/-/g, "");
+    props.setProperty("AI_REVIEW_SECRET", secret);
+  }
+  return secret;
+}
+
+function checkAiWebhookSecret_(candidate) {
+  if (!candidate) return false;
+  const saved = PropertiesService.getScriptProperties().getProperty("AI_WEBHOOK_SECRET");
+  if (!saved || !saved.trim()) return false;
+  return constantTimeEquals_(String(candidate).trim(), saved.trim());
+}
+
+function constantTimeEquals_(a, b) {
+  const s1 = String(a || "");
+  const s2 = String(b || "");
+  if (s1.length !== s2.length || !s1.length) return false;
+  let diff = 0;
+  for (let i = 0; i < s1.length; i++) {
+    diff |= s1.charCodeAt(i) ^ s2.charCodeAt(i);
+  }
+  return diff === 0;
+}
+
+function computeAiReviewSignature_(branch, expMs, secret) {
+  const raw = String(branch || "") + "|" + String(expMs || 0);
+  const bytes = Utilities.computeHmacSha256Signature(raw, String(secret || ""));
+  return Utilities.base64WebSafeEncode(bytes).replace(/=+$/, "");
+}
+
+function verifyAiReviewSignature_(branch, expStr, sig, secret, nowMs) {
+  const cleanBranch = String(branch || "").trim();
+  if (!/^ai\/[A-Za-z0-9._-]+$/.test(cleanBranch)) {
+    return { ok: false, code: "INVALID_BRANCH", message: "Nama branch tidak valid." };
+  }
+  const expMs = Number(expStr || 0);
+  const refNow = typeof nowMs === "number" ? nowMs : Date.now();
+  if (!isFinite(expMs) || expMs <= refNow) {
+    return { ok: false, code: "EXPIRED", message: "Tautan review sudah kedaluwarsa (> 7 hari)." };
+  }
+  const expected = computeAiReviewSignature_(cleanBranch, expMs, secret);
+  if (!constantTimeEquals_(sig, expected)) {
+    return { ok: false, code: "INVALID_SIGNATURE", message: "Tanda tangan tautan tidak valid." };
+  }
+  return { ok: true, branch: cleanBranch, expMs: expMs };
+}
+
+function escapeHtmlText_(str) {
+  return String(str || "")
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;")
+    .replace(/'/g, "&#39;");
+}
+
+function ensureAiFeedbackSheet_(ss) {
+  const headers = ["timestamp_ms", "date_str", "branch", "title", "preview_url", "status", "reason", "commit_sha"];
+  let sheet = ss.getSheetByName(SHEET_NAMES.AI_FEEDBACK);
+  if (!sheet) {
+    sheet = ss.insertSheet(SHEET_NAMES.AI_FEEDBACK);
+    sheet.appendRow(headers);
+  }
+  return sheet;
+}
+
+function upsertAiFeedbackRow_(ss, branch, patch) {
+  const sheet = ensureAiFeedbackSheet_(ss);
+  const nowMs = Date.now();
+  const dateStr = Utilities.formatDate(new Date(nowMs), "Asia/Jakarta", "yyyy-MM-dd HH:mm") + " WIB";
+  const lastRow = sheet.getLastRow();
+  if (lastRow >= 2) {
+    const vals = sheet.getRange(2, 1, lastRow - 1, 8).getValues();
+    for (let i = vals.length - 1; i >= 0; i--) {
+      if (String(vals[i][2] || "").trim() === branch) {
+        const rowNum = i + 2;
+        const cur = vals[i];
+        sheet.getRange(rowNum, 1, 1, 8).setValues([[
+          nowMs,
+          dateStr,
+          branch,
+          patch.title !== undefined ? String(patch.title) : String(cur[3] || ""),
+          patch.preview_url !== undefined ? String(patch.preview_url) : String(cur[4] || ""),
+          patch.status !== undefined ? String(patch.status) : String(cur[5] || "PENDING"),
+          patch.reason !== undefined ? String(patch.reason) : String(cur[6] || ""),
+          patch.commit_sha !== undefined ? String(patch.commit_sha) : String(cur[7] || "")
+        ]]);
+        return;
+      }
+    }
+  }
+  sheet.appendRow([
+    nowMs,
+    dateStr,
+    branch,
+    String(patch.title || ""),
+    String(patch.preview_url || ""),
+    String(patch.status || "PENDING"),
+    String(patch.reason || ""),
+    String(patch.commit_sha || "")
+  ]);
+}
+
+function saveAiReviewConfig_(payload) {
+  const props = PropertiesService.getScriptProperties();
+  if (payload.github_pat !== undefined) {
+    const pat = String(payload.github_pat || "").trim();
+    if (pat) props.setProperty("AI_GITHUB_PAT", pat);
+  }
+  if (payload.webhook_secret !== undefined) {
+    const wh = String(payload.webhook_secret || "").trim();
+    if (wh) props.setProperty("AI_WEBHOOK_SECRET", wh);
+  }
+  if (payload.owner_email !== undefined) {
+    const em = String(payload.owner_email || "").trim();
+    if (em) props.setProperty("AI_OWNER_EMAIL", em);
+  }
+  getOrCreateAiReviewSecret_();
+  return {
+    status: "ok",
+    message: "Konfigurasi AI Review & Approval tersimpan.",
+    hasGithubPat: Boolean(props.getProperty("AI_GITHUB_PAT")),
+    hasWebhookSecret: Boolean(props.getProperty("AI_WEBHOOK_SECRET"))
+  };
+}
+
+function getAiNotifyTargetEmail_(ss) {
+  const props = PropertiesService.getScriptProperties();
+  const saved = String(props.getProperty("AI_OWNER_EMAIL") || "").trim();
+  if (saved && saved.indexOf("@") !== -1) return saved;
+  try {
+    const eff = Session.getEffectiveUser().getEmail();
+    if (eff && eff.indexOf("@") !== -1) return eff;
+  } catch (_) {}
+  const cfg = typeof readSettings_ === "function" ? readSettings_(ss) : {};
+  if (cfg.owner_email && String(cfg.owner_email).indexOf("@") !== -1) return String(cfg.owner_email).trim();
+  return "rifqihasperi@gmail.com";
+}
+
+function handleAiDailyNotify_(ss, payload) {
+  const branch = String(payload.branch || "").trim();
+  if (!/^ai\/[A-Za-z0-9._-]+$/.test(branch)) {
+    return { status: "error", message: "Nama branch tidak valid untuk notifikasi AI." };
+  }
+  const title = String(payload.title || ("Perbaikan Harian " + branch)).trim();
+  const summary = String(payload.summary || "Pembaruan UI/UX & analitik otomatis terverifikasi build + unit test.").trim();
+  const previewUrl = String(payload.preview_url || "https://github.com/" + AI_GITHUB_REPO + "/tree/" + branch).trim();
+  const changedFiles = Array.isArray(payload.changed_files)
+    ? payload.changed_files.join(", ")
+    : String(payload.changed_files || "-");
+  const commitSha = String(payload.commit_sha || "").slice(0, 8);
+
+  const webAppUrl = String(payload.webapp_url || ScriptApp.getService().getUrl() || "").trim();
+  const secret = getOrCreateAiReviewSecret_();
+  const expMs = Date.now() + 7 * 86400 * 1000;
+  const sig = computeAiReviewSignature_(branch, expMs, secret);
+
+  const baseParams = "action=ai_review&branch=" + encodeURIComponent(branch) + "&exp=" + encodeURIComponent(String(expMs)) + "&sig=" + encodeURIComponent(sig);
+  const approveUrl = webAppUrl ? (webAppUrl + "?" + baseParams + "&mode=approve") : "";
+  const rejectUrl = webAppUrl ? (webAppUrl + "?" + baseParams + "&mode=reject") : "";
+
+  upsertAiFeedbackRow_(ss, branch, {
+    title: title,
+    preview_url: previewUrl,
+    status: "PENDING",
+    reason: "",
+    commit_sha: commitSha
+  });
+
+  const recipient = getAiNotifyTargetEmail_(ss);
+  const safeTitle = escapeHtmlText_(title);
+  const safeSummary = escapeHtmlText_(summary).replace(/\n/g, "<br>");
+  const safeFiles = escapeHtmlText_(changedFiles);
+  const safeBranch = escapeHtmlText_(branch);
+  const safePreview = escapeHtmlText_(previewUrl);
+
+  const htmlBody = [
+    '<div style="font-family:-apple-system,BlinkMacSystemFont,Segoe UI,Roboto,sans-serif;background:#0c0c0f;color:#e4e4e7;padding:24px;border-radius:14px;max-width:560px;margin:0 auto;border:1px solid #27272a">',
+    '<div style="font-size:12px;color:#10b981;font-weight:700;letter-spacing:0.06em;text-transform:uppercase;margin-bottom:6px">Daily Wealth Web Improver</div>',
+    '<h2 style="margin:0 0 10px 0;font-size:18px;color:#ffffff">' + safeTitle + '</h2>',
+    '<p style="margin:0 0 12px 0;font-size:13px;line-height:1.55;color:#d4d4d8">' + safeSummary + '</p>',
+    '<div style="font-size:12px;color:#a1a1aa;background:#18181b;padding:10px 12px;border-radius:8px;margin-bottom:18px">',
+    '<div><strong>Branch:</strong> ' + safeBranch + (commitSha ? ' (' + escapeHtmlText_(commitSha) + ')' : '') + '</div>',
+    '<div style="margin-top:4px"><strong>File:</strong> ' + safeFiles + '</div>',
+    '</div>',
+    '<div style="display:flex;flex-wrap:wrap;gap:10px;margin-bottom:14px">',
+    '<a href="' + safePreview + '" style="display:inline-block;padding:10px 16px;background:#27272a;color:#ffffff;text-decoration:none;border-radius:8px;font-weight:600;font-size:13px;border:1px solid #3f3f46">Buka Preview</a> ',
+    (approveUrl ? '<a href="' + escapeHtmlText_(approveUrl) + '" style="display:inline-block;padding:10px 16px;background:#10b981;color:#052e16;text-decoration:none;border-radius:8px;font-weight:700;font-size:13px">Approve (Go Live)</a> ' : ''),
+    (rejectUrl ? '<a href="' + escapeHtmlText_(rejectUrl) + '" style="display:inline-block;padding:10px 16px;background:#3f1d24;color:#fca5a5;text-decoration:none;border-radius:8px;font-weight:600;font-size:13px;border:1px solid #7f1d1d">Reject (Eval Besok)</a>' : ''),
+    '</div>',
+    '<div style="font-size:11px;color:#71717a">Approve akan langsung menggabungkan branch ke <code>main</code> &amp; deploy ke web utama (~30 detik). Reject akan mencatat alasanmu agar AI mengevaluasinya besok pukul 02:00 WIB.</div>',
+    '</div>'
+  ].join("");
+
+  MailApp.sendEmail({
+    to: recipient,
+    subject: "[Personal Finance AI] " + title + " — Review Preview",
+    htmlBody: htmlBody,
+    body: title + "\n\n" + summary + "\n\nPreview: " + previewUrl + "\nApprove (Go Live): " + approveUrl + "\nReject (Eval Besok): " + rejectUrl
+  });
+
+  return { status: "ok", message: "Email review terkirim ke " + recipient, preview_url: previewUrl };
+}
+
+function handleAiGetFeedback_(ss) {
+  const sheet = ensureAiFeedbackSheet_(ss);
+  const lastRow = sheet.getLastRow();
+  const rows = [];
+  if (lastRow >= 2) {
+    const start = Math.max(2, lastRow - 14);
+    const count = lastRow - start + 1;
+    const vals = sheet.getRange(start, 1, count, 8).getValues();
+    for (let i = vals.length - 1; i >= 0; i--) {
+      rows.push({
+        timestamp_ms: Number(vals[i][0]) || 0,
+        date_str: String(vals[i][1] || ""),
+        branch: String(vals[i][2] || ""),
+        title: String(vals[i][3] || ""),
+        preview_url: String(vals[i][4] || ""),
+        status: String(vals[i][5] || ""),
+        reason: String(vals[i][6] || ""),
+        commit_sha: String(vals[i][7] || "")
+      });
+    }
+  }
+  return { status: "ok", items: rows };
+}
+
+function renderAiReviewHtml_(heading, bodyHtml, isError) {
+  const accent = isError ? "#ef4444" : "#10b981";
+  const full = [
+    '<!doctype html><html lang="id"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">',
+    '<title>' + escapeHtmlText_(heading) + '</title></head>',
+    '<body style="margin:0;background:#0c0c0f;color:#e4e4e7;font-family:-apple-system,BlinkMacSystemFont,Segoe UI,Roboto,sans-serif;display:flex;min-height:100vh;align-items:center;justify-content:center;padding:20px">',
+    '<div style="width:100%;max-width:460px;background:#141418;border:1px solid #27272a;border-radius:16px;padding:24px">',
+    '<div style="font-size:11px;font-weight:700;letter-spacing:0.08em;text-transform:uppercase;color:' + accent + ';margin-bottom:8px">Personal Finance · AI Review</div>',
+    '<h2 style="margin:0 0 12px 0;font-size:19px;color:#ffffff">' + escapeHtmlText_(heading) + '</h2>',
+    bodyHtml,
+    '</div></body></html>'
+  ].join("");
+  return HtmlService.createHtmlOutput(full).setTitle(heading).setXFrameOptionsMode(HtmlService.XFrameOptionsMode.ALLOWALL);
+}
+
+function callGitHubApi_(path, method, bodyObj, pat) {
+  const opts = {
+    method: method || "get",
+    muteHttpExceptions: true,
+    headers: {
+      Authorization: "Bearer " + pat,
+      Accept: "application/vnd.github+json",
+      "X-GitHub-Api-Version": "2022-11-28"
+    }
+  };
+  if (bodyObj) {
+    opts.contentType = "application/json";
+    opts.payload = JSON.stringify(bodyObj);
+  }
+  const resp = UrlFetchApp.fetch("https://api.github.com" + path, opts);
+  const code = resp.getResponseCode();
+  let json = null;
+  try { json = JSON.parse(resp.getContentText() || "{}"); } catch (_) {}
+  return { code: code, body: json, raw: resp.getContentText() };
+}
+
+function handleAiReviewGet_(params) {
+  const secret = getOrCreateAiReviewSecret_();
+  const check = verifyAiReviewSignature_(params.branch, params.exp, params.sig, secret);
+  if (!check.ok) {
+    return renderAiReviewHtml_("Tautan Tidak Valid", '<p style="color:#fca5a5">' + escapeHtmlText_(check.message) + '</p>', true);
+  }
+
+  const ss = getAppSpreadsheet_();
+  const branch = check.branch;
+  const mode = String(params.mode || "").trim();
+  const pat = String(PropertiesService.getScriptProperties().getProperty("AI_GITHUB_PAT") || "").trim();
+
+  if (mode === "approve") {
+    if (!pat) {
+      return renderAiReviewHtml_(
+        "Token GitHub Belum Diset",
+        '<p style="color:#d4d4d8;font-size:13px;line-height:1.5">Isi Script Property <code>AI_GITHUB_PAT</code> di Google Apps Script terlebih dahulu, atau merge manual lewat GitHub PR.</p>',
+        true
+      );
+    }
+
+    // Merge PR if open, otherwise merge branch -> main directly via GitHub REST API
+    const prs = callGitHubApi_("/repos/" + AI_GITHUB_REPO + "/pulls?state=open&head=lagimaintenance:" + encodeURIComponent(branch), "get", null, pat);
+    let mergeResult = null;
+    if (prs.code === 200 && Array.isArray(prs.body) && prs.body.length > 0) {
+      mergeResult = callGitHubApi_(
+        "/repos/" + AI_GITHUB_REPO + "/pulls/" + prs.body[0].number + "/merge",
+        "put",
+        { merge_method: "squash", commit_title: "Merge AI daily improvement (" + branch + ")" },
+        pat
+      );
+    } else {
+      mergeResult = callGitHubApi_(
+        "/repos/" + AI_GITHUB_REPO + "/merges",
+        "post",
+        { base: "main", head: branch, commit_message: "Merge AI daily improvement (" + branch + ")" },
+        pat
+      );
+    }
+
+    if (mergeResult.code < 200 || mergeResult.code >= 300) {
+      const errMsg = (mergeResult.body && mergeResult.body.message) || ("HTTP " + mergeResult.code);
+      return renderAiReviewHtml_("Gagal Go Live", '<p style="color:#fca5a5;font-size:13px">GitHub merge gagal: ' + escapeHtmlText_(errMsg) + '</p>', true);
+    }
+
+    // Clean up temporary feature branch
+    callGitHubApi_("/repos/" + AI_GITHUB_REPO + "/git/refs/heads/" + encodeURIComponent(branch), "delete", null, pat);
+    upsertAiFeedbackRow_(ss, branch, { status: "APPROVED", reason: "Approved via Email" });
+
+    return renderAiReviewHtml_(
+      "Berhasil Go Live!",
+      '<p style="color:#d4d4d8;font-size:13px;line-height:1.55">Branch <code>' + escapeHtmlText_(branch) + '</code> sudah di-merge ke <code>main</code>. Web utama sedang di-deploy (~30 detik).</p>' +
+      '<p style="margin-top:18px"><a href="https://personalfinance-2980b.web.app/" style="display:inline-block;padding:10px 16px;background:#10b981;color:#052e16;text-decoration:none;border-radius:8px;font-weight:700;font-size:13px">Buka Web Utama →</a></p>',
+      false
+    );
+  }
+
+  if (mode === "submit_reject") {
+    const reason = String(params.reason || "Ditolak tanpa catatan tambahan").trim().slice(0, 300);
+    if (pat) {
+      const prs = callGitHubApi_("/repos/" + AI_GITHUB_REPO + "/pulls?state=open&head=lagimaintenance:" + encodeURIComponent(branch), "get", null, pat);
+      if (prs.code === 200 && Array.isArray(prs.body) && prs.body.length > 0) {
+        callGitHubApi_("/repos/" + AI_GITHUB_REPO + "/pulls/" + prs.body[0].number, "patch", { state: "closed" }, pat);
+      }
+      callGitHubApi_("/repos/" + AI_GITHUB_REPO + "/git/refs/heads/" + encodeURIComponent(branch), "delete", null, pat);
+    }
+    upsertAiFeedbackRow_(ss, branch, { status: "REJECTED", reason: reason });
+
+    return renderAiReviewHtml_(
+      "Ditolak & Dicatat untuk Evaluasi Besok",
+      '<p style="color:#d4d4d8;font-size:13px;line-height:1.55">Branch <code>' + escapeHtmlText_(branch) + '</code> dibatalkan. Catatan kamu ("<strong>' + escapeHtmlText_(reason) + '</strong>") sudah tersimpan di Sheet <code>AI_FEEDBACK</code> agar AI mengevaluasinya besok pukul 02:00 WIB.</p>',
+      false
+    );
+  }
+
+  // Default: mode === "reject" -> show concise 1-tap feedback form
+  const webAppUrl = ScriptApp.getService().getUrl();
+  const formHtml = [
+    '<p style="color:#a1a1aa;font-size:13px;margin:0 0 14px 0">Branch: <code>' + escapeHtmlText_(branch) + '</code></p>',
+    '<form method="get" action="' + escapeHtmlText_(webAppUrl) + '" style="display:flex;flex-direction:column;gap:12px">',
+    '<input type="hidden" name="action" value="ai_review">',
+    '<input type="hidden" name="mode" value="submit_reject">',
+    '<input type="hidden" name="branch" value="' + escapeHtmlText_(branch) + '">',
+    '<input type="hidden" name="exp" value="' + escapeHtmlText_(params.exp) + '">',
+    '<input type="hidden" name="sig" value="' + escapeHtmlText_(params.sig) + '">',
+    '<label style="font-size:12px;color:#d4d4d8">Kenapa ditolak? (supaya besok AI lebih tepat sasaran)</label>',
+    '<input type="text" name="reason" placeholder="Contoh: UI terlalu ramai / kurang penting / ada bug..." style="padding:10px 12px;border-radius:8px;border:1px solid #3f3f46;background:#0c0c0f;color:#ffffff;font-size:13px" required>',
+    '<button type="submit" style="padding:10px 16px;border-radius:8px;border:none;background:#ef4444;color:#ffffff;font-weight:700;font-size:13px;cursor:pointer">Kirim Evaluasi &amp; Tutup Branch</button>',
+    '</form>'
+  ].join("");
+  return renderAiReviewHtml_("Tolak & Evaluasi Besok", formHtml, false);
 }

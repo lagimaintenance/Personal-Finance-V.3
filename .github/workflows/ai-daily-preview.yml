@@ -1,0 +1,66 @@
+name: AI Daily Preview & Email Notification
+
+on:
+  push:
+    branches:
+      - 'ai/daily-*'
+
+permissions:
+  contents: read
+  checks: write
+  pull-requests: write
+
+jobs:
+  preview_and_notify:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 2
+
+      - name: Install dependencies & verify
+        run: npm install --legacy-peer-deps && npm run check && npm run build
+
+      - name: Deploy Firebase Preview Channel
+        id: preview
+        uses: FirebaseExtended/action-hosting-deploy@v0
+        with:
+          repoToken: ${{ secrets.GITHUB_TOKEN }}
+          firebaseServiceAccount: ${{ secrets.FIREBASE_SERVICE_ACCOUNT_PERSONALFINANCE_2980B }}
+          channelId: ai-daily-preview
+          expires: 7d
+          projectId: personalfinance-2980b
+
+      - name: Send Email Notification (Preview + Approve/Reject)
+        if: ${{ secrets.GAS_WEBAPP_URL != '' && secrets.GAS_WEBHOOK_SECRET != '' }}
+        env:
+          PREVIEW_URL: ${{ steps.preview.outputs.details_url }}
+          BRANCH_NAME: ${{ github.ref_name }}
+          COMMIT_SHA: ${{ github.sha }}
+          GAS_WEBAPP_URL: ${{ secrets.GAS_WEBAPP_URL }}
+          GAS_WEBHOOK_SECRET: ${{ secrets.GAS_WEBHOOK_SECRET }}
+        run: |
+          export COMMIT_MSG="$(git log -1 --pretty=%B)"
+          export CHANGED_FILES="$(git diff-tree --no-commit-id --name-only -r HEAD | paste -sd ', ' -)"
+          node -e '
+            const payload = {
+              action: "ai_daily_notify",
+              webhook_secret: process.env.GAS_WEBHOOK_SECRET,
+              branch: process.env.BRANCH_NAME,
+              commit_sha: process.env.COMMIT_SHA,
+              title: (process.env.COMMIT_MSG || "").split("\n")[0] || process.env.BRANCH_NAME,
+              summary: process.env.COMMIT_MSG || "",
+              changed_files: process.env.CHANGED_FILES || "-",
+              preview_url: process.env.PREVIEW_URL || "",
+              webapp_url: process.env.GAS_WEBAPP_URL
+            };
+            fetch(process.env.GAS_WEBAPP_URL, {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify(payload),
+              redirect: "follow"
+            }).then(async r => {
+              const txt = await r.text();
+              console.log("GAS notify response:", r.status, txt);
+            });
+          '
