@@ -1,4 +1,5 @@
-import React, { useMemo, useState } from "react";
+import React, { useMemo, useRef, useState } from "react";
+import { ArrowUpRight, X } from "lucide-react";
 import { formatRpWhole, formatCompactRp } from "../utils/formatters";
 import { playSoftClick } from "../utils/soundFx";
 
@@ -12,7 +13,7 @@ function computeSankeyGeometry(sankeyData) {
   const cols = sankeyData?.columns || [[], [], []];
   const links = sankeyData?.links || [];
   const totalFlow = sankeyData?.totalFlow || 0;
-  if (totalFlow <= 0) return { nodes: [], paths: [] };
+  if (totalFlow <= 0) return { nodes: [], paths: [], adjByNode: new Map() };
 
   const colXs = [10, Math.round(SVG_WIDTH / 2 - NODE_WIDTH / 2), SVG_WIDTH - 10 - NODE_WIDTH];
   const usableH = SVG_HEIGHT - PAD_Y * 2;
@@ -49,18 +50,27 @@ function computeSankeyGeometry(sankeyData) {
     });
   });
 
+  const srcOutTotals = new Map();
+  const dstInTotals = new Map();
+  const adjByNode = new Map();
+
+  links.forEach((lk) => {
+    srcOutTotals.set(lk.source, (srcOutTotals.get(lk.source) || 0) + lk.amount);
+    dstInTotals.set(lk.target, (dstInTotals.get(lk.target) || 0) + lk.amount);
+    if (!adjByNode.has(lk.source)) adjByNode.set(lk.source, new Set([lk.source]));
+    if (!adjByNode.has(lk.target)) adjByNode.set(lk.target, new Set([lk.target]));
+    adjByNode.get(lk.source).add(lk.target);
+    adjByNode.get(lk.target).add(lk.source);
+  });
+
   const paths = [];
   links.forEach((lk) => {
     const src = nodeMap.get(lk.source);
     const dst = nodeMap.get(lk.target);
     if (!src || !dst) return;
 
-    const srcTotalOut = links
-      .filter((x) => x.source === src.id)
-      .reduce((a, b) => a + b.amount, 0);
-    const dstTotalIn = links
-      .filter((x) => x.target === dst.id)
-      .reduce((a, b) => a + b.amount, 0);
+    const srcTotalOut = srcOutTotals.get(src.id) || 0;
+    const dstTotalIn = dstInTotals.get(dst.id) || 0;
 
     const hSrc = srcTotalOut > 0 ? (lk.amount / srcTotalOut) * src.h : 2;
     const hDst = dstTotalIn > 0 ? (lk.amount / dstTotalIn) * dst.h : 2;
@@ -89,21 +99,31 @@ function computeSankeyGeometry(sankeyData) {
       ...lk,
       sourceLabel: src.label,
       targetLabel: dst.label,
+      targetCategoryId: dst.categoryId || null,
       d
     });
   });
 
-  return { nodes, paths };
+  return { nodes, paths, adjByNode };
 }
 
-export default function CashflowSankey({
+function CashflowSankey({
   sankeyData,
   mask = (s) => s,
   onSelectCategory
 }) {
-  const [hoverTarget, setHoverTarget] = useState(null); // { type: 'node'|'link', id, label, amount, pct, sub }
+  const [hoverTarget, setHoverTarget] = useState(null); // { type: 'node'|'link', id, label, amount, pct, categoryId, pinned }
+  const lastPointerTypeRef = useRef("mouse");
 
   const geom = useMemo(() => computeSankeyGeometry(sankeyData), [sankeyData]);
+
+  // Top clickable nodes for effortless mobile tapping
+  const quickTapNodes = useMemo(() => {
+    if (!geom.nodes.length) return [];
+    const rightNodes = geom.nodes.filter((n) => n.colIdx === 2 && n.amount > 0);
+    const midNodes = geom.nodes.filter((n) => n.colIdx === 1 && n.amount > 0);
+    return [...midNodes, ...rightNodes].slice(0, 7);
+  }, [geom.nodes]);
 
   if (!sankeyData || sankeyData.totalFlow <= 0 || !geom.nodes.length) {
     return (
@@ -112,6 +132,17 @@ export default function CashflowSankey({
       </div>
     );
   }
+
+  function setHoverSafe(next) {
+    setHoverTarget((prev) => {
+      if (prev?.pinned && next && next.id !== prev.id && !next.pinned) return prev;
+      if (prev?.id === next?.id && prev?.pinned === next?.pinned) return prev;
+      return next;
+    });
+  }
+
+  const adjSet =
+    hoverTarget?.type === "node" ? geom.adjByNode.get(hoverTarget.id) || null : null;
 
   const isLinkHighlighted = (lk) => {
     if (!hoverTarget) return true;
@@ -123,40 +154,109 @@ export default function CashflowSankey({
     if (!hoverTarget) return true;
     if (hoverTarget.type === "node") {
       if (nd.id === hoverTarget.id) return true;
-      return geom.paths.some(
-        (p) =>
-          (p.source === hoverTarget.id && p.target === nd.id) ||
-          (p.target === hoverTarget.id && p.source === nd.id)
-      );
+      return adjSet ? adjSet.has(nd.id) : false;
     }
     return hoverTarget.source === nd.id || hoverTarget.target === nd.id;
   };
 
+  function handleNodeInteraction(nd) {
+    playSoftClick();
+    const isTouch = lastPointerTypeRef.current === "touch" || lastPointerTypeRef.current === "pen";
+    const canClickCat = Boolean(nd.categoryId && onSelectCategory);
+
+    if (canClickCat && !isTouch) {
+      onSelectCategory(nd.categoryId);
+      return;
+    }
+
+    // On touch/tap: 1st tap previews Rupiah detail + shows "Lihat Transaksi" pill; 2nd tap navigates (if category) or clears
+    if (hoverTarget?.id === nd.id && hoverTarget?.pinned) {
+      if (canClickCat) {
+        onSelectCategory(nd.categoryId);
+      } else {
+        setHoverTarget(null);
+      }
+      return;
+    }
+
+    setHoverTarget({
+      type: "node",
+      id: nd.id,
+      label: nd.label,
+      amount: nd.amount,
+      pct: nd.pct,
+      categoryId: nd.categoryId || null,
+      pinned: true
+    });
+  }
+
+  const activeCategoryId =
+    hoverTarget?.categoryId ||
+    (hoverTarget?.type === "link" ? hoverTarget.targetCategoryId : null);
+
   return (
-    <div className="sankey-wrap" data-testid="cashflow-sankey">
+    <div
+      className="sankey-wrap"
+      data-testid="cashflow-sankey"
+      onPointerDown={(e) => {
+        lastPointerTypeRef.current = e.pointerType || "mouse";
+      }}
+    >
       <div className="sankey-readout num-cell" aria-live="polite">
         {hoverTarget ? (
-          <>
-            <span className="sankey-readout-title">{hoverTarget.label}</span>
-            <span className="sankey-readout-val">
-              <strong>{mask(formatRpWhole(hoverTarget.amount))}</strong>
-              <span className="muted"> · {hoverTarget.pct.toFixed(1)}% dari aliran</span>
+          <div className="sankey-readout-active">
+            <span className="sankey-readout-main">
+              <strong className="sankey-readout-title">{hoverTarget.label}</strong>
+              <span className="sankey-readout-val">
+                <strong>{mask(formatRpWhole(hoverTarget.amount))}</strong>
+                <span className="muted"> · {hoverTarget.pct.toFixed(1)}%</span>
+              </span>
             </span>
-          </>
+            <span className="sankey-readout-actions">
+              {activeCategoryId && onSelectCategory && (
+                <button
+                  type="button"
+                  className="sankey-jump-btn"
+                  onClick={() => {
+                    playSoftClick();
+                    onSelectCategory(activeCategoryId);
+                  }}
+                >
+                  <span>Transaksi</span>
+                  <ArrowUpRight size={12} />
+                </button>
+              )}
+              {hoverTarget.pinned && (
+                <button
+                  type="button"
+                  className="sankey-clear-btn"
+                  onClick={() => setHoverTarget(null)}
+                  aria-label="Reset pilihan"
+                >
+                  <X size={12} />
+                </button>
+              )}
+            </span>
+          </div>
         ) : (
-          <>
-            <span className="muted">Arahkan kursor atau sentuh aliran untuk detail Rupiah</span>
+          <div className="sankey-readout-idle">
+            <span className="muted sankey-hint-text">Arahkan / ketuk aliran</span>
             <span className="sankey-readout-val">
               <span>Masuk </span>
               <strong className="text-success">{mask(formatCompactRp(sankeyData.totalIncome))}</strong>
               <span className="muted"> · Keluar </span>
               <strong>{mask(formatCompactRp(sankeyData.totalExpense))}</strong>
             </span>
-          </>
+          </div>
         )}
       </div>
 
-      <div className="sankey-svg-shell">
+      <div
+        className="sankey-svg-shell"
+        onMouseLeave={() => {
+          setHoverTarget((prev) => (prev?.pinned ? prev : null));
+        }}
+      >
         <svg
           viewBox={`0 0 ${SVG_WIDTH} ${SVG_HEIGHT}`}
           className="sankey-svg"
@@ -175,30 +275,33 @@ export default function CashflowSankey({
                     hoverTarget ? (active ? "is-active" : "is-dim") : ""
                   }`}
                   onMouseEnter={() =>
-                    setHoverTarget({
+                    setHoverSafe({
                       type: "link",
                       id: lk.id,
                       source: lk.source,
                       target: lk.target,
+                      targetCategoryId: lk.targetCategoryId,
                       label: `${lk.sourceLabel} → ${lk.targetLabel}`,
                       amount: lk.amount,
-                      pct: lk.pct
+                      pct: lk.pct,
+                      pinned: false
                     })
                   }
-                  onMouseLeave={() => setHoverTarget(null)}
                   onClick={() => {
                     playSoftClick();
                     setHoverTarget((prev) =>
-                      prev?.id === lk.id
+                      prev?.id === lk.id && prev?.pinned
                         ? null
                         : {
                             type: "link",
                             id: lk.id,
                             source: lk.source,
                             target: lk.target,
+                            targetCategoryId: lk.targetCategoryId,
                             label: `${lk.sourceLabel} → ${lk.targetLabel}`,
                             amount: lk.amount,
-                            pct: lk.pct
+                            pct: lk.pct,
+                            pinned: true
                           }
                     );
                   }}
@@ -207,7 +310,7 @@ export default function CashflowSankey({
             })}
           </g>
 
-          {/* Column Nodes + Inline Labels */}
+          {/* Column Nodes + Inline Labels (with generous invisible touch/mouse hitboxes) */}
           <g>
             {geom.nodes.map((nd) => {
               const active = isNodeHighlighted(nd);
@@ -217,6 +320,8 @@ export default function CashflowSankey({
               const anchor = isLeft ? "start" : isRight ? "end" : "middle";
               const labelY = nd.y + nd.h / 2;
               const canClickCat = Boolean(nd.categoryId && onSelectCategory);
+              const hitX = isLeft ? Math.max(0, nd.x - 8) : isRight ? nd.x - 42 : nd.x - 28;
+              const hitW = isLeft ? 64 : isRight ? 62 : 66;
 
               return (
                 <g
@@ -225,34 +330,25 @@ export default function CashflowSankey({
                     canClickCat ? "is-clickable" : ""
                   }`}
                   onMouseEnter={() =>
-                    setHoverTarget({
+                    setHoverSafe({
                       type: "node",
                       id: nd.id,
                       label: nd.label,
                       amount: nd.amount,
-                      pct: nd.pct
+                      pct: nd.pct,
+                      categoryId: nd.categoryId || null,
+                      pinned: false
                     })
                   }
-                  onMouseLeave={() => setHoverTarget(null)}
-                  onClick={() => {
-                    playSoftClick();
-                    if (canClickCat) {
-                      onSelectCategory(nd.categoryId);
-                    } else {
-                      setHoverTarget((prev) =>
-                        prev?.id === nd.id
-                          ? null
-                          : {
-                              type: "node",
-                              id: nd.id,
-                              label: nd.label,
-                              amount: nd.amount,
-                              pct: nd.pct
-                            }
-                      );
-                    }
-                  }}
+                  onClick={() => handleNodeInteraction(nd)}
                 >
+                  <rect
+                    x={hitX}
+                    y={Math.max(0, nd.y - 3)}
+                    width={hitW}
+                    height={nd.h + 6}
+                    fill="transparent"
+                  />
                   <rect
                     x={nd.x}
                     y={nd.y}
@@ -290,6 +386,42 @@ export default function CashflowSankey({
         </svg>
       </div>
 
+      {/* Swipeable Touch-Friendly Flow Chips (great for mobile thumbs & quick filtering) */}
+      {quickTapNodes.length > 0 && (
+        <div className="sankey-quick-chips" role="list" aria-label="Pilih pos arus kas">
+          {quickTapNodes.map((nd) => {
+            const isSelected = hoverTarget?.id === nd.id;
+            return (
+              <button
+                key={`chip-${nd.id}`}
+                type="button"
+                className={`sankey-qchip ${isSelected ? "is-active" : ""}`}
+                onClick={() => {
+                  playSoftClick();
+                  setHoverTarget((prev) =>
+                    prev?.id === nd.id && prev?.pinned
+                      ? null
+                      : {
+                          type: "node",
+                          id: nd.id,
+                          label: nd.label,
+                          amount: nd.amount,
+                          pct: nd.pct,
+                          categoryId: nd.categoryId || null,
+                          pinned: true
+                        }
+                  );
+                }}
+              >
+                <i className={`sankey-leg-dot kind-${nd.kind}`} />
+                <span>{nd.label}</span>
+                <strong className="num-cell">{mask(formatCompactRp(nd.amount))}</strong>
+              </button>
+            );
+          })}
+        </div>
+      )}
+
       <div className="ov-twin-foot sankey-foot">
         <div className="sankey-legend" aria-hidden="true">
           <span className="sankey-leg-item">
@@ -309,8 +441,10 @@ export default function CashflowSankey({
             <span>Konsumsi</span>
           </span>
         </div>
-        <span className="muted">Klik kategori untuk transaksi</span>
+        <span className="muted">Ketuk pos untuk detail</span>
       </div>
     </div>
   );
 }
+
+export default React.memo(CashflowSankey);

@@ -817,6 +817,12 @@ export default function OverviewTab({
     (Number(saldoBca) || 0) + (Number(cashRdn) || 0) - (Number(tagihanCc) || 0);
 
   const cashEditorRef = useRef(null);
+  const sankeySectionRef = useRef(null);
+
+  function scrollToSankey() {
+    playSoftClick();
+    sankeySectionRef.current?.scrollIntoView({ behavior: "smooth", block: "start" });
+  }
 
   function openLiquidityEditor() {
     playSoftClick();
@@ -1431,11 +1437,16 @@ export default function OverviewTab({
           </div>
 
           {/* Arus Kas */}
-          <div className="ov-kpi-tile">
+          <button
+            type="button"
+            className="ov-kpi-tile ed-metric-link"
+            onClick={scrollToSankey}
+            title="Lihat peta aliran Arus Kas"
+          >
             <div className="ed-metric-top">
               <span className="ed-lbl">Arus Kas</span>
               <span className="ed-lbl-muted num-cell" title={`Savings rate: ${metrics.savingsRate}%`}>
-                {metrics.savingsRateDisplay}
+                {metrics.savingsRateDisplay} ↘
               </span>
             </div>
             <div className={`ed-val num-cell ${metrics.net >= 0 ? "text-success" : "text-danger"}`}>
@@ -1451,7 +1462,7 @@ export default function OverviewTab({
               ↑ {mask(formatCompactRp(metrics.realIncome))} · ↓ {mask(formatCompactRp(metrics.konsumsiExpense))}
               {metrics.investExpense > 0 ? ` · Inv ${mask(formatCompactRp(metrics.investExpense))}` : ""}
             </div>
-          </div>
+          </button>
 
           {/* Investasi */}
           <button
@@ -1717,7 +1728,7 @@ export default function OverviewTab({
 
         <div className="ov-twin-grid">
           {/* Twin 1: Arus Kas Sankey Flow */}
-          <section className="ov-twin-card" aria-label="Diagram Aliran Arus Kas">
+          <section className="ov-twin-card" ref={sankeySectionRef} aria-label="Diagram Aliran Arus Kas">
             <div className="ov-twin-head">
               <div className="ov-twin-title-wrap">
                 <h3>Arus Kas</h3>
