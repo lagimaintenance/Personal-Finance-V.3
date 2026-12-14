@@ -110,10 +110,10 @@ export default function Topbar({
           <div className="topbar-actions">
             <button
               type="button"
-              className={`icon-btn ${activeTab === "assistant" ? "active-ai-nav" : ""}`}
+              className="icon-btn"
               onClick={onOpenAi}
-              title="AI Wealth Assistant"
-              aria-label="AI Wealth Assistant"
+              title="AI Agent"
+              aria-label="AI Agent"
             >
               <Sparkles size={15} />
             </button>

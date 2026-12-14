@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useCallback, useMemo, useRef } from "react";
 import { AnimatePresence, motion } from "motion/react";
-import { LayoutGrid, ArrowLeftRight, TrendingUp, Activity, Sparkles } from "lucide-react";
+import { LayoutGrid, ArrowLeftRight, TrendingUp } from "lucide-react";
 import { STORAGE_KEYS } from "./config";
 import {
   getSavedCredentials,
@@ -21,10 +21,8 @@ import { isSoundEnabled, setSoundEnabled, playSoftClick } from "./utils/soundFx"
 import LoginOverlay from "./components/LoginOverlay";
 import Topbar from "./components/Topbar";
 import OverviewTab from "./components/OverviewTab";
-import BehaviorTab from "./components/BehaviorTab";
 import TransactionsTab from "./components/TransactionsTab";
 import PortfolioTab from "./components/PortfolioTab";
-import AiWealthTab from "./components/AiWealthTab";
 import BackupModal from "./components/BackupModal";
 import AiChatWidget from "./components/AiChatWidget";
 import { resetSesiAgen } from "./services/aiAgent";
@@ -32,10 +30,8 @@ import Toast from "./components/Toast";
 
 const TABS = [
   { id: "overview", label: "Ringkasan", icon: LayoutGrid },
-  { id: "behavior", label: "Perilaku", icon: Activity },
-  { id: "portfolio", label: "Portofolio", icon: TrendingUp },
-  { id: "assistant", label: "AI Wealth", icon: Sparkles },
-  { id: "transactions", label: "Data", icon: ArrowLeftRight }
+  { id: "transactions", label: "Transaksi", icon: ArrowLeftRight },
+  { id: "portfolio", label: "Investasi", icon: TrendingUp }
 ];
 
 export default function App() {
@@ -46,8 +42,6 @@ export default function App() {
   const [demoMode, setDemoMode] = useState(false);
   const [activeTab, setActiveTab] = useState("overview");
   const [openBudgetOnTx, setOpenBudgetOnTx] = useState(false);
-  const [txInitialWorkspace, setTxInitialWorkspace] = useState("");
-  const [aiWealthView, setAiWealthView] = useState("advisor");
   const [txInitialFilter, setTxInitialFilter] = useState(null);
   const [aiOpen, setAiOpen] = useState(false);
   const [backupOpen, setBackupOpen] = useState(false);
@@ -1134,9 +1128,7 @@ export default function App() {
         onLogout={handleLogout}
         onOpenAi={() => {
           playSoftClick();
-          setZenLocked(false);
-          setAiWealthView("advisor");
-          setActiveTab("assistant");
+          setAiOpen(true);
         }}
       />
 
@@ -1196,77 +1188,9 @@ export default function App() {
                   setZenLocked(false);
                   setActiveTab("portfolio");
                 }}
-                onNavigateToBehavior={() => {
-                  setZenLocked(false);
-                  setActiveTab("behavior");
-                }}
-                onNavigateToAssistant={(view = "advisor") => {
-                  setZenLocked(false);
-                  setAiWealthView(view);
-                  setActiveTab("assistant");
-                }}
-              />
-            </motion.div>
-          )}
-
-          {activeTab === "behavior" && (
-            <motion.div
-              key="tab-behavior"
-              initial={{ opacity: 0, y: 8 }}
-              animate={{ opacity: 1, y: 0 }}
-              exit={{ opacity: 0, y: -6 }}
-              transition={{ duration: 0.18, ease: [0.16, 1, 0.3, 1] }}
-            >
-              <BehaviorTab
-                transactions={transactions}
-                categories={categories}
-                cashPosition={effectiveCashPosition}
-                monthlyBudgets={monthlyBudgets}
-                budgetConfig={budgetConfig}
-                stockPortfolio={stockPortfolio}
-                mutualFunds={mutualFunds}
-                selectedMonth={selectedOverviewMonth}
-                onSelectMonth={setSelectedOverviewMonth}
-                theme={theme}
-                isMasked={effectiveZenLocked}
-                onNavigateToTransactions={(filterObj) => {
-                  setZenLocked(false);
-                  if (filterObj && typeof filterObj === "object") {
-                    setTxInitialFilter({
-                      month: filterObj.month ?? "all",
-                      date: filterObj.date ?? "",
-                      categoryId: filterObj.categoryId ?? "all",
-                      source: filterObj.source ?? "all",
-                      allocation: filterObj.allocation ?? "all",
-                      type: filterObj.type ?? "0"
-                    });
-                  }
-                  setTxInitialWorkspace("ledger");
-                  setActiveTab("transactions");
-                }}
-                onNavigateToBudget={(monthKey) => {
-                  setZenLocked(false);
-                  if (monthKey) {
-                    setTxInitialFilter({
-                      month: monthKey,
-                      date: "",
-                      categoryId: "all",
-                      source: "all",
-                      allocation: "all",
-                      type: "all"
-                    });
-                  }
-                  setOpenBudgetOnTx(true);
-                  setActiveTab("transactions");
-                }}
-                onNavigateToPortfolio={() => {
-                  setZenLocked(false);
-                  setActiveTab("portfolio");
-                }}
-                onNavigateToAssistant={(view = "advisor") => {
-                  setZenLocked(false);
-                  setAiWealthView(view);
-                  setActiveTab("assistant");
+                onOpenAi={() => {
+                  playSoftClick();
+                  setAiOpen(true);
                 }}
               />
             </motion.div>
@@ -1297,8 +1221,6 @@ export default function App() {
                 onSaveCategoryRule={handleSaveCategoryRule}
                 onDeleteCategoryRule={handleDeleteCategoryRule}
                 defaultMonth={selectedOverviewMonth}
-                initialWorkspace={txInitialWorkspace}
-                onClearInitialWorkspace={() => setTxInitialWorkspace("")}
                 initialOpenBudget={openBudgetOnTx}
                 onClearInitialOpenBudget={() => setOpenBudgetOnTx(false)}
                 initialFilter={txInitialFilter}
@@ -1308,13 +1230,6 @@ export default function App() {
                 onDeleteTransaction={handleDeleteTransaction}
                 onBatchDeleteTransactions={handleBatchDeleteTransactions}
                 onAddTransactions={handleAddTransactions}
-                onOpenBackup={() => {
-                  playSoftClick();
-                  setBackupOpen(true);
-                }}
-                onSync={() => (demoMode ? enterDemoMode(true) : loadAllData(false))}
-                syncing={syncing}
-                onLogout={handleLogout}
                 showToast={showToast}
               />
             </motion.div>
@@ -1340,59 +1255,7 @@ export default function App() {
                 onUpsertStockPeriod={handleUpsertStockPeriod}
                 onUpsertStockPeriodsBatch={handleUpsertStockPeriodsBatch}
                 onReconcileCashRdn={handleReconcileCashRdn}
-                onNavigateToTradingDesk={() => {
-                  setZenLocked(false);
-                  setAiWealthView("desk");
-                  setActiveTab("assistant");
-                }}
-                showToast={showToast}
-              />
-            </motion.div>
-          )}
-
-          {activeTab === "assistant" && (
-            <motion.div
-              key="tab-assistant"
-              initial={{ opacity: 0, y: 8 }}
-              animate={{ opacity: 1, y: 0 }}
-              exit={{ opacity: 0, y: -6 }}
-              transition={{ duration: 0.18, ease: [0.16, 1, 0.3, 1] }}
-            >
-              <AiWealthTab
-                initialView={aiWealthView}
-                onClearInitialView={() => setAiWealthView("advisor")}
-                transactions={transactions}
-                categories={categories}
-                cashPosition={effectiveCashPosition}
-                monthlyBudgets={monthlyBudgets}
-                budgetConfig={budgetConfig}
-                contextSession={contextSession}
-                stockPortfolio={stockPortfolio}
-                stockTransactions={stockTransactions}
-                stockbitCashflow={stockbitCashflow}
-                mutualFunds={mutualFunds}
-                selectedMonth={selectedOverviewMonth}
-                accountKey={creds.apiUrl || ""}
-                aiConfig={aiConfig}
-                postFn={post}
-                onSaveAiConfig={handleSaveAiConfig}
-                onClearContextSession={handleClearContextSession}
-                onExecuteAction={handleExecuteAiAction}
                 onRunDeskAction={(deskPayload) => post(deskPayload)}
-                onNavigateToTab={(targetTab, extra) => {
-                  setZenLocked(false);
-                  if (targetTab === "budget") {
-                    setOpenBudgetOnTx(true);
-                    setActiveTab("transactions");
-                  } else if (targetTab === "transactions") {
-                    if (extra?.filter) setTxInitialFilter(extra.filter);
-                    setTxInitialWorkspace(extra?.workspace || "ledger");
-                    setActiveTab("transactions");
-                  } else {
-                    setActiveTab(targetTab);
-                  }
-                }}
-                isMasked={effectiveZenLocked}
                 showToast={showToast}
               />
             </motion.div>
@@ -1416,33 +1279,30 @@ export default function App() {
         showToast={showToast}
       />
 
-      {activeTab !== "assistant" && (
-        <AiChatWidget
-          open={aiOpen}
-          hideFab={true}
-          onSetOpen={setAiOpen}
-          accountKey={creds.apiUrl || ""}
-          aiConfig={aiConfig}
-          postFn={post}
-          onSaveAiConfig={handleSaveAiConfig}
-          contextSession={contextSession}
-          onClearContextSession={handleClearContextSession}
-          liveState={{
-            transactions,
-            categories,
-            cashPosition: effectiveCashPosition,
-            monthlyBudgets,
-            budgetConfig,
-            contextSession,
-            stockPortfolio,
-            stockTransactions,
-            stockbitCashflow,
-            mutualFunds,
-            activeOverviewMonth: selectedOverviewMonth
-          }}
-          onExecuteAction={handleExecuteAiAction}
-        />
-      )}
+      <AiChatWidget
+        open={aiOpen}
+        onSetOpen={setAiOpen}
+        accountKey={creds.apiUrl || ""}
+        aiConfig={aiConfig}
+        postFn={post}
+        onSaveAiConfig={handleSaveAiConfig}
+        contextSession={contextSession}
+        onClearContextSession={handleClearContextSession}
+        liveState={{
+          transactions,
+          categories,
+          cashPosition: effectiveCashPosition,
+          monthlyBudgets,
+          budgetConfig,
+          contextSession,
+          stockPortfolio,
+          stockTransactions,
+          stockbitCashflow,
+          mutualFunds,
+          activeOverviewMonth: selectedOverviewMonth
+        }}
+        onExecuteAction={handleExecuteAiAction}
+      />
 
       <Toast toast={toast} />
     </div>

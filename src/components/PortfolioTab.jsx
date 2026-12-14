@@ -12,9 +12,7 @@ import {
   Scale,
   Award,
   Target,
-  Activity,
-  Sparkles,
-  ArrowUpRight
+  Activity
 } from "lucide-react";
 import {
   formatRp,
@@ -39,6 +37,7 @@ import {
   computeNetWealthProjection
 } from "../utils/portfolioAnalytics";
 import { computeBudgetAndBurnRate } from "../utils/budgetAnalytics";
+import IdxTradingDeskPanel from "./IdxTradingDeskPanel";
 
 function getRuleBadgeClass(status) {
   if (status === "DANGER") return "rule-pill rule-danger";
@@ -60,7 +59,7 @@ export default function PortfolioTab({
   onUpsertStockPeriod,
   onUpsertStockPeriodsBatch,
   onReconcileCashRdn,
-  onNavigateToTradingDesk,
+  onRunDeskAction,
   showToast
 }) {
   const periods = useMemo(
@@ -75,6 +74,8 @@ export default function PortfolioTab({
   const [soaDrawerOpen, setSoaDrawerOpen] = useState(false);
   const [rulesOpen, setRulesOpen] = useState(false);
   const [behOpen, setBehOpen] = useState(false);
+  const [deskOpen, setDeskOpen] = useState(false);
+  const [deskVerdictBadge, setDeskVerdictBadge] = useState(null);
   const [attrOpen, setAttrOpen] = useState(false);
   const [rdnHistoryOpen, setRdnHistoryOpen] = useState(false);
 
@@ -751,18 +752,6 @@ export default function PortfolioTab({
         </div>
 
         <div className="ed-bar-actions">
-          {onNavigateToTradingDesk && (
-            <button
-              type="button"
-              className="ed-action-link"
-              onClick={onNavigateToTradingDesk}
-              title="Buka AI Trading Desk di tab AI Wealth"
-            >
-              <Sparkles size={13} />
-              <span>AI Trading Desk</span>
-              <ArrowUpRight size={12} />
-            </button>
-          )}
           <button
             type="button"
             className={`ed-action-link ${soaDrawerOpen ? "active" : ""}`}
@@ -1576,7 +1565,7 @@ export default function PortfolioTab({
         )}
       </div>
 
-      {/* EXPANDABLE 2: KEBIASAAN & DISIPLIN TRADING + SHORTCUT KE AI TRADING DESK */}
+      {/* EXPANDABLE 2: KEBIASAAN & DISIPLIN TRADING */}
       <div className="ed-disclosure">
         <button
           type="button"
@@ -1623,22 +1612,61 @@ export default function PortfolioTab({
                 </div>
               ))}
             </div>
-            {onNavigateToTradingDesk && (
-              <div className="pf-desk-handoff">
-                <span className="muted">
-                  Butuh rekomendasi Buy/Hold/Reduce berbantuan AI berbasis posisi &amp; kas RDN Anda?
-                </span>
-                <button
-                  type="button"
-                  className="ed-action-link"
-                  onClick={onNavigateToTradingDesk}
-                >
-                  <Sparkles size={13} />
-                  <span>Buka AI Trading Desk</span>
-                  <ArrowUpRight size={13} />
-                </button>
-              </div>
+          </div>
+        )}
+      </div>
+
+      {/* EXPANDABLE 3: IDX AI TRADING DESK */}
+      <div className="ed-disclosure">
+        <button
+          type="button"
+          className="ed-disclosure-trigger"
+          onClick={() => setDeskOpen((o) => !o)}
+          aria-expanded={deskOpen}
+        >
+          <div className="accordion-left">
+            <Scale size={15} className="td-accent-icon" />
+            <span className="accordion-title">IDX AI Trading Desk</span>
+            <span className="muted">
+              Multi-AI Audit · Risk Parity · Screener · Action Plan
+            </span>
+          </div>
+          <div className="accordion-right">
+            {deskVerdictBadge ? (
+              <span
+                className={
+                  "rule-pill " +
+                  (deskVerdictBadge.verdict === "GO" ||
+                  deskVerdictBadge.verdict === "HOLD" ||
+                  String(deskVerdictBadge.verdict || "").startsWith("ADD")
+                    ? "rule-profit"
+                    : deskVerdictBadge.verdict === "GO SMALLER" ||
+                      deskVerdictBadge.verdict === "TRIM"
+                    ? "rule-warn"
+                    : "rule-danger")
+                }
+              >
+                {deskVerdictBadge.symbol}: {deskVerdictBadge.verdict}
+              </span>
+            ) : (
+              <span className="rule-pill rule-profit">IDX Ready</span>
             )}
+            {deskOpen ? <ChevronUp size={16} /> : <ChevronDown size={16} />}
+          </div>
+        </button>
+
+        {deskOpen && (
+          <div className="ed-disclosure-body">
+            <IdxTradingDeskPanel
+              stockHoldings={latestPeriodSummary?.stockHoldings || periodData.stockHoldings}
+              latestPeriodLabel={periods[periods.length - 1]?.label || activePeriodLabel}
+              defensiveAset={latestPeriodSummary?.defensiveAset || 0}
+              totalPortfolioValue={latestPeriodSummary?.totalAset || 0}
+              cashPosition={cashPosition}
+              onRunDeskAction={onRunDeskAction}
+              onVerdictChange={setDeskVerdictBadge}
+              showToast={showToast}
+            />
           </div>
         )}
       </div>

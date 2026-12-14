@@ -20,12 +20,7 @@ import {
   SlidersHorizontal,
   Tag,
   Calendar,
-  Pencil,
-  HardDriveDownload,
-  RefreshCw,
-  LogOut,
-  BookOpen,
-  UserCheck
+  Pencil
 } from "lucide-react";
 import { playSoftClick } from "../utils/soundFx";
 import {
@@ -545,11 +540,6 @@ export default function TransactionsTab({
   onDeleteTransaction,
   onBatchDeleteTransactions,
   onAddTransactions,
-  onOpenBackup,
-  onSync,
-  syncing = false,
-  onLogout,
-  onOpenStory,
   showToast
 }) {
   const [filterMonth, setFilterMonth] = useState(() =>
@@ -573,7 +563,7 @@ export default function TransactionsTab({
   const [pendingEdits, setPendingEdits] = useState({});
   const [batchSaving, setBatchSaving] = useState(false);
 
-  // Workspace Sub-Views: "ledger" | "import" | "budget" | "account"
+  // Workspace Sub-Views: "ledger" | "import" | "budget"
   const [workspace, setWorkspace] = useState(() =>
     initialOpenBudget ? "budget" : initialWorkspace || "ledger"
   );
@@ -606,7 +596,7 @@ export default function TransactionsTab({
   }, [initialOpenBudget, onClearInitialOpenBudget]);
 
   useEffect(() => {
-    if (initialWorkspace && ["ledger", "import", "budget", "account"].includes(initialWorkspace)) {
+    if (initialWorkspace && ["ledger", "import", "budget"].includes(initialWorkspace)) {
       setWorkspace(initialWorkspace);
       if (onClearInitialWorkspace) onClearInitialWorkspace();
     }
@@ -1440,7 +1430,7 @@ export default function TransactionsTab({
           )}
         </div>
 
-        <div className="tx-workspace-nav" role="tablist" aria-label="Area Kerja Data">
+        <div className="tx-workspace-nav" role="tablist" aria-label="Area Kerja Transaksi">
           {[
             { id: "ledger", label: "Riwayat", badge: transactions.length },
             { id: "import", label: "Import & Tutup Buku" },
@@ -1448,8 +1438,7 @@ export default function TransactionsTab({
               id: "budget",
               label: "Budget & Kategori",
               alertDot: budgetData.overbudgetItems.length > 0
-            },
-            { id: "account", label: "Akun & Backup" }
+            }
           ].map((w) => (
             <button
               key={w.id}
@@ -2682,92 +2671,6 @@ export default function TransactionsTab({
               </div>
             </div>
           )}
-        </div>
-      )}
-
-      {workspace === "account" && (
-        <div className="ed-drawer tx-workspace-panel tx-account-panel">
-          <div className="card-header">
-            <div className="title-with-badge">
-              <UserCheck size={16} className="muted-icon" />
-              <h3>Akun, Sinkronisasi &amp; Cadangan Data</h3>
-            </div>
-          </div>
-          <div className="tx-account-grid">
-            <div className="tx-acc-card">
-              <span className="ed-lbl">Sesi &amp; Basis Data</span>
-              <strong className="tx-acc-val">
-                {accountSettings?.email || "Akun Google Apps Script Aktif"}
-              </strong>
-              <p className="muted num-cell">
-                {transactions.length} transaksi · {categories.length} kategori tersinkronisasi
-              </p>
-              <div className="btn-row mt-1">
-                {onSync && (
-                  <button
-                    type="button"
-                    className="btn btn-primary btn-sm"
-                    disabled={syncing}
-                    onClick={onSync}
-                  >
-                    <RefreshCw size={13} className={syncing ? "spin" : ""} />
-                    <span>{syncing ? "Menyinkronkan..." : "Sinkronkan Sekarang"}</span>
-                  </button>
-                )}
-                {onOpenStory && (
-                  <button
-                    type="button"
-                    className="btn btn-ghost btn-sm"
-                    onClick={onOpenStory}
-                  >
-                    <BookOpen size={13} />
-                    <span>Laporan Bulanan</span>
-                  </button>
-                )}
-              </div>
-            </div>
-
-            <div className="tx-acc-card">
-              <span className="ed-lbl">Backup &amp; Akses</span>
-              <strong>Cadangan Lokal &amp; Pemulihan</strong>
-              <p className="muted">
-                Ekspor penuh seluruh transaksi, portofolio, budget, dan kategori ke JSON sebelum perubahan besar.
-              </p>
-              <div className="btn-row mt-1">
-                {onOpenBackup && (
-                  <button
-                    type="button"
-                    className="btn btn-ghost btn-sm"
-                    onClick={onOpenBackup}
-                  >
-                    <HardDriveDownload size={13} />
-                    <span>Buka Backup / Restore</span>
-                  </button>
-                )}
-                {onLogout && (
-                  <button
-                    type="button"
-                    className="btn btn-ghost btn-sm text-danger"
-                    onClick={onLogout}
-                  >
-                    <LogOut size={13} />
-                    <span>Keluar Akun</span>
-                  </button>
-                )}
-              </div>
-            </div>
-          </div>
-          <div className="tx-acc-foot muted">
-            <span>Personal Finance V.3 — Wealth Building Platform</span>
-            <a
-              href="https://rifqihasperi-21.web.app/"
-              target="_blank"
-              rel="noopener noreferrer"
-              className="ed-text-link"
-            >
-              rifqihasperi-21.web.app
-            </a>
-          </div>
         </div>
       )}
 

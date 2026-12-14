@@ -1321,9 +1321,9 @@ export function computeStructuredWealthInsights({
         category: "Retensi Penghasilan",
         whatHappened: `Savings rate ${formatMonthLabel(focusMonth)} di ${savingsRate}% (konsumsi ${formatCompactRp(consumptionExpense)} vs pemasukan ${formatCompactRp(incomeBasis)}).`,
         whyItMatters: "Di tahap awal membangun kekayaan, retensi minimal 20% menentukan kecepatan akumulasi modal.",
-        nextAction: "Tinjau 2 kategori konsumsi terbesar di tab Perilaku dan tahan belanja non-esensial.",
-        actionLabel: "Lihat Perilaku",
-        nav: { tab: "behavior" }
+        nextAction: "Tinjau 2 kategori konsumsi terbesar di Transaksi dan tahan belanja non-esensial.",
+        actionLabel: "Cek Transaksi",
+        nav: { tab: "transactions", filter: { month: focusMonth, type: "0" } }
       });
     } else if (
       budgetData?.masterCapActive &&
@@ -1387,8 +1387,8 @@ export function computeStructuredWealthInsights({
       whatHappened: `Pengeluaran akhir pekan rata-rata ${formatCompactRp(heatmap.weekendAvg)}/hr (+${heatmap.weekendSpikePct}% dibanding hari kerja).`,
       whyItMatters: "Lonjakan akhir pekan sering menjadi kebocoran diam-diam dari anggaran bulanan.",
       nextAction: "Tetapkan batas tunai/QRIS khusus akhir pekan agar sisa plafon mingguan terjaga.",
-      actionLabel: "Cek Kalender",
-      nav: { tab: "behavior" }
+      actionLabel: "Cek Pengeluaran",
+      nav: { tab: "transactions", filter: { month: focusMonth, type: "0" } }
     });
   }
 
@@ -1440,8 +1440,8 @@ export function computeStructuredWealthInsights({
         runway.cashRunwayMonths < 6
           ? "Prioritaskan menambah kas cair / RD Pasar Uang hingga menyentuh 6 bulan biaya hidup."
           : "Review komposisi aset & potensi rebalancing di Portofolio.",
-      actionLabel: runway.cashRunwayMonths < 6 ? "Cek Alokasi" : "Lihat Portofolio",
-      nav: { tab: runway.cashRunwayMonths < 6 ? "behavior" : "portfolio" }
+      actionLabel: runway.cashRunwayMonths < 6 ? "Cek Alokasi" : "Lihat Investasi",
+      nav: { tab: runway.cashRunwayMonths < 6 ? "transactions" : "portfolio" }
     });
   }
 

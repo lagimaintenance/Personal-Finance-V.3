@@ -218,8 +218,7 @@ export default function OverviewTab({
   onNavigateToBudget,
   onNavigateToTransactions,
   onNavigateToPortfolio,
-  onNavigateToBehavior,
-  onNavigateToAssistant
+  onOpenAi
 }) {
   const [privacyMode, setPrivacyMode] = useState(
     () => localStorage.getItem(PRIVACY_KEY) === "1"
@@ -652,10 +651,8 @@ export default function OverviewTab({
       onNavigateToBudget(insight.nav.month || selectedMonth);
     } else if (insight.nav.tab === "portfolio" && onNavigateToPortfolio) {
       onNavigateToPortfolio();
-    } else if (insight.nav.tab === "behavior" && onNavigateToBehavior) {
-      onNavigateToBehavior();
-    } else if (insight.nav.tab === "assistant" && onNavigateToAssistant) {
-      onNavigateToAssistant();
+    } else if (insight.nav.tab === "assistant" && onOpenAi) {
+      onOpenAi();
     }
   }
 
@@ -1337,17 +1334,17 @@ export default function OverviewTab({
         <section className="wm-insights-section" aria-label="Fokus Finansial Bulan Ini">
           <div className="ed-sec-head">
             <span className="ed-lbl">Fokus &amp; Arah Keputusan</span>
-            {onNavigateToAssistant && (
+            {onOpenAi && (
               <button
                 type="button"
                 className="ed-text-link"
                 onClick={() => {
                   playSoftClick();
-                  onNavigateToAssistant();
+                  onOpenAi();
                 }}
               >
                 <Sparkles size={12} />
-                <span>Tanya AI Wealth</span>
+                <span>Tanya AI Agent</span>
                 <ArrowUpRight size={12} />
               </button>
             )}
@@ -1821,25 +1818,11 @@ export default function OverviewTab({
                 </button>
               </div>
 
-              {onNavigateToBehavior && (
-                <button
-                  type="button"
-                  className="ed-text-link ed-budget-link"
-                  onClick={() => {
-                    playSoftClick();
-                    onNavigateToBehavior();
-                  }}
-                  title="Buka Analisis Perilaku & Tren"
-                >
-                  <span>Tren &amp; Perilaku</span>
-                  <ArrowUpRight size={13} />
-                </button>
-              )}
               <button
                 type="button"
                 className="ed-text-link ed-budget-link"
                 onClick={() => onNavigateToBudget(selectedMonth)}
-                title="Buka Budget di tab Data"
+                title="Buka Budget di tab Transaksi"
               >
                 <span>Budget</span>
                 <ArrowUpRight size={13} />
