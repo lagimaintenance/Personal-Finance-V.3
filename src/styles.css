@@ -1461,7 +1461,34 @@ textarea:focus {
   flex-wrap: nowrap;
 }
 
-@media (min-width: 769px) {
+@media (min-width: 769px) and (max-width: 1079px) {
+  .topbar-inner {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.75rem;
+  }
+
+  .topbar-left {
+    min-width: 0;
+    flex: 0 1 auto;
+  }
+
+  .brand-sub {
+    display: none;
+  }
+
+  .ed-nav.nav-desktop {
+    gap: 0.95rem;
+    flex-shrink: 0;
+  }
+
+  .topbar-actions {
+    flex-shrink: 0;
+  }
+}
+
+@media (min-width: 1080px) {
   .topbar-inner {
     display: grid;
     grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
