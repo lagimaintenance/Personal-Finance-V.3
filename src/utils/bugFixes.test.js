@@ -425,7 +425,7 @@ test("Code.gs AI daily review HMAC signature validates branches, rejects expiry/
     console,
     Utilities: {
       computeHmacSha256Signature: (msg, sec) => crypto.createHmac("sha256", sec).update(msg).digest(),
-      base64WebSafeEncode: (buf) => Buffer.from(buf).toString("base64").replace(/\+/g, "-").replace(/\//g, "_")
+      base64EncodeWebSafe: (buf) => Buffer.from(buf).toString("base64").replace(/\+/g, "-").replace(/\//g, "_")
     },
     PropertiesService: { getScriptProperties: () => ({ getProperty: () => null }) }
   };

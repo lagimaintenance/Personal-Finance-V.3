@@ -3196,7 +3196,7 @@ function constantTimeEquals_(a, b) {
 function computeAiReviewSignature_(branch, expMs, secret) {
   const raw = String(branch || "") + "|" + String(expMs || 0);
   const bytes = Utilities.computeHmacSha256Signature(raw, String(secret || ""));
-  return Utilities.base64WebSafeEncode(bytes).replace(/=+$/, "");
+  return Utilities.base64EncodeWebSafe(bytes).replace(/=+$/, "");
 }
 
 function verifyAiReviewSignature_(branch, expStr, sig, secret, nowMs) {
