@@ -837,7 +837,8 @@ export function computeSmartAlerts({
           curAmt: Math.round(curAmt),
           avg3m: Math.round(avg3m),
           pct: Math.round(pct),
-          diff: Math.round(diff)
+          diff: Math.round(diff),
+          monthCount: hist.months.size
         };
       }
     }
@@ -849,7 +850,7 @@ export function computeSmartAlerts({
       severity: topSpike.pct >= 65 ? "danger" : "warn",
       kind: "SPEND_SPIKE",
       title: `${topSpike.categoryName} naik +${topSpike.pct}% vs rata-rata`,
-      detail: `Bulan ini lebih tinggi dari rata-rata ${hist.months.size} bulan aktif terakhir`,
+      detail: `Bulan ini lebih tinggi dari rata-rata ${topSpike.monthCount} bulan aktif terakhir`,
       actionLabel: "Cek transaksi",
       nav: {
         tab: "transactions",

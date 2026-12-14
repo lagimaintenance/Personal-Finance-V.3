@@ -12,7 +12,8 @@ import {
   Plus,
   Trash2,
   RefreshCw,
-  Sparkles
+  Sparkles,
+  Flame
 } from "lucide-react";
 import {
   formatRpWhole,

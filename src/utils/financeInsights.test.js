@@ -241,3 +241,21 @@ test("computeStructuredWealthInsights returns max 3 what->why->next items and sa
     assert.ok(["danger", "warn", "ok", "info"].includes(ins.tone));
   }
 });
+
+test("computeSmartAlerts formats category spend spike without ReferenceError", () => {
+  const cats = [{ _id: 5, NAME: "Makan", TYPE: 0 }];
+  const txs = [
+    { _id: 1, date: new Date(2026, 9, 10).getTime(), amount: 500_000, type: 0, id_category: 5 },
+    { _id: 2, date: new Date(2026, 10, 10).getTime(), amount: 500_000, type: 0, id_category: 5 },
+    { _id: 3, date: new Date(2026, 11, 10).getTime(), amount: 1_200_000, type: 0, id_category: 5 }
+  ];
+  const alerts = computeSmartAlerts({
+    transactions: txs,
+    categories: cats,
+    selectedMonth: "2026-12",
+    referenceDate: REF_DATE
+  });
+  const spike = alerts.find((a) => a.kind === "SPEND_SPIKE");
+  assert.ok(spike);
+  assert.match(spike.detail, /2 bulan aktif terakhir/);
+});
