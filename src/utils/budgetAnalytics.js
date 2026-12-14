@@ -12,6 +12,32 @@ export const DEFAULT_BUDGET_CONFIG = {
   investTargetPct: 20
 };
 
+const WIB_OFFSET_MS = 7 * 3600 * 1000;
+
+/**
+ * Resolve calendar parts in Asia/Jakarta (UTC+7) so month boundaries and pacing
+ * match WIB transaction timestamps regardless of host/browser timezone.
+ */
+function getWibDateParts(referenceDate = new Date()) {
+  const rawMs =
+    referenceDate instanceof Date
+      ? referenceDate.getTime()
+      : referenceDate !== null && referenceDate !== undefined && referenceDate !== ""
+      ? Number(referenceDate)
+      : Number.NaN;
+  const safeMs = Number.isFinite(rawMs) ? rawMs : Date.now();
+  const wib = new Date(safeMs + WIB_OFFSET_MS);
+  const year = wib.getUTCFullYear();
+  const month = wib.getUTCMonth() + 1;
+  const day = wib.getUTCDate();
+  return {
+    year,
+    month,
+    day,
+    ym: `${year}-${String(month).padStart(2, "0")}`
+  };
+}
+
 export function normalizeBudgetConfig(raw = null) {
   if (!raw || typeof raw !== "object") {
     return { ...DEFAULT_BUDGET_CONFIG };
@@ -26,9 +52,9 @@ export function normalizeBudgetConfig(raw = null) {
 
 export function getPreviousMonthKey(ym) {
   const [y, m] = String(ym || "").split("-").map((n) => parseInt(n, 10));
-  if (!y || !m) return "";
-  const d = new Date(y, m - 2, 1);
-  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}`;
+  if (!y || !m || m < 1 || m > 12) return "";
+  const d = new Date(Date.UTC(y, m - 2, 1));
+  return `${d.getUTCFullYear()}-${String(d.getUTCMonth() + 1).padStart(2, "0")}`;
 }
 
 export function normalizeBudgets(rawBudgets = []) {
@@ -69,17 +95,19 @@ export function computeBudgetAndBurnRate({
   referenceDate = new Date()
 }) {
   const cfg = normalizeBudgetConfig(budgetConfig);
+  const wibRef = getWibDateParts(referenceDate);
 
-  // Determine focus month (if "all", pick latest month from transactions or current month)
+  // Determine focus month (if "all", pick latest month from transactions or current WIB month)
   let focusMonth = selectedMonth;
-  if (!focusMonth || focusMonth === "all") {
+  if (!focusMonth || focusMonth === "all" || !/^\d{4}-\d{2}$/.test(focusMonth)) {
     const months = Array.from(
-      new Set(transactions.map((t) => getMonthKey(t.date)).filter((m) => m !== "Unknown"))
+      new Set(
+        (transactions || [])
+          .map((t) => getMonthKey(t.date))
+          .filter((m) => /^\d{4}-\d{2}$/.test(m))
+      )
     ).sort();
-    focusMonth =
-      months.length > 0
-        ? months[months.length - 1]
-        : `${referenceDate.getFullYear()}-${String(referenceDate.getMonth() + 1).padStart(2, "0")}`;
+    focusMonth = months.length > 0 ? months[months.length - 1] : wibRef.ym;
   }
 
   const prevMonthKey = getPreviousMonthKey(focusMonth);
@@ -87,15 +115,15 @@ export function computeBudgetAndBurnRate({
   const [yr, mo] = String(focusMonth)
     .split("-")
     .map((n) => parseInt(n, 10));
-  const safeYear = yr || referenceDate.getFullYear();
-  const safeMonth = mo || referenceDate.getMonth() + 1;
-  const daysInMonth = new Date(safeYear, safeMonth, 0).getDate();
+  const safeYear = yr || wibRef.year;
+  const safeMonth = mo >= 1 && mo <= 12 ? mo : wibRef.month;
+  const daysInMonth = new Date(Date.UTC(safeYear, safeMonth, 0)).getUTCDate();
 
-  const todayYm = `${referenceDate.getFullYear()}-${String(referenceDate.getMonth() + 1).padStart(2, "0")}`;
+  const todayYm = wibRef.ym;
   const isCurrentMonth = focusMonth === todayYm;
   const isPastMonth = focusMonth < todayYm;
   const daysElapsed = isCurrentMonth
-    ? Math.max(1, Math.min(daysInMonth, referenceDate.getDate()))
+    ? Math.max(1, Math.min(daysInMonth, wibRef.day))
     : isPastMonth
     ? daysInMonth
     : 0;
@@ -117,7 +145,7 @@ export function computeBudgetAndBurnRate({
 
   (transactions || []).forEach((tx) => {
     const mk = getMonthKey(tx.date);
-    const amt = Number(tx.amount) || 0;
+    const amt = Math.max(0, Number(tx.amount) || 0);
     const cid = Number(tx.id_category);
     const isIncome = Number(tx.type) === 1;
 
