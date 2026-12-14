@@ -21,7 +21,7 @@ const CONFIG_MYBCA = {
 };
 
 const CONFIG_CC = {
-  GMAIL_QUERY: 'from:kartukreditbca@bca.co.id subject:"Credit Card Transaction Notification" newer_than:7d',
+  GMAIL_QUERY: 'from:kartukreditbca@bca.co.id (subject:"Credit Card Transaction Notification" OR subject:"Credit Card Reversal/Void Transaction Notification" OR subject:"Reversal/Void") newer_than:7d',
   IGNORE_ZERO_AMOUNT_AUTH: true
 };
 
@@ -55,9 +55,14 @@ function syncMyBcaEmailsCore_() {
       const fields = extractHtmlAndTextFields_(msg);
       const bodyText = msg.getPlainBody() || '';
 
-      const status = (fields['Status'] || '').toLowerCase();
-      if (status && status !== 'successful' && status !== 'berhasil' && status !== 'lunas') {
-        newLogRows.push([msgId, '', '', `skipped (status: ${fields['Status'] || 'not successful'})`, '', importedAt]);
+      const subjMyBca = String(msg.getSubject() || '');
+      const statusRaw = (fields['Status'] || fields['Transaction Status'] || '').trim();
+      const status = statusRaw.toLowerCase();
+      const isFailedMyBca =
+        (status && status !== 'successful' && status !== 'berhasil' && status !== 'lunas' && status !== 'sukses') ||
+        /\b(failed|gagal|unsuccessful|reversal\s*\/?\s*void|void\s*\/?\s*reversal)\b/i.test(subjMyBca);
+      if (isFailedMyBca) {
+        newLogRows.push([msgId, '', '', `skipped (status: ${statusRaw || subjMyBca || 'not successful'})`, '', importedAt]);
         existingState.loggedMsgIds.add(msgId);
         continue;
       }
@@ -516,6 +521,7 @@ function syncBcaCreditCardEmailsCore_() {
   const threads = GmailApp.search(CONFIG_CC.GMAIL_QUERY, 0, 100);
   const newTransactRows = [];
   const newLogRows = [];
+  const voidIdsToDeleteFromSheet = new Set();
   let nextTxId = existingState.maxTxId + 1;
 
   const messages = [];
@@ -529,6 +535,7 @@ function syncBcaCreditCardEmailsCore_() {
       const importedAt = Utilities.formatDate(new Date(), 'Asia/Jakarta', 'dd/MM/yyyy');
       const fields = extractHtmlAndTextFields_(msg);
       const bodyText = msg.getPlainBody() || '';
+      const subjectStr = String(msg.getSubject() || '');
 
       const cardNo = (fields['Nomor Kartu'] || fields['Card Number'] || '').trim();
       const cardLast4 = cardNo.slice(-4) || 'CC';
@@ -562,9 +569,6 @@ function syncBcaCreditCardEmailsCore_() {
       }
 
       const txDateMs = parseIndoCcDateTime_(rawTanggal, msg.getDate());
-      const isRefundOrReversal = /\b(reversal|void|refund)\b/i.test(`${jenisTx} ${rawMerchant}`);
-      const flowType = isRefundOrReversal ? 1 : 0;
-
       const cleanMerchant = cleanBankDescription_(rawMerchant);
       const descFinal = parsedAmount.currency !== 'IDR'
         ? `${cleanMerchant} (${parsedAmount.currency} ${parsedAmount.originalAmount.toFixed(2)})`
@@ -573,6 +577,47 @@ function syncBcaCreditCardEmailsCore_() {
       const dateStamp = Utilities.formatDate(new Date(txDateMs), 'Asia/Jakarta', 'yyyyMMddHHmmss');
       const merchantSlug = cleanMerchant.replace(/[^a-z0-9]/gi, '').slice(0, 16).toUpperCase();
       const syntheticRefNo = `CC_${cardLast4}_${dateStamp}_${parsedAmount.amountIdr}_${merchantSlug}`;
+
+      // Guardrail Transaksi Gagal / Reversal / Void (email "Credit Card Reversal/Void Transaction Notification"):
+      // Jangan catat ke pengeluaran atau pemasukan, dan batalkan baris UNVERIFIED yang sepadan jika sempat tercatat.
+      if (isBcaCcVoidReversalNotification_(subjectStr, bodyText, jenisTx, rawMerchant)) {
+        let cancelledNote = `skipped (cc_failed_void: ${descFinal})`;
+        let matchedTxId = '';
+
+        const pendingIdx = findMatchingPendingVoidIndex_(newTransactRows, {
+          dateMs: txDateMs,
+          amountIdr: parsedAmount.amountIdr,
+          desc: descFinal,
+          cardLast4
+        });
+
+        if (pendingIdx !== -1) {
+          newTransactRows.splice(pendingIdx, 1);
+          cancelledNote = `skipped (cc_failed_void cancelled pending: ${descFinal})`;
+        } else {
+          const existingTarget = findMatchingVoidTarget_(existingState.recentTransacts, {
+            dateMs: txDateMs,
+            amountIdr: parsedAmount.amountIdr,
+            desc: descFinal,
+            cardLast4
+          }, existingState.claimedTxIds, voidIdsToDeleteFromSheet);
+
+          if (existingTarget) {
+            voidIdsToDeleteFromSheet.add(existingTarget._id);
+            existingState.claimedTxIds.add(existingTarget._id);
+            matchedTxId = existingTarget._id;
+            cancelledNote = `skipped (cc_failed_void removed tx #${existingTarget._id}: ${descFinal})`;
+          }
+        }
+
+        newLogRows.push([msgId, syntheticRefNo, matchedTxId, cancelledNote, parsedAmount.amountIdr, importedAt]);
+        existingState.loggedMsgIds.add(msgId);
+        existingState.loggedRefNos.add(syntheticRefNo);
+        continue;
+      }
+
+      const isRefundOrReversal = /\brefund\b/i.test(`${subjectStr} ${jenisTx} ${rawMerchant}`);
+      const flowType = isRefundOrReversal ? 1 : 0;
 
       if (existingState.loggedRefNos.has(syntheticRefNo)) {
         newLogRows.push([msgId, syntheticRefNo, '', `skipped (duplicate cc ref: ${descFinal})`, parsedAmount.amountIdr, importedAt]);
@@ -625,6 +670,18 @@ function syncBcaCreditCardEmailsCore_() {
     }
   }
 
+  if (voidIdsToDeleteFromSheet.size > 0) {
+    const curLast = transactSheet.getLastRow();
+    if (curLast >= 2) {
+      const idCol = transactSheet.getRange(2, 1, curLast - 1, 1).getValues();
+      for (let r = idCol.length - 1; r >= 0; r--) {
+        const rowId = Number(idCol[r][0]) || 0;
+        if (voidIdsToDeleteFromSheet.has(rowId)) {
+          transactSheet.deleteRow(r + 2);
+        }
+      }
+    }
+  }
   if (newTransactRows.length > 0) {
     transactSheet.getRange(transactSheet.getLastRow() + 1, 1, newTransactRows.length, 11).setValues(newTransactRows);
   }
@@ -756,11 +813,82 @@ function loadExistingState_(transactSheet, logSheet) {
       if (ref) loggedRefNos.add(ref);
       const dt = Number(r[4]) || 0;
       if (dt >= cutoffMs) {
-        recentTransacts.push({ _id: id, date: dt, amount: Number(r[5]) || 0, type: Number(r[3]) || 0, desc: String(r[2] || ''), refNo: ref });
+        recentTransacts.push({
+          _id: id,
+          date: dt,
+          amount: Number(r[5]) || 0,
+          type: Number(r[3]) || 0,
+          desc: String(r[2] || ''),
+          source: String(r[6] || '').trim(),
+          validationStatus: String(r[7] || '').trim(),
+          refNo: ref
+        });
       }
     });
   }
   return { loggedMsgIds, loggedRefNos, claimedTxIds, errorMsgIds, maxTxId, recentTransacts };
+}
+
+function isBcaCcVoidReversalNotification_(subject, bodyText, jenisTx, rawMerchant) {
+  const subj = String(subject || '').toLowerCase();
+  const intro = String(bodyText || '').slice(0, 500).toLowerCase();
+  const txMeta = `${jenisTx || ''} ${rawMerchant || ''}`.toLowerCase();
+  return (
+    /\b(reversal\s*\/?\s*void|void\s*\/?\s*reversal|credit card reversal|transaksi reversal|transaksi gagal|transaction failed|pembatalan transaksi)\b/i.test(`${subj} ${intro}`) ||
+    /\b(reversal|void)\b/i.test(`${subj} ${txMeta}`)
+  );
+}
+
+function findMatchingPendingVoidIndex_(pendingRows, voidInfo) {
+  const WINDOW_MS = 48 * 3600 * 1000;
+  let bestIdx = -1;
+  let bestDiff = Infinity;
+  const expectedPrefix = `CC_${voidInfo.cardLast4}_`;
+  for (let i = pendingRows.length - 1; i >= 0; i--) {
+    const row = pendingRows[i];
+    if (Number(row[3]) !== 0) continue;
+    if (String(row[6] || '').trim() !== 'credit_card') continue;
+    const rowRef = String(row[9] || '').trim();
+    if (voidInfo.cardLast4 && voidInfo.cardLast4 !== 'CC' && rowRef.indexOf('CC_') === 0 && rowRef.indexOf(expectedPrefix) !== 0) {
+      continue;
+    }
+    if (Math.abs(Number(row[5]) - voidInfo.amountIdr) > 5) continue;
+    const diff = Math.abs(Number(row[4]) - voidInfo.dateMs);
+    if (diff > WINDOW_MS) continue;
+    if (computeTokenSimilarity_(row[2], voidInfo.desc) < 0.5) continue;
+    if (diff < bestDiff) {
+      bestDiff = diff;
+      bestIdx = i;
+    }
+  }
+  return bestIdx;
+}
+
+function findMatchingVoidTarget_(recentTransacts, voidInfo, claimedTxIds, voidIdsToDelete) {
+  const WINDOW_MS = 48 * 3600 * 1000;
+  let best = null;
+  let bestDiff = Infinity;
+  const expectedPrefix = `CC_${voidInfo.cardLast4}_`;
+  for (const tx of recentTransacts || []) {
+    if (claimedTxIds && claimedTxIds.has(tx._id)) continue;
+    if (voidIdsToDelete && voidIdsToDelete.has(tx._id)) continue;
+    if (Number(tx.type) !== 0) continue;
+    if (String(tx.source || '').trim() !== 'credit_card') continue;
+    if (String(tx.validationStatus || '').trim().toUpperCase() !== 'UNVERIFIED') continue;
+    const rowRef = String(tx.refNo || '').trim();
+    if (voidInfo.cardLast4 && voidInfo.cardLast4 !== 'CC' && rowRef.indexOf('CC_') === 0 && rowRef.indexOf(expectedPrefix) !== 0) {
+      continue;
+    }
+    if (Math.abs(Number(tx.amount) - voidInfo.amountIdr) > 5) continue;
+    const diff = Math.abs(Number(tx.date) - voidInfo.dateMs);
+    if (diff > WINDOW_MS) continue;
+    if (computeTokenSimilarity_(tx.desc, voidInfo.desc) < 0.5) continue;
+    if (diff < bestDiff) {
+      bestDiff = diff;
+      best = tx;
+    }
+  }
+  return best;
 }
 
 function refFamily_(ref) { return /^CC_/.test(ref || '') ? 'CC' : 'MYBCA'; }

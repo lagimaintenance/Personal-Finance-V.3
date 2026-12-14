@@ -1,5 +1,8 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import fs from "node:fs";
+import path from "node:path";
+import vm from "node:vm";
 import { parseNumberLoose, computePeriodPortfolioSummary, getMonthKey, getCanonicalPeriodKey } from "./formatters.js";
 import { computeLiveCashState, getTxSourceBadge, isRdnOnlyTx } from "./liveCashEngine.js";
 import { computeMonthlyXirrSeries, normalizeStockTransactions, computeNetWealthHistorySeries, buildBehavioralAndAttributionAudit } from "./portfolioAnalytics.js";
@@ -270,4 +273,81 @@ test("IDX sizing & add lots are capped by available Cash RDN and normalizeBudget
   ]);
   assert.equal(clean.length, 1);
   assert.equal(clean[0].id_category, 25);
+});
+
+test("GmailBca_AutoSync treats BCA Credit Card Reversal/Void notifications as failed transactions and cancels unverified match", () => {
+  const gsPath = path.resolve(process.cwd(), "backend/GmailBca_AutoSync.gs");
+  const gsCode = fs.readFileSync(gsPath, "utf8");
+  const ctx = {
+    console,
+    Utilities: { formatDate: () => "" },
+    PropertiesService: { getScriptProperties: () => ({ getProperty: () => null }) }
+  };
+  const exported = vm.runInNewContext(
+    `${gsCode}\n({ CONFIG_CC, isBcaCcVoidReversalNotification_, findMatchingPendingVoidIndex_, findMatchingVoidTarget_, parseMoneyToIdr_, parseIndoCcDateTime_, cleanBankDescription_ })`,
+    ctx
+  );
+
+  assert.match(exported.CONFIG_CC.GMAIL_QUERY, /Credit Card Reversal\/Void Transaction Notification/);
+
+  const sampleBody = `Yth. Pemegang Kartu Kredit BCA,
+
+Kami informasikan adanya transaksi reversal/void:
+
+Nomor Customer\t:\t0000000021999349
+Nomor Kartu\t:\t472647XXXX9409
+Merchant / ATM\t:\tGoPayID
+Jenis Transaksi\t:\tE-COMMERCE
+Pada Tanggal\t:\t14-12-2026 07:44:24 WIB
+Sejumlah\t:\tRp8.500,00`;
+
+  assert.equal(
+    exported.isBcaCcVoidReversalNotification_(
+      "Credit Card Reversal/Void Transaction Notification",
+      sampleBody,
+      "E-COMMERCE",
+      "GoPayID"
+    ),
+    true
+  );
+
+  assert.equal(
+    exported.isBcaCcVoidReversalNotification_(
+      "Credit Card Transaction Notification",
+      "Terima kasih telah bertransaksi menggunakan Kartu Kredit BCA:\nMerchant / ATM : GoPayID",
+      "E-COMMERCE",
+      "GoPayID"
+    ),
+    false
+  );
+
+  const voidMs = exported.parseIndoCcDateTime_("14-12-2026 07:44:24 WIB", new Date());
+  const parsedAmt = exported.parseMoneyToIdr_("Rp8.500,00", {}, sampleBody);
+  assert.equal(parsedAmt.amountIdr, 8500);
+
+  const cleanDesc = exported.cleanBankDescription_("GoPayID");
+  const pendingRows = [
+    [101, 15, "gopayid", 0, voidMs - 30000, 8500, "credit_card", "UNVERIFIED", "-", "CC_9409_20261214074354_8500_GOPAYID", ""]
+  ];
+  assert.equal(
+    exported.findMatchingPendingVoidIndex_(pendingRows, {
+      dateMs: voidMs,
+      amountIdr: 8500,
+      desc: cleanDesc,
+      cardLast4: "9409"
+    }),
+    0
+  );
+
+  const existing = [
+    { _id: 50, date: voidMs - 60000, amount: 8500, type: 0, desc: "gopayid", source: "credit_card", validationStatus: "VERIFIED", refNo: "CC_9409_VER" },
+    { _id: 51, date: voidMs - 45000, amount: 8500, type: 0, desc: "gopayid", source: "credit_card", validationStatus: "UNVERIFIED", refNo: "CC_9409_UNV" }
+  ];
+  const target = exported.findMatchingVoidTarget_(existing, {
+    dateMs: voidMs,
+    amountIdr: 8500,
+    desc: cleanDesc,
+    cardLast4: "9409"
+  }, new Set(), new Set());
+  assert.equal(target?._id, 51);
 });
