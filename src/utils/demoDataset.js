@@ -8,8 +8,7 @@ export function buildDemoDataset(referenceDate = new Date()) {
   const todayDay = Math.min(28, Math.max(12, referenceDate.getDate()));
 
   const mkMs = (mOffset, day, hour = 12) => {
-    const d = new Date(year, monthIdx + mOffset, Math.min(28, Math.max(1, day)), hour, 15, 0);
-    return d.getTime();
+    return Date.UTC(year, monthIdx + mOffset, Math.min(28, Math.max(1, day)), hour - 7, 15, 0);
   };
 
   const ymLabel = (mOffset) => {
