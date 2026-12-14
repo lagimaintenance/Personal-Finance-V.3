@@ -709,7 +709,7 @@ textarea:focus {
   max-width: calc(100vw - 24px);
   height: 540px;
   max-height: calc(100vh - 40px);
-  background: var(--bg-elevated);
+  background: var(--bg-card);
   border: 1px solid var(--border-strong);
   border-radius: 16px;
   display: flex;
@@ -924,6 +924,7 @@ textarea:focus {
   border-radius: 999px;
   cursor: pointer;
   white-space: nowrap;
+  flex-shrink: 0;
 }
 
 .ai-chip:hover:not(:disabled) {
@@ -936,7 +937,30 @@ textarea:focus {
   border-top: 1px solid var(--border);
   background: var(--bg-card);
   display: flex;
+  align-items: center;
   gap: 0.45rem;
+}
+
+.ai-input-bar input {
+  flex: 1;
+  min-width: 0;
+  background: var(--bg);
+  color: var(--text);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  padding: 0.48rem 0.72rem;
+  font-family: inherit;
+  font-size: 0.82rem;
+  outline: none;
+  transition: border-color 0.15s ease;
+}
+
+.ai-input-bar input:focus {
+  border-color: var(--border-strong);
+}
+
+.ai-input-bar input::placeholder {
+  color: var(--text-muted);
 }
 
 /* TOAST */
@@ -1449,9 +1473,9 @@ textarea:focus {
 
 /* Soft frosted topbar */
 .topbar {
-  background: var(--bg-elevated);
-  backdrop-filter: blur(16px);
-  -webkit-backdrop-filter: blur(16px);
+  background: color-mix(in srgb, var(--bg) 92%, transparent);
+  backdrop-filter: blur(18px);
+  -webkit-backdrop-filter: blur(18px);
   border-bottom: 1px solid var(--border);
 }
 
