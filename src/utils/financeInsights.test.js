@@ -12,7 +12,7 @@ import {
   computeStructuredWealthInsights,
   DEFAULT_FINANCIAL_GOALS
 } from "./financeInsights.js";
-import { computeBudgetAndBurnRate } from "./budgetAnalytics.js";
+import { computeBudgetAndBurnRate, getPreviousMonthKey } from "./budgetAnalytics.js";
 import { buildDemoDataset } from "./demoDataset.js";
 
 const REF_DATE = new Date(2026, 11, 12, 12, 0, 0); // 12 Dec 2026
@@ -258,4 +258,68 @@ test("computeSmartAlerts formats category spend spike without ReferenceError", (
   const spike = alerts.find((a) => a.kind === "SPEND_SPIKE");
   assert.ok(spike);
   assert.match(spike.detail, /2 bulan aktif terakhir/);
+});
+
+test("getPreviousMonthKey and computeBudgetAndBurnRate align strictly to WIB (UTC+7) across month boundaries", () => {
+  assert.equal(getPreviousMonthKey("2026-01"), "2025-12");
+  assert.equal(getPreviousMonthKey("2026-03"), "2026-02");
+  assert.equal(getPreviousMonthKey("2026-13"), "");
+  assert.equal(getPreviousMonthKey("all"), "");
+
+  // 00:30 WIB on 1 Dec 2026 == 17:30 UTC on 30 Nov 2026
+  const wibDec1Early = new Date("2026-12-01T00:30:00+07:00");
+  const cats = [
+    { _id: 33, NAME: "Rumah / Kos", TYPE: 0 },
+    { _id: 25, NAME: "Makan", TYPE: 0 },
+    { _id: 2, NAME: "Gaji", TYPE: 1 }
+  ];
+  const budgets = [
+    { id_category: 33, budget_amount: 3_000_000, budget_group: "TETAP" },
+    { id_category: 25, budget_amount: 2_000_000, budget_group: "VARIABEL" }
+  ];
+  const txs = [
+    { _id: 1, date: new Date("2026-11-25T12:00:00+07:00").getTime(), amount: 10_000_000, type: 1, id_category: 2 },
+    { _id: 2, date: new Date("2026-11-28T12:00:00+07:00").getTime(), amount: 1_500_000, type: 0, id_category: 25 },
+    { _id: 3, date: new Date("2026-12-01T00:15:00+07:00").getTime(), amount: 100_000, type: 0, id_category: 25 },
+    { _id: 4, date: new Date("2026-12-01T00:20:00+07:00").getTime(), amount: -50_000, type: 0, id_category: 25 }
+  ];
+
+  const decBudget = computeBudgetAndBurnRate({
+    transactions: txs,
+    categories: cats,
+    budgets,
+    budgetConfig: { enabled: true, investTargetPct: 20 },
+    selectedMonth: "2026-12",
+    referenceDate: wibDec1Early
+  });
+  assert.equal(decBudget.isCurrentMonth, true);
+  assert.equal(decBudget.isPastMonth, false);
+  assert.equal(decBudget.daysElapsed, 1);
+  assert.equal(decBudget.daysInMonth, 31);
+  assert.equal(decBudget.daysRemaining, 31);
+  assert.equal(decBudget.pendingFixedReserve, 3_000_000);
+  assert.equal(decBudget.monthConsumptionSpent, 100_000);
+
+  const novBudget = computeBudgetAndBurnRate({
+    transactions: txs,
+    categories: cats,
+    budgets,
+    budgetConfig: { enabled: true, investTargetPct: 20 },
+    selectedMonth: "2026-11",
+    referenceDate: wibDec1Early
+  });
+  assert.equal(novBudget.isCurrentMonth, false);
+  assert.equal(novBudget.isPastMonth, true);
+  assert.equal(novBudget.daysElapsed, 30);
+  assert.equal(novBudget.daysRemaining, 0);
+  assert.equal(novBudget.pendingFixedReserve, 0);
+
+  const emptyFallback = computeBudgetAndBurnRate({
+    transactions: [],
+    categories: cats,
+    selectedMonth: "all",
+    referenceDate: wibDec1Early
+  });
+  assert.equal(emptyFallback.focusMonth, "2026-12");
+  assert.equal(emptyFallback.isCurrentMonth, true);
 });
