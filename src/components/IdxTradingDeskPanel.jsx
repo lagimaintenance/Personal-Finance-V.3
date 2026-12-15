@@ -107,6 +107,7 @@ export default function IdxTradingDeskPanel({
   defensiveAset = 0,
   totalPortfolioValue = 0,
   cashPosition = {},
+  personalProfile = null,
   focusSymbolRequest = null,
   onRunDeskAction,
   onVerdictChange,
@@ -534,6 +535,7 @@ export default function IdxTradingDeskPanel({
         analysisMode: activeMode,
         existingPosition: activeMode === "audit_position" ? existingPosPayload : null,
         portfolioContext: portfolioContextPayload,
+        personalProfile,
         mode: cfgMode
       });
       const planObj = sRes?.data?.plan || null;
@@ -579,6 +581,7 @@ export default function IdxTradingDeskPanel({
         analysisMode: activeMode,
         existingPosition: activeMode === "audit_position" ? existingPosPayload : null,
         portfolioContext: portfolioContextPayload,
+        personalProfile,
         mode: cfgMode
       });
       setJudge(jRes?.data?.judge || null);

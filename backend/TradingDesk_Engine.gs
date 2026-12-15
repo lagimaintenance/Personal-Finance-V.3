@@ -1779,11 +1779,17 @@ function tdActionStrategist_(payload) {
     ? "KONTEKS PORTOFOLIO & KAS RDN USER (DATA TERVERIFIKASI):\n" + JSON.stringify(portfolioCtx) + "\n\n"
     : "";
 
+  const personalProf = payload && payload.personalProfile ? payload.personalProfile : null;
+  const personalProfBlock = personalProf
+    ? "PROFIL DNA TRADING & ATURAN/LARANGAN PRIBADI USER (WAJIB DIPATUHI):\n" + JSON.stringify(personalProf) + "\n\n"
+    : "";
+
   const prompt =
     "Kamu adalah Strategist (Lead Quant & Equity Analyst) untuk pasar saham Indonesia (IDX / BEI, Long-Only).\n" +
     "Analisis emiten " + symInfo.tvSymbol + " (" + market.companyName + ") menggunakan data harga, makro, fundamental, backtest, berita, & konteks portofolio user.\n\n" +
     posContextBlock +
     portfolioCtxBlock +
+    personalProfBlock +
     "METRIK TEKNIKAL (Close tgl " + (market.metrics && market.metrics.date || "-") + "):\n" + JSON.stringify(market.metrics) + "\n\n" +
     fundBlock +
     "MAKRO & REGIME IHSG (^JKSE vs SMA200 & USD/IDR):\n" + JSON.stringify(market.macro || {}) + "\n\n" +
@@ -2080,9 +2086,13 @@ function tdActionCommitteeJudge_(payload) {
     .join("\n");
 
   const portfolioCtx = payload && payload.portfolioContext ? payload.portfolioContext : null;
-  const portfolioCtxLine = portfolioCtx
-    ? "\nKONTEKS PORTOFOLIO & KAS RDN USER: " + JSON.stringify(portfolioCtx) + "\n"
-    : "";
+  const personalProf = payload && payload.personalProfile ? payload.personalProfile : null;
+  const portfolioCtxLine =
+    (portfolioCtx ? "\nKONTEKS PORTOFOLIO & KAS RDN USER: " + JSON.stringify(portfolioCtx) + "\n" : "") +
+    (personalProf
+      ? "PROFIL DNA TRADING & LARANGAN PRIBADI USER (WAJIB DIPATUHI — JIKA MELANGGAR LARANGAN PRIBADI USER, TEGUR TEGAS DAN PERTIMBANGKAN NO-GO / GO SMALLER): " +
+        JSON.stringify(personalProf) + "\n"
+      : "");
 
   const compactData = {
     data_source: market.source || "Yahoo Finance",

@@ -24,6 +24,7 @@ import {
   clearCachedSnapshots
 } from "./utils/localCache";
 import { computeLiveCashState, getMonthEndMsFromYm } from "./utils/liveCashEngine";
+import { computePersonalDna, buildCompactPersonalProfileForDesk } from "./utils/personalDna";
 import { DEFAULT_BUDGET_CONFIG, normalizeBudgetConfig } from "./utils/budgetAnalytics";
 import { buildDemoDataset } from "./utils/demoDataset";
 import { isSoundEnabled, setSoundEnabled, playSoftClick } from "./utils/soundFx";
@@ -120,6 +121,7 @@ export default function App() {
   const [selectedOverviewMonth, setSelectedOverviewMonth] = useState("all");
   const [accountSettings, setAccountSettings] = useState(null);
   const [contextSession, setContextSession] = useState(null);
+  const [aiMemory, setAiMemory] = useState([]);
 
   const [toast, setToast] = useState(null);
   const toastTimerRef = useRef(null);
@@ -189,6 +191,7 @@ export default function App() {
     if (d.budgetConfig) setBudgetConfig(normalizeBudgetConfig(d.budgetConfig));
     setContextSession(d.contextSession || null);
     if (d.aiConfig) setAiConfig(d.aiConfig);
+    if (Array.isArray(d.aiMemory)) setAiMemory(d.aiMemory);
     setStockPortfolio(d.stockPortfolio || []);
     setMutualFunds(d.mutualFunds || []);
     setStockTransactions(d.stockTransactions || []);
@@ -326,6 +329,7 @@ export default function App() {
         budgetConfig,
         contextSession,
         aiConfig,
+        aiMemory,
         stockPortfolio,
         mutualFunds,
         stockTransactions,
@@ -347,6 +351,7 @@ export default function App() {
     budgetConfig,
     contextSession,
     aiConfig,
+    aiMemory,
     stockPortfolio,
     mutualFunds,
     stockTransactions,
@@ -376,6 +381,7 @@ export default function App() {
     setStockbitCashflow([]);
     setAccountSettings(null);
     setContextSession(null);
+    setAiMemory([]);
     setAiConfig({
       configured: false,
       geminiConfigured: false,
@@ -440,6 +446,35 @@ export default function App() {
   );
 
   const effectiveCashPosition = liveCashState.effectiveCashPosition;
+
+  const personalDna = useMemo(
+    () =>
+      computePersonalDna({
+        transactions,
+        categories,
+        stockPortfolio,
+        mutualFunds,
+        stockTransactions,
+        cashPosition: effectiveCashPosition,
+        accountSettings,
+        aiMemory
+      }),
+    [
+      transactions,
+      categories,
+      stockPortfolio,
+      mutualFunds,
+      stockTransactions,
+      effectiveCashPosition,
+      accountSettings,
+      aiMemory
+    ]
+  );
+
+  const personalDeskProfile = useMemo(
+    () => buildCompactPersonalProfileForDesk(personalDna, aiMemory),
+    [personalDna, aiMemory]
+  );
 
   async function handleSaveCashPosition({ saldo_bca, cash_rdn, tagihan_cc, keterangan }) {
     if (demoMode) {
@@ -677,12 +712,14 @@ export default function App() {
   async function handleClearContextSession() {
     if (demoMode) {
       setContextSession(null);
+    setAiMemory([]);
       showToast("Mode Jalan dimatikan (Mode Demo).", "info");
       return;
     }
     try {
       const res = await post({ action: "clearContextSession" });
       setContextSession(null);
+    setAiMemory([]);
       showToast(res.message || "Mode Jalan dimatikan.", "info");
     } catch (err) {
       showToast(err.message, "error");
@@ -935,6 +972,87 @@ export default function App() {
     }
   }
 
+  async function handleSaveAiMemory(itemsOrSingle) {
+    const items = Array.isArray(itemsOrSingle) ? itemsOrSingle : [itemsOrSingle];
+    const cleanItems = items
+      .filter((it) => it && String(it.text || "").trim())
+      .map((it) => ({
+        id: it.id ? String(it.id).trim() : "",
+        kind: String(it.kind || "LARANGAN").toUpperCase().trim(),
+        scope: String(it.scope || "UMUM").toUpperCase().trim(),
+        text: String(it.text || "").trim(),
+        evidence: String(it.evidence || "").trim(),
+        confidence: String(it.confidence || "tinggi").trim()
+      }));
+    if (!cleanItems.length) return;
+    if (demoMode) {
+      setAiMemory((prev) => {
+        const next = [...prev];
+        cleanItems.forEach((it, idx) => {
+          const id = it.id || `MEM_DEMO_${Date.now()}_${idx}`;
+          const exIdx = next.findIndex((m) => m.id === id || m.text.toLowerCase() === it.text.toLowerCase());
+          const rec = { ...it, id, status: "ACTIVE", updated_at: "Demo" };
+          if (exIdx >= 0) next[exIdx] = rec;
+          else next.push(rec);
+        });
+        return next;
+      });
+      showToast(`${cleanItems.length} memori/aturan disimpan (Demo).`, "success");
+      return;
+    }
+    try {
+      const res = await post({ action: "saveAiMemory", items: cleanItems });
+      if (Array.isArray(res.data)) setAiMemory(res.data);
+      showToast(res.message || "Memori pribadi tersimpan.", "success");
+    } catch (err) {
+      showToast(err.message, "error");
+      throw err;
+    }
+  }
+
+  async function handleDeleteAiMemory(idsOrSingle) {
+    const ids = (Array.isArray(idsOrSingle) ? idsOrSingle : [idsOrSingle])
+      .map((x) => String(x || "").trim())
+      .filter(Boolean);
+    if (!ids.length) return;
+    if (demoMode) {
+      const delSet = new Set(ids);
+      setAiMemory((prev) => prev.filter((m) => !delSet.has(m.id)));
+      showToast("Memori dihapus (Demo).", "info");
+      return;
+    }
+    try {
+      const res = await post({ action: "deleteAiMemory", ids });
+      if (Array.isArray(res.data)) setAiMemory(res.data);
+      showToast(res.message || "Memori diarsipkan.", "success");
+    } catch (err) {
+      showToast(err.message, "error");
+      throw err;
+    }
+  }
+
+  async function handleSaveAnalyticsValidFrom(isoDate) {
+    const clean = String(isoDate || "").trim();
+    if (!/^20\d{2}-\d{2}-\d{2}$/.test(clean)) {
+      showToast("Format tanggal tidak valid (YYYY-MM-DD).", "error");
+      return;
+    }
+    if (demoMode) {
+      setAccountSettings((prev) => ({ ...(prev || {}), analytics_valid_from: clean }));
+      showToast(`Batas data valid belanja diset mulai ${clean} (Demo).`, "success");
+      return;
+    }
+    try {
+      const res = await post({ action: "saveSettings", analytics_valid_from: clean });
+      if (res.data) setAccountSettings(res.data);
+      else setAccountSettings((prev) => ({ ...(prev || {}), analytics_valid_from: clean }));
+      showToast(`Batas data valid belanja tersimpan (${clean}).`, "success");
+    } catch (err) {
+      showToast(err.message, "error");
+      throw err;
+    }
+  }
+
   async function handleExecuteAiAction(action) {
     if (!action || !action.type) return;
 
@@ -1065,6 +1183,32 @@ export default function App() {
       } else {
         await handleBatchDeleteTransactions(validIds);
       }
+      return;
+    }
+
+    if (action.type === "save_ai_memory") {
+      const items = Array.isArray(action.items)
+        ? action.items
+        : action.text
+          ? [action]
+          : [];
+      if (!items.length) {
+        throw new Error("Tidak ada aturan/memori valid untuk disimpan.");
+      }
+      await handleSaveAiMemory(items);
+      return;
+    }
+
+    if (action.type === "delete_ai_memory") {
+      const ids = Array.isArray(action.ids)
+        ? action.ids
+        : action.id
+          ? [action.id]
+          : [];
+      if (!ids.length) {
+        throw new Error("ID memori target tidak ditemukan.");
+      }
+      await handleDeleteAiMemory(ids);
       return;
     }
 
@@ -1401,6 +1545,7 @@ export default function App() {
                 onUpsertStockPeriod={handleUpsertStockPeriod}
                 onUpsertStockPeriodsBatch={handleUpsertStockPeriodsBatch}
                 onReconcileCashRdn={handleReconcileCashRdn}
+                personalDeskProfile={personalDeskProfile}
                 onRunDeskAction={(deskPayload) => post(deskPayload)}
                 focusDeskRequest={focusDeskRequest}
                 onOpenMorningGuard={() => {
@@ -1453,6 +1598,12 @@ export default function App() {
         onSaveAiConfig={handleSaveAiConfig}
         contextSession={contextSession}
         onClearContextSession={handleClearContextSession}
+        aiMemory={aiMemory}
+        personalDna={personalDna}
+        accountSettings={accountSettings}
+        onSaveAiMemory={handleSaveAiMemory}
+        onDeleteAiMemory={handleDeleteAiMemory}
+        onSaveAnalyticsValidFrom={handleSaveAnalyticsValidFrom}
         liveState={{
           transactions,
           categories,
@@ -1464,6 +1615,9 @@ export default function App() {
           stockTransactions,
           stockbitCashflow,
           mutualFunds,
+          accountSettings,
+          aiMemory,
+          personalDna,
           activeOverviewMonth: selectedOverviewMonth
         }}
         onExecuteAction={handleExecuteAiAction}

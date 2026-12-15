@@ -27,6 +27,10 @@ import {
   evaluatePortfolioRules,
   buildBehavioralAndAttributionAudit
 } from "../utils/portfolioAnalytics";
+import {
+  computePersonalDna,
+  buildCompactPersonalProfileForChat
+} from "../utils/personalDna";
 
 const app = getApps().length === 0 ? initializeApp(FIREBASE_CONFIG) : getApps()[0];
 const ai = getAI(app, { backend: new GoogleAIBackend() });
@@ -41,9 +45,11 @@ Definisi Aset Bersih pengguna:
 - Cash Bersih = Saldo BCA + Cash RDN - Tagihan CC.
 - Aset Bersih = Saldo BCA + Cash RDN + Nilai Pasar Saham + Nilai Pasar Reksa Dana (+ Obligasi FR jika ada) - Tagihan CC.
 
-Prinsip Evaluasi Portofolio (gunakan HANYA jika portofolio_investasi pada konteks live tidak kosong):
-- Evaluasi konsentrasi posisi (Top-1, Top-3), bantalan defensif (Reksa Dana + Obligasi), serta sinyal rebalancing & audit perilaku langsung dari field audit_perilaku_dan_risiko dan portofolio_investasi yang ada di konteks live.
-- Disiplin risiko umum: jaga diversifikasi bobot saham inti vs siklikal/spekulatif, pertimbangkan scaling out saat profit besar (>= +25%), dan hindari averaging down agresif pada saham berisiko tinggi.
+Prinsip Evaluasi Portofolio & Personal Learning (WAJIB):
+- Baca blok profil_dna_pengguna (dna_investasi, dna_belanja, dan memori_dan_aturan_pribadi) pada setiap jawaban.
+- Hormati & tegakkan seluruh LARANGAN, IDE, KOREKSI, dan TARGET di memori_dan_aturan_pribadi. Jika rencana beli saham atau pola belanja user melanggar LARANGAN pribadinya sendiri, tegur secara tegas dengan menyebut aturan tersebut beserta bukti angka nyata dari DNA user.
+- Perhatikan fase_sampel dna_belanja (mulai batas_valid_belanja): jangan menghakimi pola belanja jangka panjang jika fase_sampel masih KALIBRASI_AWAL — nyatakan secara jujur sampel baru berapa hari/transaksi, sedangkan untuk dna_investasi langsung pakai seluruh rekam jejak saham user (disposition effect, loss streak / cool-off, performa Tier 1/2/3, emiten edge vs anti-edge).
+- Evaluasi konsentrasi posisi (Top-1, Top-3), bantalan defensif (Reksa Dana + Obligasi), serta sinyal rebalancing & audit perilaku langsung dari audit_perilaku_dan_risiko dan portofolio_investasi.
 
 Gaya Komunikasi:
 - Jawab dalam Bahasa Indonesia yang santai, lugas, dan langsung ke inti.
@@ -62,8 +68,10 @@ Jika pengguna meminta untuk:
 2) Mengupdate posisi likuiditas / saldo BCA / Cash RDN / tagihan kartu kredit,
 3) Mengedit satu transaksi spesifik berdasarkan nomor _id,
 4) Mengedit BANYAK transaksi sekaligus (mis. "tadi sore habis main sama temen, ubah transaksi tadi jadi untuk teman" -> pakai jam & tanggal di transaksi_sebulan_terakhir untuk memilih transaksi yang relevan),
-5) Menghapus satu atau beberapa transaksi berdasarkan nomor _id, atau
+5) Menghapus satu atau beberapa transaksi berdasarkan nomor _id,
 6) Mengaktifkan/mematikan Mode Jalan / Sesi Konteks otomatis (mis. "hari ini gua jalan sama pacar", "nanti malam nongkrong sama temen", atau "udah pulang / matiin mode jalan"),
+7) Menyimpan aturan, larangan, koreksi, atau pola pribadi baru ke AI_MEMORY (mis. "larang gua beli saham gorengan kalau cash minus", "ingat ya jangan larang budget kopi gua", atau saat user minta "audit pola & update memori"), atau
+8) Menghapus/mengarsipkan aturan dari AI_MEMORY berdasarkan id MEM_...,
 
 Berikan jawaban singkat & jelas, LALU di bagian paling bawah tambahkan SATU blok JSON aksi dengan format persis:
 
@@ -73,7 +81,7 @@ Berikan jawaban singkat & jelas, LALU di bagian paling bawah tambahkan SATU blok
 }
 \`\`\`
 
-Skema 6 jenis aksi:
+Skema 8 jenis aksi:
 A) Catat baru:
 {"type":"add_transactions","summary":"Catat ...","items":[{"date_iso":"YYYY-MM-DDTHH:mm:ss+07:00","type":0,"id_category":25,"desc":"...","amount":35000,"source":"BCA / Manual","allocation":"PARTNER"}]}
 Catatan field "source": gunakan "Tunai / Cash" jika tunai/cash/dompet, "Kartu Kredit (CC)" jika CC/kartu kredit, "Stockbit RDN" jika RDN, atau "BCA / Manual" default.
@@ -89,6 +97,11 @@ E) Hapus transaksi (1 atau banyak):
 F) Aktifkan / Matikan Mode Jalan (auto-tag email BCA/CC masuk):
 - Nyalakan: {"type":"set_context_session","summary":"Aktifkan Mode Jalan: Pacar sampai 23:59 WIB","allocation":"PARTNER","end_iso":"YYYY-MM-DDT23:59:59+07:00","note":"Jalan bareng pasangan"}
 - Matikan: {"type":"set_context_session","summary":"Matikan Mode Jalan (kembali ke Diri Sendiri)","enabled":false,"allocation":"SELF"}
+G) Simpan memori / larangan / ide / koreksi pribadi ke AI_MEMORY:
+{"type":"save_ai_memory","summary":"Simpan 2 aturan pribadi ke Memori AI","items":[{"kind":"LARANGAN","scope":"INVESTASI","text":"Dilarang beli saham Tier 3 saat Cash Bersih minus","evidence":"Cash bersih negatif & win rate Tier 3 rendah","confidence":"tinggi"}]}
+Nilai kind: "LARANGAN" | "IDE" | "POLA" | "KOREKSI" | "TARGET". Nilai scope: "INVESTASI" | "BELANJA" | "UMUM".
+H) Hapus / arsipkan memori pribadi dari AI_MEMORY:
+{"type":"delete_ai_memory","summary":"Hapus aturan lama dari Memori AI","ids":["MEM_1734..."]}
 
 Guardrail wajib:
 - HANYA gunakan nomor _id yang benar-benar ada di blok transaksi_sebulan_terakhir atau hasil_cari_relevan. JANGAN pernah mengarang _id.
@@ -238,6 +251,9 @@ export function buildLiveFinancialContext(state, userMessage = "") {
     stockTransactions = [],
     stockbitCashflow = [],
     mutualFunds = [],
+    accountSettings = null,
+    aiMemory = [],
+    personalDna = null,
     activeOverviewMonth = ""
   } = state || {};
 
@@ -587,6 +603,20 @@ export function buildLiveFinancialContext(state, userMessage = "") {
       ...(matchedOlderTxs.length > 0 ? { hasil_cari_relevan: matchedOlderTxs } : {}),
       portofolio_investasi: portfolioSummary,
       audit_perilaku_dan_risiko: rulesAndPsychology,
+      profil_dna_pengguna: buildCompactPersonalProfileForChat(
+        personalDna ||
+          computePersonalDna({
+            transactions,
+            categories,
+            stockPortfolio,
+            mutualFunds,
+            stockTransactions,
+            cashPosition,
+            accountSettings,
+            aiMemory
+          }),
+        aiMemory
+      ),
       daftar_kategori_valid: categories.map((c) => ({
         _id: Number(c._id),
         NAME: c.NAME,

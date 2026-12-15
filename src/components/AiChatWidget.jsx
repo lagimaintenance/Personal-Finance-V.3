@@ -12,7 +12,9 @@ import {
   Trash2,
   ChevronDown,
   ChevronUp,
-  Users
+  Users,
+  Brain,
+  Plus
 } from "lucide-react";
 import { kirimPesanKeAgen, resetSesiAgen } from "../services/aiAgent";
 import { AI_CHAT_MODEL_OPTIONS, EXTERNAL_AI_PRESETS, STORAGE_KEYS } from "../config";
@@ -20,6 +22,7 @@ import { formatRp, formatDateShort, getCategoryName } from "../utils/formatters"
 import { getAllocationMeta } from "../utils/liveCashEngine";
 
 const QUICK_PROMPTS = [
+  "Audit pola trading & belanja ku, usulkan larangan pribadi",
   "Diagnosa kondisi keuanganku bulan ini",
   "Evaluasi rasio tabungan & kebocoran belanja",
   "Audit portofolio saham, risiko, & alokasi kas",
@@ -248,6 +251,37 @@ function ActionConfirmationCard({ action, status, categories, transactions = [],
           </div>
         )}
 
+        {action.type === "save_ai_memory" && (
+          <div className="ai-action-list">
+            {(Array.isArray(action.items) ? action.items : action.text ? [action] : []).map(
+              (mem, idx) => (
+                <div key={idx} className="ai-action-item">
+                  <div className="ai-action-item-top">
+                    <span className="ai-action-cat">
+                      {String(mem.kind || "LARANGAN").toUpperCase()} ·{" "}
+                      {String(mem.scope || "UMUM").toUpperCase()}
+                    </span>
+                    {mem.confidence && <span className="muted">{mem.confidence}</span>}
+                  </div>
+                  <div><strong>{mem.text}</strong></div>
+                  {mem.evidence && <div className="muted">Bukti: {mem.evidence}</div>}
+                </div>
+              )
+            )}
+          </div>
+        )}
+
+        {action.type === "delete_ai_memory" && (
+          <div className="ai-action-kv">
+            <div>
+              <span>Arsipkan ID Memori:</span>
+              <strong>
+                {(Array.isArray(action.ids) ? action.ids : [action.id]).filter(Boolean).join(", ")}
+              </strong>
+            </div>
+          </div>
+        )}
+
         {isDeleteAction && (
           <div className="ai-action-list">
             {deleteTargets.map(({ id, tx }) => (
@@ -407,12 +441,33 @@ export default function AiChatWidget({
   onSaveAiConfig,
   contextSession = null,
   onClearContextSession,
+  aiMemory = [],
+  personalDna = null,
+  accountSettings = null,
+  onSaveAiMemory,
+  onDeleteAiMemory,
+  onSaveAnalyticsValidFrom,
   onExecuteAction,
   embedded = false,
   hideFab = false
 }) {
   const [expanded, setExpanded] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
+  const [memoryOpen, setMemoryOpen] = useState(false);
+  const [memKind, setMemKind] = useState("LARANGAN");
+  const [memScope, setMemScope] = useState("INVESTASI");
+  const [memText, setMemText] = useState("");
+  const [savingMem, setSavingMem] = useState(false);
+  const [validFromDraft, setValidFromDraft] = useState(
+    accountSettings?.analytics_valid_from || "2026-12-01"
+  );
+  const [savingValidFrom, setSavingValidFrom] = useState(false);
+
+  useEffect(() => {
+    if (accountSettings?.analytics_valid_from) {
+      setValidFromDraft(accountSettings.analytics_valid_from);
+    }
+  }, [accountSettings?.analytics_valid_from]);
   const [input, setInput] = useState("");
   const [loading, setLoading] = useState(false);
 
@@ -548,6 +603,56 @@ export default function AiChatWidget({
       setCfgTab(nextEngine === "council" ? "deepseek" : nextEngine);
       setSettingsOpen(true);
     }
+  }
+
+  async function handleAddManualMemory(e) {
+    e.preventDefault();
+    const text = memText.trim();
+    if (!text || !onSaveAiMemory) return;
+    setSavingMem(true);
+    try {
+      await onSaveAiMemory([
+        {
+          kind: memKind,
+          scope: memScope,
+          text,
+          evidence: "Ditambahkan manual oleh pengguna",
+          confidence: "tinggi"
+        }
+      ]);
+      setMemText("");
+    } finally {
+      setSavingMem(false);
+    }
+  }
+
+  async function handleAcceptSuggestedMemory(item) {
+    if (!onSaveAiMemory || savingMem) return;
+    setSavingMem(true);
+    try {
+      await onSaveAiMemory([item]);
+    } finally {
+      setSavingMem(false);
+    }
+  }
+
+  async function handleSaveValidFromSubmit(e) {
+    e.preventDefault();
+    if (!onSaveAnalyticsValidFrom || savingValidFrom) return;
+    setSavingValidFrom(true);
+    try {
+      await onSaveAnalyticsValidFrom(validFromDraft);
+    } finally {
+      setSavingValidFrom(false);
+    }
+  }
+
+  function handleToggleMemory() {
+    setMemoryOpen((prev) => {
+      const next = !prev;
+      if (next) setSettingsOpen(false);
+      return next;
+    });
   }
 
   function handleToggleSettings() {
@@ -735,6 +840,16 @@ export default function AiChatWidget({
             </div>
 
             <div className="ai-header-actions">
+              <button
+                type="button"
+                className={`icon-btn ai-mem-hdr-btn ${memoryOpen ? "icon-btn-active" : ""}`}
+                onClick={handleToggleMemory}
+                title="Memori Pribadi & DNA Investasi/Belanja"
+                aria-label="Memori & DNA Pribadi"
+              >
+                <Brain size={14} />
+                {aiMemory.length > 0 && <span className="ai-mem-badge">{aiMemory.length}</span>}
+              </button>
               <button
                 type="button"
                 className={`icon-btn ${settingsOpen ? "icon-btn-active" : ""}`}
@@ -980,6 +1095,206 @@ export default function AiChatWidget({
                 </button>
               </div>
             </form>
+          )}
+
+          {memoryOpen && (
+            <div className="ai-memory-drawer">
+              <div className="ai-mem-head">
+                <div>
+                  <strong>Memori &amp; DNA Pribadi</strong>
+                  <span className="muted"> · AI belajar &amp; patuh aturanmu</span>
+                </div>
+                <button
+                  type="button"
+                  className="ed-text-link"
+                  disabled={loading}
+                  onClick={() => {
+                    setMemoryOpen(false);
+                    sendText("Audit pola trading & belanja ku, usulkan larangan pribadi");
+                  }}
+                >
+                  Audit via AI ↗
+                </button>
+              </div>
+
+              {personalDna && (
+                <div className="ai-dna-grid">
+                  <div className="ai-dna-box">
+                    <div className="ai-dna-kicker">DNA Investasi (Semua Histori)</div>
+                    {personalDna.trading?.hasData ? (
+                      <div className="ai-dna-lines num-cell">
+                        <div>
+                          Win Rate <strong>{personalDna.trading.winRatePct}%</strong> · Payoff{" "}
+                          <strong>{personalDna.trading.payoffRatio}×</strong>
+                          {personalDna.trading.coolOffActive && (
+                            <span className="ai-mem-pill danger">Cool-Off ({personalDna.trading.lossStreak}L)</span>
+                          )}
+                        </div>
+                        {personalDna.trading.avgHoldDaysWin !== null &&
+                          personalDna.trading.avgHoldDaysLoss !== null && (
+                            <div className="muted">
+                              Hold Cuan {personalDna.trading.avgHoldDaysWin} hr vs Rugi{" "}
+                              {personalDna.trading.avgHoldDaysLoss} hr
+                              {personalDna.trading.dispositionFlag === "TAHAN_RUGI_CEPAT_JUAL_CUAN"
+                                ? " (rawan tahan rugi)"
+                                : ""}
+                            </div>
+                          )}
+                        {(personalDna.trading.edgeTickers?.length > 0 ||
+                          personalDna.trading.antiEdgeTickers?.length > 0) && (
+                          <div className="muted">
+                            {personalDna.trading.edgeTickers?.length > 0 && (
+                              <>Edge: <strong>{personalDna.trading.edgeTickers.map((e) => e.symbol).join(", ")}</strong></>
+                            )}
+                            {personalDna.trading.antiEdgeTickers?.length > 0 && (
+                              <> · Bocor: <strong>{personalDna.trading.antiEdgeTickers.map((e) => e.symbol).join(", ")}</strong></>
+                            )}
+                          </div>
+                        )}
+                      </div>
+                    ) : (
+                      <div className="muted">Belum ada histori transaksi saham.</div>
+                    )}
+                  </div>
+
+                  <div className="ai-dna-box">
+                    <div className="ai-dna-kicker">
+                      DNA Belanja ({personalDna.spending?.maturity === "KALIBRASI_AWAL" ? "Kalibrasi Awal" : personalDna.spending?.maturity})
+                    </div>
+                    <div className="ai-dna-lines num-cell">
+                      <div>
+                        <strong>{personalDna.spending?.txCount || 0} trx</strong> sejak{" "}
+                        <strong>{personalDna.spending?.validFrom}</strong> · Burn{" "}
+                        <strong>{formatRp(personalDna.spending?.avgDailyBurnRp || 0)}/hr</strong>
+                      </div>
+                      <div className="muted">
+                        Weekend{" "}
+                        <strong>
+                          {(personalDna.spending?.weekendPremiumPct || 0) >= 0 ? "+" : ""}
+                          {personalDna.spending?.weekendPremiumPct || 0}%
+                        </strong>{" "}
+                        vs Weekday · Porsi CC <strong>{personalDna.spending?.ccSharePct || 0}%</strong>
+                        {personalDna.spending?.ccTicketMultiplier
+                          ? ` (${personalDna.spending.ccTicketMultiplier}× tiket RK)`
+                          : ""}
+                      </div>
+                    </div>
+                  </div>
+                </div>
+              )}
+
+              {onSaveAnalyticsValidFrom && (
+                <form onSubmit={handleSaveValidFromSubmit} className="ai-mem-valid-row">
+                  <label className="muted" htmlFor="aiValidFromInput">
+                    Data belanja valid mulai:
+                  </label>
+                  <input
+                    id="aiValidFromInput"
+                    type="date"
+                    value={validFromDraft}
+                    onChange={(e) => setValidFromDraft(e.target.value)}
+                    required
+                  />
+                  <button
+                    type="submit"
+                    disabled={savingValidFrom}
+                    className="btn btn-sm"
+                  >
+                    {savingValidFrom ? "..." : "Set"}
+                  </button>
+                </form>
+              )}
+
+              {personalDna?.suggestedMemories?.length > 0 && (
+                <div className="ai-mem-suggest">
+                  <div className="ai-dna-kicker">Saran Otomatis dari Data (1-Klik Simpan)</div>
+                  <div className="ai-mem-list">
+                    {personalDna.suggestedMemories.slice(0, 3).map((sg, idx) => (
+                      <div key={idx} className="ai-mem-item is-suggest">
+                        <div className="ai-mem-item-body">
+                          <span className="ai-mem-pill">{sg.kind} · {sg.scope}</span>
+                          <span>{sg.text}</span>
+                          {sg.evidence && <small className="muted">{sg.evidence}</small>}
+                        </div>
+                        <button
+                          type="button"
+                          disabled={savingMem}
+                          className="btn btn-primary btn-sm"
+                          onClick={() => handleAcceptSuggestedMemory(sg)}
+                          title="Simpan aturan ini ke AI_MEMORY"
+                        >
+                          <Plus size={12} />
+                        </button>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
+
+              <form onSubmit={handleAddManualMemory} className="ai-mem-form">
+                <div className="ai-mem-selects">
+                  <select value={memKind} onChange={(e) => setMemKind(e.target.value)} aria-label="Jenis memori">
+                    <option value="LARANGAN">LARANGAN</option>
+                    <option value="IDE">IDE / STRATEGI</option>
+                    <option value="KOREKSI">KOREKSI AI</option>
+                    <option value="TARGET">TARGET</option>
+                    <option value="POLA">POLA</option>
+                  </select>
+                  <select value={memScope} onChange={(e) => setMemScope(e.target.value)} aria-label="Cakupan">
+                    <option value="INVESTASI">INVESTASI</option>
+                    <option value="BELANJA">BELANJA</option>
+                    <option value="UMUM">UMUM</option>
+                  </select>
+                </div>
+                <div className="ai-mem-input-row">
+                  <input
+                    type="text"
+                    value={memText}
+                    onChange={(e) => setMemText(e.target.value)}
+                    placeholder="Tulis larangan / aturan pribadimu..."
+                    disabled={savingMem}
+                  />
+                  <button
+                    type="submit"
+                    disabled={savingMem || !memText.trim()}
+                    className="btn btn-primary btn-sm"
+                  >
+                    <Check size={13} />
+                  </button>
+                </div>
+              </form>
+
+              <div className="ai-mem-list">
+                {!aiMemory.length ? (
+                  <div className="muted">
+                    Belum ada aturan tersimpan di tab AI_MEMORY. Tambah manual, klik saran di atas, atau chat langsung ke AI.
+                  </div>
+                ) : (
+                  aiMemory.map((m) => (
+                    <div key={m.id} className="ai-mem-item">
+                      <div className="ai-mem-item-body">
+                        <span className={`ai-mem-pill ${m.kind === "LARANGAN" ? "danger" : ""}`}>
+                          {m.kind} · {m.scope}
+                        </span>
+                        <span>{m.text}</span>
+                        {m.evidence && <small className="muted">{m.evidence}</small>}
+                      </div>
+                      {onDeleteAiMemory && (
+                        <button
+                          type="button"
+                          className="icon-btn icon-btn-danger"
+                          onClick={() => onDeleteAiMemory(m.id)}
+                          title="Arsipkan memori ini"
+                          aria-label="Hapus memori"
+                        >
+                          <Trash2 size={12} />
+                        </button>
+                      )}
+                    </div>
+                  ))
+                )}
+              </div>
+            </div>
           )}
 
           {contextSession && contextSession.allocation && contextSession.allocation !== "SELF" && (

@@ -8999,3 +8999,163 @@ body,
 
 
 
+
+
+/* ==================== v3.5 PERSONAL LEARNING ENGINE: AI MEMORY & DNA DRAWER ==================== */
+.ai-mem-hdr-btn { position: relative; }
+
+.ai-mem-badge {
+  position: absolute;
+  top: -3px;
+  right: -3px;
+  min-width: 14px;
+  height: 14px;
+  padding: 0 3px;
+  border-radius: 999px;
+  background: var(--success);
+  color: #052e16;
+  font-size: 0.6rem;
+  font-weight: 800;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  line-height: 1;
+}
+
+.ai-memory-drawer {
+  padding: 0.72rem 0.85rem;
+  border-bottom: 1px solid var(--border);
+  background: var(--bg-elevated);
+  display: flex;
+  flex-direction: column;
+  gap: 0.62rem;
+  max-height: 52vh;
+  overflow-y: auto;
+}
+
+.ai-mem-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  font-size: 0.78rem;
+}
+
+.ai-dna-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0.5rem;
+}
+
+@media (max-width: 540px) {
+  .ai-dna-grid { grid-template-columns: 1fr; }
+}
+
+.ai-dna-box {
+  padding: 0.52rem 0.62rem;
+  border-radius: 10px;
+  border: 1px solid var(--border);
+  background: var(--bg-card);
+  display: flex;
+  flex-direction: column;
+  gap: 0.24rem;
+}
+
+.ai-dna-kicker {
+  font-size: 0.65rem;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--text-muted);
+}
+
+.ai-dna-lines {
+  display: flex;
+  flex-direction: column;
+  gap: 0.16rem;
+  font-size: 0.73rem;
+  line-height: 1.38;
+}
+
+.ai-mem-valid-row {
+  display: flex;
+  align-items: center;
+  gap: 0.45rem;
+  flex-wrap: wrap;
+  font-size: 0.72rem;
+}
+
+.ai-mem-valid-row input[type="date"] {
+  padding: 0.24rem 0.45rem;
+  border-radius: 7px;
+  border: 1px solid var(--border);
+  background: var(--bg-card);
+  color: var(--text);
+  font-family: inherit;
+  font-size: 0.72rem;
+}
+
+.ai-mem-suggest, .ai-mem-form, .ai-mem-list {
+  display: flex;
+  flex-direction: column;
+  gap: 0.35rem;
+}
+
+.ai-mem-selects {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 0.35rem;
+}
+
+.ai-mem-selects select,
+.ai-mem-input-row input {
+  padding: 0.36rem 0.55rem;
+  border-radius: 8px;
+  border: 1px solid var(--border);
+  background: var(--bg-card);
+  color: var(--text);
+  font-family: inherit;
+  font-size: 0.75rem;
+}
+
+.ai-mem-input-row { display: flex; gap: 0.35rem; }
+.ai-mem-input-row input { flex: 1; min-width: 0; }
+
+.ai-mem-item {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 0.5rem;
+  padding: 0.45rem 0.58rem;
+  border-radius: 9px;
+  border: 1px solid var(--border);
+  background: var(--bg-card);
+  font-size: 0.74rem;
+}
+
+.ai-mem-item.is-suggest { border-style: dashed; }
+
+.ai-mem-item-body {
+  display: flex;
+  flex-direction: column;
+  gap: 0.16rem;
+  min-width: 0;
+}
+
+.ai-mem-pill {
+  display: inline-flex;
+  align-self: flex-start;
+  padding: 0.08rem 0.4rem;
+  border-radius: 999px;
+  background: var(--bg-subtle);
+  color: var(--text-muted);
+  font-size: 0.62rem;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+
+.ai-mem-pill.danger {
+  background: rgba(239, 68, 68, 0.16);
+  color: var(--danger);
+}

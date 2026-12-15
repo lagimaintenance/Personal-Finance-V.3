@@ -22,7 +22,8 @@ const SHEET_NAMES = {
   CATEGORY_RULES: "CATEGORY_RULES",
   MONTHLY_BUDGET: "MONTHLY_BUDGET",
   SETTINGS: "SETTINGS",
-  AI_FEEDBACK: "AI_FEEDBACK"
+  AI_FEEDBACK: "AI_FEEDBACK",
+  AI_MEMORY: "AI_MEMORY"
 };
 
 const DEFAULT_CATEGORIES = [
@@ -186,13 +187,22 @@ function doPost(e) {
           monthlyBudgets: readBudgets_(ss),
           budgetConfig: getBudgetConfig_(),
           contextSession: getContextSession_(),
-          aiConfig: getAiConfigPublic_()
+          aiConfig: getAiConfigPublic_(),
+          aiMemory: readAiMemory_(ss)
         }
       });
     }
 
     if (action === "saveSettings") {
       return jsonResponse_(saveSettings_(ss, payload));
+    }
+
+    if (action === "saveAiMemory") {
+      return jsonResponse_(saveAiMemory_(ss, payload));
+    }
+
+    if (action === "deleteAiMemory") {
+      return jsonResponse_(deleteAiMemory_(ss, payload));
     }
 
     if (action === "updateTransaction") {
@@ -2988,7 +2998,8 @@ function getDefaultSettingsForSpreadsheet_(ss) {
       bca_account_no: "7851xxxx02",
       bca_last4: "02",
       rdn_account_no: "6037280153",
-      anchor_soa_ym: "2026-11"
+      anchor_soa_ym: "2026-11",
+      analytics_valid_from: "2026-12-01"
     };
   }
   return {
@@ -2996,7 +3007,8 @@ function getDefaultSettingsForSpreadsheet_(ss) {
     bca_account_no: "0870342578",
     bca_last4: "2578",
     rdn_account_no: "4994633351",
-    anchor_soa_ym: "2026-10"
+    anchor_soa_ym: "2026-10",
+    analytics_valid_from: "2026-12-01"
   };
 }
 
@@ -3026,7 +3038,7 @@ function readSettings_(ss) {
 
 function saveSettings_(ss, payload) {
   const current = readSettings_(ss);
-  const allowedKeys = ["owner_name", "bca_account_no", "bca_last4", "rdn_account_no", "anchor_soa_ym"];
+  const allowedKeys = ["owner_name", "bca_account_no", "bca_last4", "rdn_account_no", "anchor_soa_ym", "analytics_valid_from"];
   allowedKeys.forEach(k => {
     if (payload && payload[k] !== undefined) {
       current[k] = String(payload[k] || "").trim();
@@ -3530,4 +3542,181 @@ function handleAiReviewGet_(params) {
     '</form>'
   ].join("");
   return renderAiReviewHtml_("Tolak & Evaluasi Besok", formHtml, false);
+}
+
+
+// ==================== PERSONAL LEARNING ENGINE: AI_MEMORY (v3.5) ====================
+function normalizeAiMemoryKind_(raw) {
+  const s = String(raw || "").toUpperCase().trim();
+  if (s === "LARANGAN" || s === "ATURAN" || s === "RULE" || s === "VETO") return "LARANGAN";
+  if (s === "IDE" || s === "STRATEGI" || s === "PREFERENSI") return "IDE";
+  if (s === "POLA" || s === "PATTERN" || s === "INSIGHT") return "POLA";
+  if (s === "KOREKSI" || s === "CORRECTION" || s === "OVERRIDE") return "KOREKSI";
+  if (s === "TARGET" || s === "GOAL") return "TARGET";
+  return "LARANGAN";
+}
+
+function normalizeAiMemoryScope_(raw) {
+  const s = String(raw || "").toUpperCase().trim();
+  if (s === "INVESTASI" || s === "SAHAM" || s === "TRADING" || s === "PORTOFOLIO") return "INVESTASI";
+  if (s === "BELANJA" || s === "PENGELUARAN" || s === "CASHFLOW" || s === "BUDGET") return "BELANJA";
+  return "UMUM";
+}
+
+function ensureAiMemorySheet_(ss) {
+  const headers = ["id", "kind", "scope", "text", "evidence", "confidence", "status", "created_at", "updated_at"];
+  let sheet = ss.getSheetByName(SHEET_NAMES.AI_MEMORY);
+  if (!sheet) {
+    sheet = ss.insertSheet(SHEET_NAMES.AI_MEMORY);
+    sheet.appendRow(headers);
+  }
+  return sheet;
+}
+
+function readAiMemory_(ss) {
+  if (!ss) return [];
+  const sheet = ss.getSheetByName(SHEET_NAMES.AI_MEMORY);
+  if (!sheet || sheet.getLastRow() < 2) return [];
+  const rows = readSheetObjects_(ss, SHEET_NAMES.AI_MEMORY);
+  return rows
+    .map(r => ({
+      id: String(r.id || "").trim(),
+      kind: normalizeAiMemoryKind_(r.kind),
+      scope: normalizeAiMemoryScope_(r.scope),
+      text: String(r.text || "").trim(),
+      evidence: String(r.evidence || "").trim(),
+      confidence: String(r.confidence || "tinggi").trim(),
+      status: String(r.status || "ACTIVE").toUpperCase().trim(),
+      created_at: String(r.created_at || ""),
+      updated_at: String(r.updated_at || "")
+    }))
+    .filter(r => r.id && r.text && r.status !== "ARCHIVED");
+}
+
+function saveAiMemory_(ss, payload) {
+  const lock = LockService.getScriptLock();
+  lock.waitLock(15000);
+  try {
+    const sheet = ensureAiMemorySheet_(ss);
+    const headers = ["id", "kind", "scope", "text", "evidence", "confidence", "status", "created_at", "updated_at"];
+    const incomingRaw = Array.isArray(payload && payload.items)
+      ? payload.items
+      : payload && payload.text
+        ? [payload]
+        : [];
+
+    if (!incomingRaw.length) {
+      return { status: "error", message: "Isi memori/aturan wajib diisi." };
+    }
+
+    const nowStr = Utilities.formatDate(new Date(), "Asia/Jakarta", "dd/MM/yyyy HH:mm") + " WIB";
+    const lastRow = sheet.getLastRow();
+    const existingRows = lastRow >= 2 ? sheet.getRange(2, 1, lastRow - 1, headers.length).getValues() : [];
+
+    const byId = {};
+    const bySig = {};
+    for (let i = 0; i < existingRows.length; i++) {
+      const r = existingRows[i];
+      const rid = String(r[0] || "").trim();
+      const rKind = normalizeAiMemoryKind_(r[1]);
+      const rScope = normalizeAiMemoryScope_(r[2]);
+      const rText = String(r[3] || "").trim();
+      const rStatus = String(r[6] || "ACTIVE").toUpperCase().trim();
+      if (rid) byId[rid] = i + 2;
+      if (rText && rStatus !== "ARCHIVED") {
+        bySig[rKind + "|" + rScope + "|" + rText.toLowerCase()] = i + 2;
+      }
+    }
+
+    const toAppend = [];
+    let savedCount = 0;
+
+    incomingRaw.forEach((it, idx) => {
+      if (!it) return;
+      const text = String(it.text || "").trim().slice(0, 320);
+      if (!text) return;
+      const kind = normalizeAiMemoryKind_(it.kind);
+      const scope = normalizeAiMemoryScope_(it.scope);
+      const evidence = String(it.evidence || "").trim().slice(0, 240);
+      const confidence = String(it.confidence || "tinggi").trim().slice(0, 40);
+      const reqId = String(it.id || "").trim();
+      const sig = kind + "|" + scope + "|" + text.toLowerCase();
+
+      const matchRow = (reqId && byId[reqId]) || bySig[sig] || 0;
+      if (matchRow > 0) {
+        const prevRow = existingRows[matchRow - 2] || [];
+        const finalId = String(prevRow[0] || reqId || ("MEM_" + Date.now() + "_" + idx));
+        const createdAt = String(prevRow[7] || nowStr);
+        const rowArr = [finalId, kind, scope, text, evidence || String(prevRow[4] || ""), confidence, "ACTIVE", createdAt, nowStr];
+        sheet.getRange(matchRow, 1, 1, headers.length).setValues([rowArr]);
+        savedCount++;
+      } else {
+        const newId = reqId || ("MEM_" + Date.now() + "_" + (idx + 1));
+        const rowArr = [newId, kind, scope, text, evidence, confidence, "ACTIVE", nowStr, nowStr];
+        toAppend.push(rowArr);
+        bySig[sig] = lastRow + toAppend.length;
+        savedCount++;
+      }
+    });
+
+    if (toAppend.length > 0) {
+      const startRow = sheet.getLastRow() + 1;
+      sheet.getRange(startRow, 8, toAppend.length, 2).setNumberFormat("@");
+      sheet.getRange(startRow, 1, toAppend.length, headers.length).setValues(toAppend);
+    }
+
+    return {
+      status: "ok",
+      saved: savedCount,
+      data: readAiMemory_(ss),
+      message: savedCount + " memori/aturan pribadi tersimpan ke AI_MEMORY."
+    };
+  } finally {
+    lock.releaseLock();
+  }
+}
+
+function deleteAiMemory_(ss, payload) {
+  const lock = LockService.getScriptLock();
+  lock.waitLock(15000);
+  try {
+    const sheet = ss.getSheetByName(SHEET_NAMES.AI_MEMORY);
+    if (!sheet || sheet.getLastRow() < 2) {
+      return { status: "ok", data: [], message: "AI_MEMORY kosong." };
+    }
+    const rawIds = Array.isArray(payload && payload.ids)
+      ? payload.ids
+      : payload && payload.id
+        ? [payload.id]
+        : [];
+    const targetSet = {};
+    rawIds.forEach(x => {
+      const k = String(x || "").trim();
+      if (k) targetSet[k] = true;
+    });
+    if (!Object.keys(targetSet).length) {
+      return { status: "error", message: "id memori wajib diisi." };
+    }
+
+    const nowStr = Utilities.formatDate(new Date(), "Asia/Jakarta", "dd/MM/yyyy HH:mm") + " WIB";
+    const lastRow = sheet.getLastRow();
+    const vals = sheet.getRange(2, 1, lastRow - 1, 9).getValues();
+    let archived = 0;
+    for (let i = 0; i < vals.length; i++) {
+      const rid = String(vals[i][0] || "").trim();
+      if (rid && targetSet[rid]) {
+        sheet.getRange(i + 2, 7).setValue("ARCHIVED");
+        sheet.getRange(i + 2, 9).setNumberFormat("@").setValue(nowStr);
+        archived++;
+      }
+    }
+    return {
+      status: "ok",
+      archived: archived,
+      data: readAiMemory_(ss),
+      message: archived > 0 ? (archived + " memori/aturan diarsipkan.") : "ID memori tidak ditemukan."
+    };
+  } finally {
+    lock.releaseLock();
+  }
 }

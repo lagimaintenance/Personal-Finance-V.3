@@ -60,6 +60,7 @@ export default function PortfolioTab({
   onUpsertStockPeriod,
   onUpsertStockPeriodsBatch,
   onReconcileCashRdn,
+  personalDeskProfile = null,
   onRunDeskAction,
   focusDeskRequest = null,
   onOpenMorningGuard,
@@ -1789,6 +1790,7 @@ export default function PortfolioTab({
               defensiveAset={latestPeriodSummary?.defensiveAset || 0}
               totalPortfolioValue={latestPeriodSummary?.totalAset || 0}
               cashPosition={cashPosition}
+              personalProfile={personalDeskProfile}
               focusSymbolRequest={focusDeskRequest}
               onRunDeskAction={onRunDeskAction}
               onVerdictChange={setDeskVerdictBadge}
