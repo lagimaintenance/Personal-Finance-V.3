@@ -228,6 +228,7 @@ export default function OverviewTab({
   const [spendDim, setSpendDim] = useState("category"); // "category" | "source" | "allocation"
   const [calendarMonth, setCalendarMonth] = useState(() => selectedMonth);
   const [storyOpen, setStoryOpen] = useState(false);
+  const [creatorExpanded, setCreatorExpanded] = useState(false);
   const [showAllCats, setShowAllCats] = useState(false);
   const [hoveredCatId, setHoveredCatId] = useState(null);
   const [quoteOffset, setQuoteOffset] = useState(0);
@@ -1963,6 +1964,54 @@ export default function OverviewTab({
           </section>
         )}
       </div>
+
+      {/* CREATOR CREDIT TOGGLE WIDGET (Bottom of Dashboard) */}
+      {!zenLocked && (
+        <div className="creator-strip">
+          <div className="creator-bar">
+            <button
+              type="button"
+              className={`creator-toggle-btn ${creatorExpanded ? "is-open" : ""}`}
+              onClick={() => setCreatorExpanded((v) => !v)}
+              aria-expanded={creatorExpanded}
+            >
+              <span className={`creator-switch ${creatorExpanded ? "is-on" : ""}`} aria-hidden="true">
+                <i className="creator-switch-knob" />
+              </span>
+              <span className="creator-label">
+                Built by <strong>Rifqi Hasperi</strong>
+              </span>
+            </button>
+
+            <a
+              href="https://rifqihasperi-21.web.app/"
+              target="_blank"
+              rel="noopener noreferrer"
+              className="creator-link"
+            >
+              <span>rifqihasperi-21.web.app</span>
+              <ArrowUpRight size={13} />
+            </a>
+          </div>
+
+          {creatorExpanded && (
+            <div className="creator-detail">
+              <span className="creator-bio">
+                Personal Finance — dirancang &amp; dibangun secara independen oleh Rifqi Hasperi.
+              </span>
+              <a
+                href="https://rifqihasperi-21.web.app/"
+                target="_blank"
+                rel="noopener noreferrer"
+                className="creator-visit-pill"
+              >
+                <span>Kunjungi Web</span>
+                <ArrowUpRight size={13} />
+              </a>
+            </div>
+          )}
+        </div>
+      )}
 
       <AnimatePresence>
         {storyOpen && (

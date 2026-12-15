@@ -9602,6 +9602,12 @@ body,
   border-radius: 12px;
 }
 
+.ov-canvas-v33 .creator-strip {
+  margin-top: 0.75rem;
+  padding-top: 1rem;
+  border-top-color: color-mix(in srgb, var(--border) 45%, transparent);
+}
+
 @media (max-width: 640px) {
   .ov-canvas-v33 {
     gap: 1.45rem;
