@@ -68,6 +68,14 @@ function getSyncTone(syncStatus, syncing) {
   return "ok";
 }
 
+function getShortSyncLabel(syncStatus, syncing) {
+  if (syncing) return "Sync...";
+  const lower = String(syncStatus || "").toLowerCase();
+  if (lower.includes("demo")) return "Demo";
+  if (lower.includes("offline") || lower.includes("gagal") || lower.includes("error")) return "Offline";
+  return "Live";
+}
+
 export default function Topbar({
   tabs,
   activeTab,
@@ -90,6 +98,7 @@ export default function Topbar({
   const [menuOpen, setMenuOpen] = useState(false);
   const pillRef = useRef(null);
   const syncTone = getSyncTone(syncStatus, syncing);
+  const shortSyncLabel = getShortSyncLabel(syncStatus, syncing);
 
   useEffect(() => {
     if (zenLocked) setMenuOpen(false);
@@ -141,12 +150,13 @@ export default function Topbar({
               title={`Personal Finance · ${syncStatus}`}
               aria-label="Personal Finance — Ke Ringkasan"
             >
-              <BrandSilhouette size={20} idSuffix="desktop" />
-              <span className={`pill-sync-dot tone-${syncTone}`} aria-hidden="true" />
+              <BrandSilhouette size={19} idSuffix="desktop" />
             </button>
+            <span className={`pill-status-chip tone-${syncTone}`} title={syncStatus}>
+              <span className={`pill-sync-dot tone-${syncTone}`} aria-hidden="true" />
+              <span>{shortSyncLabel}</span>
+            </span>
           </div>
-
-          <span className="pill-divider" aria-hidden="true" />
 
           <nav className="ed-nav nav-desktop" aria-label="Dashboard">
             {tabs.map((t) => {
@@ -167,8 +177,6 @@ export default function Topbar({
               );
             })}
           </nav>
-
-          <span className="pill-divider" aria-hidden="true" />
 
           <div className="topbar-actions">
             <button

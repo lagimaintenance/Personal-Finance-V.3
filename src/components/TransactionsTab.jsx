@@ -1456,7 +1456,7 @@ export default function TransactionsTab({
 
   return (
     <section className="page-section ed-canvas">
-      <div className="ed-bar">
+      <div className="ed-bar ed-bar-3col">
         <div className="ed-bar-left">
           <select
             className="ed-period-select"
