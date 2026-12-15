@@ -202,31 +202,8 @@ function CashflowSankey({
     return Boolean(onSelectFlow || onSelectCategory);
   }
 
-  function handleNodeInteraction(nd) {
-    playSoftClick();
-    const isTouch = lastPointerTypeRef.current === "touch" || lastPointerTypeRef.current === "pen";
-    const flowFilter = buildFlowFilter(nd);
-    const canNavigate = Boolean(
-      flowFilter &&
-        (onSelectFlow || (flowFilter.categoryId !== "all" && onSelectCategory))
-    );
-
-    if (canNavigate && !isTouch) {
-      dispatchFlowFilter(flowFilter);
-      return;
-    }
-
-    // On touch/tap: 1st tap previews Rupiah detail + shows "Transaksi" button; 2nd tap navigates (if navigable) or clears
-    if (hoverTarget?.id === nd.id && hoverTarget?.pinned) {
-      if (canNavigate) {
-        dispatchFlowFilter(flowFilter);
-      } else {
-        setHoverTarget(null);
-      }
-      return;
-    }
-
-    setHoverTarget({
+  function buildNodeHoverTarget(nd) {
+    return {
       type: "node",
       id: nd.id,
       label: nd.label,
@@ -236,33 +213,11 @@ function CashflowSankey({
       allocationFilter: nd.allocationFilter || null,
       txType: nd.txType || "0",
       pinned: true
-    });
+    };
   }
 
-  function handleLinkInteraction(lk) {
-    playSoftClick();
-    const isTouch = lastPointerTypeRef.current === "touch" || lastPointerTypeRef.current === "pen";
-    const flowFilter = buildFlowFilter({ ...lk, type: "link" });
-    const canNavigate = Boolean(
-      flowFilter &&
-        (onSelectFlow || (flowFilter.categoryId !== "all" && onSelectCategory))
-    );
-
-    if (canNavigate && !isTouch) {
-      dispatchFlowFilter(flowFilter);
-      return;
-    }
-
-    if (hoverTarget?.id === lk.id && hoverTarget?.pinned) {
-      if (canNavigate) {
-        dispatchFlowFilter(flowFilter);
-      } else {
-        setHoverTarget(null);
-      }
-      return;
-    }
-
-    setHoverTarget({
+  function buildLinkHoverTarget(lk) {
+    return {
       type: "link",
       id: lk.id,
       source: lk.source,
@@ -274,7 +229,53 @@ function CashflowSankey({
       amount: lk.amount,
       pct: lk.pct,
       pinned: true
-    });
+    };
+  }
+
+  function canNavigateFilter(flowFilter) {
+    return Boolean(
+      flowFilter &&
+        (onSelectFlow || (flowFilter.categoryId !== "all" && onSelectCategory))
+    );
+  }
+
+  function handleTargetClick(targetId, flowFilter, nextPinnedTarget, event) {
+    const isTouch = lastPointerTypeRef.current === "touch" || lastPointerTypeRef.current === "pen";
+    // On desktop, ignore the 2nd click of a double-click so onDoubleClick handles navigation cleanly
+    if (!isTouch && event?.detail >= 2) return;
+
+    playSoftClick();
+    const canNavigate = canNavigateFilter(flowFilter);
+
+    if (hoverTarget?.id === targetId && hoverTarget?.pinned) {
+      if (isTouch && canNavigate) {
+        dispatchFlowFilter(flowFilter);
+      } else {
+        setHoverTarget(null);
+      }
+      return;
+    }
+
+    setHoverTarget(nextPinnedTarget);
+  }
+
+  function handleTargetDoubleClick(flowFilter) {
+    if (!canNavigateFilter(flowFilter)) return;
+    playSoftClick();
+    dispatchFlowFilter(flowFilter);
+  }
+
+  function handleNodeInteraction(nd, event) {
+    handleTargetClick(nd.id, buildFlowFilter(nd), buildNodeHoverTarget(nd), event);
+  }
+
+  function handleLinkInteraction(lk, event) {
+    handleTargetClick(
+      lk.id,
+      buildFlowFilter({ ...lk, type: "link" }),
+      buildLinkHoverTarget(lk),
+      event
+    );
   }
 
   const activeFlowFilter = buildFlowFilter(hoverTarget);
@@ -378,7 +379,10 @@ function CashflowSankey({
                       pinned: false
                     })
                   }
-                  onClick={() => handleLinkInteraction(lk)}
+                  onClick={(e) => handleLinkInteraction(lk, e)}
+                  onDoubleClick={() =>
+                    handleTargetDoubleClick(buildFlowFilter({ ...lk, type: "link" }))
+                  }
                 />
               );
             })}
@@ -416,7 +420,8 @@ function CashflowSankey({
                       pinned: false
                     })
                   }
-                  onClick={() => handleNodeInteraction(nd)}
+                  onClick={(e) => handleNodeInteraction(nd, e)}
+                  onDoubleClick={() => handleTargetDoubleClick(buildFlowFilter(nd))}
                 >
                   <rect
                     x={hitX}
@@ -472,28 +477,8 @@ function CashflowSankey({
                 key={`chip-${nd.id}`}
                 type="button"
                 className={`sankey-qchip ${isSelected ? "is-active" : ""}`}
-                onClick={() => {
-                  playSoftClick();
-                  const chipFlow = buildFlowFilter(nd);
-                  if (hoverTarget?.id === nd.id && hoverTarget?.pinned) {
-                    if (chipFlow && dispatchFlowFilter(chipFlow)) {
-                      return;
-                    }
-                    setHoverTarget(null);
-                    return;
-                  }
-                  setHoverTarget({
-                    type: "node",
-                    id: nd.id,
-                    label: nd.label,
-                    amount: nd.amount,
-                    pct: nd.pct,
-                    categoryId: nd.categoryId || null,
-                    allocationFilter: nd.allocationFilter || null,
-                    txType: nd.txType || "0",
-                    pinned: true
-                  });
-                }}
+                onClick={(e) => handleNodeInteraction(nd, e)}
+                onDoubleClick={() => handleTargetDoubleClick(buildFlowFilter(nd))}
               >
                 <i className={`sankey-leg-dot kind-${nd.kind}`} />
                 <span>{nd.label}</span>
@@ -523,7 +508,7 @@ function CashflowSankey({
             <span>Konsumsi</span>
           </span>
         </div>
-        <span className="muted">Ketuk pos untuk detail</span>
+        <span className="muted">Klik 2× untuk transaksi</span>
       </div>
     </div>
   );

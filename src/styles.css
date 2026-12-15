@@ -6932,6 +6932,23 @@ body,
   border-color: var(--border-strong);
 }
 
+.hm-cell.is-pinned:not(:disabled) {
+  border-color: var(--accent-green-border);
+  box-shadow: 0 0 0 1px var(--accent-green-border);
+}
+
+.hm-top-readout .sankey-readout-val {
+  min-width: 0;
+  flex-shrink: 1;
+}
+
+.hm-readout-desc {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  min-width: 0;
+}
+
 .hm-cell.is-today {
   border-color: var(--accent-green);
 }

@@ -1,4 +1,5 @@
-import React, { useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
+import { ArrowUpRight, X } from "lucide-react";
 import { formatRpWhole, formatCompactRp } from "../utils/formatters";
 import { playSoftClick } from "../utils/soundFx";
 
@@ -10,41 +11,105 @@ export default function DailySpendHeatmap({
   onSelectDay
 }) {
   const [hoveredCell, setHoveredCell] = useState(null);
+  const [pinnedCell, setPinnedCell] = useState(null);
+  const lastPointerTypeRef = useRef("mouse");
+
+  useEffect(() => {
+    setPinnedCell(null);
+    setHoveredCell(null);
+  }, [heatmapData?.focusMonth]);
 
   if (!heatmapData || !heatmapData.cells?.length) {
     return <div className="ed-empty">Belum ada data harian untuk bulan ini.</div>;
   }
 
+  const activeCell = pinnedCell || hoveredCell;
+
+  function handleCellClick(cell, event) {
+    if (cell.isFuture) return;
+    const isTouch = lastPointerTypeRef.current === "touch" || lastPointerTypeRef.current === "pen";
+    // On desktop, ignore the 2nd click of a double-click so onDoubleClick navigates cleanly
+    if (!isTouch && event?.detail >= 2) return;
+
+    playSoftClick();
+    if (pinnedCell?.iso === cell.iso) {
+      if (isTouch && onSelectDay) {
+        onSelectDay(cell.iso);
+      } else {
+        setPinnedCell(null);
+      }
+      return;
+    }
+    setPinnedCell(cell);
+  }
+
+  function handleCellDoubleClick(cell) {
+    if (cell.isFuture || !onSelectDay) return;
+    playSoftClick();
+    onSelectDay(cell.iso);
+  }
+
   return (
-    <div className="hm-wrap" data-testid="daily-spend-heatmap">
+    <div
+      className="hm-wrap"
+      data-testid="daily-spend-heatmap"
+      onPointerDown={(e) => {
+        lastPointerTypeRef.current = e.pointerType || "mouse";
+      }}
+    >
       {/* Top Interactive Readout Strip (mirrors Arus Kas readout bar) */}
       <div className="sankey-readout hm-top-readout num-cell" aria-live="polite">
-        {hoveredCell ? (
-          hoveredCell.total > 0 ? (
-            <>
-              <span className="sankey-readout-title">
-                {hoveredCell.day} {heatmapData.monthLabel}
-              </span>
-              <span className="sankey-readout-val">
-                <strong>{mask(formatRpWhole(hoveredCell.total))}</strong>
-                <span className="muted">
-                  · {hoveredCell.count}×{hoveredCell.topDesc ? ` (${hoveredCell.topDesc})` : ""}
+        {activeCell ? (
+          <div className="sankey-readout-active">
+            <span className="sankey-readout-main">
+              <strong className="sankey-readout-title">
+                {activeCell.day} {heatmapData.monthLabel}
+              </strong>
+              {activeCell.total > 0 ? (
+                <span className="sankey-readout-val">
+                  <strong>{mask(formatRpWhole(activeCell.total))}</strong>
+                  <span className="hm-readout-desc muted">
+                    · {activeCell.count}×{activeCell.topDesc ? ` (${activeCell.topDesc})` : ""}
+                  </span>
                 </span>
+              ) : (
+                <span className="sankey-readout-val text-success">
+                  <strong>Rp 0</strong>
+                  <span className="hm-readout-desc muted">· Hari tanpa konsumsi</span>
+                </span>
+              )}
+            </span>
+            {pinnedCell && (
+              <span className="sankey-readout-actions">
+                {onSelectDay && (
+                  <button
+                    type="button"
+                    className="sankey-jump-btn"
+                    onClick={() => {
+                      playSoftClick();
+                      onSelectDay(pinnedCell.iso);
+                    }}
+                  >
+                    <span>Transaksi</span>
+                    <ArrowUpRight size={12} />
+                  </button>
+                )}
+                <button
+                  type="button"
+                  className="sankey-clear-btn"
+                  onClick={() => {
+                    setPinnedCell(null);
+                    setHoveredCell(null);
+                  }}
+                  aria-label="Reset pilihan tanggal"
+                >
+                  <X size={12} />
+                </button>
               </span>
-            </>
-          ) : (
-            <>
-              <span className="sankey-readout-title">
-                {hoveredCell.day} {heatmapData.monthLabel}
-              </span>
-              <span className="sankey-readout-val text-success">
-                <strong>Rp 0</strong>
-                <span className="muted">· Hari tanpa konsumsi</span>
-              </span>
-            </>
-          )
+            )}
+          </div>
         ) : heatmapData.weekdayAvg > 0 || (heatmapData.weekendCount > 0 && heatmapData.weekendAvg > 0) ? (
-          <>
+          <div className="sankey-readout-idle">
             <span className="muted">
               Kerja {mask(formatCompactRp(heatmapData.weekdayAvg))}/hr
             </span>
@@ -58,9 +123,9 @@ export default function DailySpendHeatmap({
                 </span>
               </span>
             )}
-          </>
+          </div>
         ) : (
-          <span className="muted">Arahkan kursor atau sentuh tanggal untuk detail harian</span>
+          <span className="muted">Klik tanggal untuk detail · 2× untuk transaksi</span>
         )}
       </div>
 
@@ -96,17 +161,22 @@ export default function DailySpendHeatmap({
                 className={`hm-cell lvl-${cell.level} ${cell.isToday ? "is-today" : ""} ${
                   cell.isWeekend ? "is-weekend" : ""
                 } ${cell.isFuture ? "is-future" : ""} ${
-                  hoveredCell?.iso === cell.iso ? "is-focused" : ""
-                }`}
-                onMouseEnter={() => setHoveredCell(cell)}
-                onFocus={() => setHoveredCell(cell)}
-                onMouseLeave={() => setHoveredCell(null)}
-                onClick={() => {
-                  if (cell.isFuture) return;
-                  playSoftClick();
-                  if (onSelectDay) onSelectDay(cell.iso);
+                  activeCell?.iso === cell.iso ? "is-focused" : ""
+                } ${pinnedCell?.iso === cell.iso ? "is-pinned" : ""}`}
+                onMouseEnter={() => {
+                  if (!pinnedCell) setHoveredCell(cell);
                 }}
-                title={titleText}
+                onFocus={() => {
+                  if (!pinnedCell) setHoveredCell(cell);
+                }}
+                onMouseLeave={() => setHoveredCell(null)}
+                onClick={(e) => handleCellClick(cell, e)}
+                onDoubleClick={() => handleCellDoubleClick(cell)}
+                title={
+                  !cell.isFuture && onSelectDay
+                    ? `${titleText} · Klik 2× untuk transaksi`
+                    : titleText
+                }
                 aria-label={`Tanggal ${cell.day} ${heatmapData.monthLabel}, ${
                   cell.total > 0 ? `${cell.count} transaksi` : "tanpa pengeluaran"
                 }`}
@@ -133,7 +203,7 @@ export default function DailySpendHeatmap({
               <strong>{mask(formatCompactRp(heatmapData.peakDay.total))}</strong>
             </>
           ) : (
-            <span className="muted">Klik tanggal untuk detail</span>
+            <span className="muted">Klik 2× tanggal untuk transaksi</span>
           )}
         </div>
 
