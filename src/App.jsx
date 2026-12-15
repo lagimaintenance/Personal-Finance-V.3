@@ -78,6 +78,7 @@ export default function App() {
   const [zenLocked, setZenLocked] = useState(true);
   const [topbarHidden, setTopbarHidden] = useState(false);
   const lastScrollYRef = useRef(0);
+  const ambientBgRef = useRef(null);
 
   const [creds, setCreds] = useState(() => getSavedCredentials());
   const [loginVisible, setLoginVisible] = useState(false);
@@ -1362,6 +1363,37 @@ export default function App() {
     return () => window.removeEventListener("scroll", onScroll);
   }, [effectiveZenLocked]);
 
+  useEffect(() => {
+    const updateAmbientScroll = () => {
+      const el = ambientBgRef.current;
+      if (!el) return;
+      const y = Math.max(0, window.scrollY || 0);
+      const docMax = Math.max(
+        480,
+        (document.documentElement?.scrollHeight || 0) - window.innerHeight
+      );
+      const progress = Math.min(1, y / docMax);
+      el.style.setProperty("--pf-scroll", progress.toFixed(4));
+    };
+
+    updateAmbientScroll();
+    let rafId = 0;
+    const onAmbientScroll = () => {
+      if (rafId) return;
+      rafId = window.requestAnimationFrame(() => {
+        rafId = 0;
+        updateAmbientScroll();
+      });
+    };
+    window.addEventListener("scroll", onAmbientScroll, { passive: true });
+    window.addEventListener("resize", onAmbientScroll, { passive: true });
+    return () => {
+      window.removeEventListener("scroll", onAmbientScroll);
+      window.removeEventListener("resize", onAmbientScroll);
+      if (rafId) window.cancelAnimationFrame(rafId);
+    };
+  }, [activeTab, effectiveZenLocked]);
+
   function handleUnlockZen() {
     setZenLocked(false);
     setTopbarHidden(false);
@@ -1377,6 +1409,18 @@ export default function App() {
 
   return (
     <div className={`app-shell ${effectiveZenLocked ? "is-zen-locked" : ""}`}>
+      <div className="pf-ambient-bg" ref={ambientBgRef} aria-hidden="true">
+        <span className="pf-orb-track pf-track-1">
+          <span className="pf-orb pf-orb-1" />
+        </span>
+        <span className="pf-orb-track pf-track-2">
+          <span className="pf-orb pf-orb-2" />
+        </span>
+        <span className="pf-orb-track pf-track-3">
+          <span className="pf-orb pf-orb-3" />
+        </span>
+        <span className="pf-ambient-sheen" />
+      </div>
       <LoginOverlay
         visible={loginVisible}
         initialUrl={creds.apiUrl}
