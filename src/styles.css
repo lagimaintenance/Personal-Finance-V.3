@@ -9370,3 +9370,204 @@ body,
     justify-content: flex-start;
   }
 }
+
+/* ==================== SMOOTH & CLEAN DASHBOARD SURFACES (.ov-canvas-v33) ==================== */
+.ov-canvas-v33 .ov-zen-topbar,
+.ov-canvas-v33 .ov-hero-budget,
+.ov-canvas-v33 .ov-visual-stage,
+.ov-canvas-v33 .ov-detail-deck,
+.ov-canvas-v33 .ov-twin-head,
+.ov-canvas-v33 .ov-twin-foot,
+.ov-canvas-v33 .ov-slide-kicker,
+.ov-canvas-v33 .rs-col-right {
+  border-color: transparent;
+}
+
+.ov-canvas-v33 .ov-zen-topbar {
+  padding-bottom: 0.35rem;
+}
+
+.ov-canvas-v33 .ov-visual-stage,
+.ov-canvas-v33 .ov-detail-deck {
+  padding-top: 0.65rem;
+}
+
+.ov-canvas-v33 .ov-twin-head {
+  padding-bottom: 0.2rem;
+}
+
+.ov-canvas-v33 .ov-twin-foot {
+  padding-top: 0.35rem;
+}
+
+.ov-canvas-v33 .ov-slide-kicker {
+  padding-bottom: 0.25rem;
+}
+
+.ov-canvas-v33 .ov-kpi-tile,
+.ov-canvas-v33 .ov-twin-card,
+.ov-canvas-v33 .ov-breakdown-card,
+.ov-canvas-v33 .ov-deck-slide,
+.ov-canvas-v33 .ov-alerts-strip,
+.ov-canvas-v33 .wm-insight-card {
+  border: 1px solid rgba(255, 255, 255, 0.04);
+  background: color-mix(in srgb, var(--bg-card) 82%, var(--bg-subtle));
+  box-shadow: 0 14px 34px -22px rgba(0, 0, 0, 0.78), inset 0 1px 0 rgba(255, 255, 255, 0.035);
+  transition: transform 0.18s ease, box-shadow 0.18s ease, background 0.18s ease, border-color 0.18s ease;
+}
+
+[data-theme="light"] .ov-canvas-v33 .ov-kpi-tile,
+[data-theme="light"] .ov-canvas-v33 .ov-twin-card,
+[data-theme="light"] .ov-canvas-v33 .ov-breakdown-card,
+[data-theme="light"] .ov-canvas-v33 .ov-deck-slide,
+[data-theme="light"] .ov-canvas-v33 .ov-alerts-strip,
+[data-theme="light"] .ov-canvas-v33 .wm-insight-card {
+  border: 1px solid rgba(15, 23, 42, 0.04);
+  background: #ffffff;
+  box-shadow: 0 8px 26px -14px rgba(15, 23, 42, 0.08), 0 1px 2px rgba(15, 23, 42, 0.03);
+}
+
+.ov-canvas-v33 .ov-twin-card,
+.ov-canvas-v33 .ov-breakdown-card,
+.ov-canvas-v33 .ov-deck-slide,
+.ov-canvas-v33 .ov-alerts-strip {
+  border-radius: 22px;
+  padding: 1.25rem 1.35rem;
+}
+
+.ov-canvas-v33 .ov-kpi-tile,
+.ov-canvas-v33 .wm-insight-card {
+  border-radius: 18px;
+}
+
+.ov-canvas-v33 .ov-kpi-tile.ed-metric-link:hover,
+.ov-canvas-v33 .wm-insight-card:hover {
+  transform: translateY(-1px);
+  border-color: rgba(255, 255, 255, 0.08);
+  background: color-mix(in srgb, var(--bg-card) 72%, var(--bg-subtle));
+}
+
+[data-theme="light"] .ov-canvas-v33 .ov-kpi-tile.ed-metric-link:hover,
+[data-theme="light"] .ov-canvas-v33 .wm-insight-card:hover {
+  border-color: rgba(15, 23, 42, 0.08);
+  background: #ffffff;
+  box-shadow: 0 12px 30px -14px rgba(15, 23, 42, 0.12), 0 2px 4px rgba(15, 23, 42, 0.04);
+}
+
+.ov-canvas-v33 .wm-insight-card.tone-danger,
+.ov-canvas-v33 .wm-insight-card.sev-danger {
+  background: linear-gradient(180deg, rgba(239, 68, 68, 0.08), color-mix(in srgb, var(--bg-card) 84%, var(--bg-subtle)) 70%);
+}
+
+.ov-canvas-v33 .wm-insight-card.tone-warn,
+.ov-canvas-v33 .wm-insight-card.sev-warn {
+  background: linear-gradient(180deg, rgba(245, 158, 11, 0.07), color-mix(in srgb, var(--bg-card) 84%, var(--bg-subtle)) 70%);
+}
+
+.ov-canvas-v33 .wm-insight-card.tone-ok,
+.ov-canvas-v33 .wm-insight-card.sev-ok {
+  background: linear-gradient(180deg, rgba(16, 185, 129, 0.07), color-mix(in srgb, var(--bg-card) 84%, var(--bg-subtle)) 70%);
+}
+
+[data-theme="light"] .ov-canvas-v33 .wm-insight-card.tone-danger,
+[data-theme="light"] .ov-canvas-v33 .wm-insight-card.sev-danger {
+  background: linear-gradient(180deg, rgba(239, 68, 68, 0.06), #ffffff 68%);
+}
+
+[data-theme="light"] .ov-canvas-v33 .wm-insight-card.tone-warn,
+[data-theme="light"] .ov-canvas-v33 .wm-insight-card.sev-warn {
+  background: linear-gradient(180deg, rgba(245, 158, 11, 0.06), #ffffff 68%);
+}
+
+[data-theme="light"] .ov-canvas-v33 .wm-insight-card.tone-ok,
+[data-theme="light"] .ov-canvas-v33 .wm-insight-card.sev-ok {
+  background: linear-gradient(180deg, rgba(16, 185, 129, 0.06), #ffffff 68%);
+}
+
+/* Soften inner controls, pills, readouts, list rows, and heatmap cells */
+.ov-canvas-v33 .ov-reveal-pill,
+.ov-canvas-v33 .ov-story-trigger,
+.ov-canvas-v33 .ov-twin-badge,
+.ov-canvas-v33 .ov-deck-tabs,
+.ov-canvas-v33 .ov-deck-mode-btn,
+.ov-canvas-v33 .ed-scope-pill,
+.ov-canvas-v33 .sankey-readout,
+.ov-canvas-v33 .sankey-qchip,
+.ov-canvas-v33 .hm-nav-group,
+.ov-canvas-v33 .rs-preset-btn,
+.ov-canvas-v33 .rs-impact-box {
+  border-color: transparent;
+}
+
+.ov-canvas-v33 .ov-reveal-pill {
+  background: color-mix(in srgb, var(--bg-subtle) 84%, transparent);
+}
+
+.ov-canvas-v33 .ov-reveal-pill:hover,
+.ov-canvas-v33 .ov-reveal-pill.is-active {
+  background: var(--accent-green-soft);
+}
+
+.ov-canvas-v33 .sankey-readout {
+  border-radius: 14px;
+}
+
+.ov-canvas-v33 .hm-nav-group {
+  border-radius: 12px;
+}
+
+.ov-canvas-v33 .hm-cell {
+  border-color: transparent;
+  border-radius: 10px;
+}
+
+.ov-canvas-v33 .hm-cell:hover:not(:disabled),
+.ov-canvas-v33 .hm-cell.is-focused:not(:disabled) {
+  border-color: rgba(255, 255, 255, 0.14);
+}
+
+[data-theme="light"] .ov-canvas-v33 .hm-cell:hover:not(:disabled),
+[data-theme="light"] .ov-canvas-v33 .hm-cell.is-focused:not(:disabled) {
+  border-color: rgba(15, 23, 42, 0.14);
+}
+
+.ov-canvas-v33 .hm-cell.is-today:not(:disabled) {
+  border-color: rgba(16, 185, 129, 0.45);
+}
+
+.ov-canvas-v33 .hm-cell.is-pinned:not(:disabled) {
+  border-color: var(--accent-green);
+  box-shadow: 0 0 0 1px var(--accent-green-border);
+}
+
+.ov-canvas-v33 .ed-row {
+  border-bottom: none;
+  border-radius: 12px;
+  padding: 0.6rem 0.65rem;
+  margin: 0 -0.65rem;
+}
+
+.ov-canvas-v33 .ov-alert-row {
+  border-top: none;
+  border-radius: 12px;
+  padding: 0.58rem 0.65rem;
+  margin: 0 -0.45rem;
+}
+
+.ov-canvas-v33 .rs-impact-box {
+  border-radius: 16px;
+}
+
+.ov-canvas-v33 .rs-preset-btn {
+  border-radius: 12px;
+}
+
+@media (max-width: 640px) {
+  .ov-canvas-v33 .ov-twin-card,
+  .ov-canvas-v33 .ov-breakdown-card,
+  .ov-canvas-v33 .ov-deck-slide,
+  .ov-canvas-v33 .ov-alerts-strip {
+    border-radius: 18px;
+    padding: 1rem 1.05rem;
+  }
+}
