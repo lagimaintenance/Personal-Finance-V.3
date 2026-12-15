@@ -20,7 +20,8 @@ import {
   SlidersHorizontal,
   Tag,
   Calendar,
-  Pencil
+  Pencil,
+  History
 } from "lucide-react";
 import { playSoftClick } from "../utils/soundFx";
 import {
@@ -1508,33 +1509,46 @@ export default function TransactionsTab({
 
         <div className="tx-workspace-nav" role="tablist" aria-label="Area Kerja Transaksi">
           {[
-            { id: "ledger", label: "Riwayat", badge: transactions.length },
-            { id: "import", label: "Import & Tutup Buku" },
+            {
+              id: "ledger",
+              label: `Riwayat (${transactions.length})`,
+              icon: History
+            },
+            {
+              id: "import",
+              label: "Import & Tutup Buku",
+              icon: FileUp
+            },
             {
               id: "budget",
               label: "Budget & Kategori",
+              icon: SlidersHorizontal,
               alertDot: budgetData.overbudgetItems.length > 0
             }
-          ].map((w) => (
-            <button
-              key={w.id}
-              type="button"
-              role="tab"
-              aria-selected={workspace === w.id}
-              className={`tx-ws-pill ${workspace === w.id ? "active" : ""}`}
-              onClick={() => {
-                playSoftClick();
-                if (w.id === "budget" && budgetSubTab === "categories") {
-                  syncDraftCategories();
-                }
-                setWorkspace(w.id);
-              }}
-            >
-              <span>{w.label}</span>
-              {w.badge !== undefined && <span className="tx-ws-count num-cell">{w.badge}</span>}
-              {w.alertDot && <span className="btn-dot-danger" />}
-            </button>
-          ))}
+          ].map((w) => {
+            const Icon = w.icon;
+            return (
+              <button
+                key={w.id}
+                type="button"
+                role="tab"
+                aria-selected={workspace === w.id}
+                aria-label={w.label}
+                title={w.label}
+                className={`tx-ws-pill ${workspace === w.id ? "active" : ""}`}
+                onClick={() => {
+                  playSoftClick();
+                  if (w.id === "budget" && budgetSubTab === "categories") {
+                    syncDraftCategories();
+                  }
+                  setWorkspace(w.id);
+                }}
+              >
+                <Icon size={15} />
+                {w.alertDot && <span className="btn-dot-danger tx-ws-dot" />}
+              </button>
+            );
+          })}
         </div>
 
         <div className="ed-bar-actions">

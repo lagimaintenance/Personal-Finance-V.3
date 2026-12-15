@@ -8267,42 +8267,46 @@ body,
 
 /* Transactions / Data Management Workspaces */
 .tx-workspace-nav {
-  display: flex;
+  display: inline-flex;
   align-items: center;
-  gap: 0.35rem;
-  flex-wrap: wrap;
+  gap: 0.2rem;
+  padding: 0.22rem;
+  border-radius: 999px;
+  background: var(--bg-subtle);
+  border: 1px solid var(--border);
 }
 
 .tx-ws-pill {
+  position: relative;
   display: inline-flex;
   align-items: center;
-  gap: 0.35rem;
-  padding: 0.38rem 0.72rem;
+  justify-content: center;
+  width: 36px;
+  height: 30px;
+  padding: 0;
   border-radius: 999px;
-  border: 1px solid var(--border);
+  border: none;
   background: transparent;
   color: var(--text-muted);
   font-family: inherit;
-  font-size: 0.76rem;
-  font-weight: 600;
   cursor: pointer;
-  transition: all 0.15s ease;
+  transition: background 0.15s ease, color 0.15s ease;
 }
 
 .tx-ws-pill:hover {
   color: var(--text);
-  border-color: var(--border-strong);
+  background: color-mix(in srgb, var(--bg-card) 70%, transparent);
 }
 
 .tx-ws-pill.active {
   color: var(--primary-fg);
   background: var(--primary-bg);
-  border-color: transparent;
 }
 
-.tx-ws-count {
-  font-size: 0.68rem;
-  opacity: 0.78;
+.tx-ws-dot {
+  position: absolute;
+  top: 5px;
+  right: 6px;
 }
 
 .tx-budget-subnav {
@@ -8345,19 +8349,8 @@ body,
   }
 
   .tx-workspace-nav {
-    width: 100%;
-    overflow-x: auto;
+    width: auto;
     flex-wrap: nowrap;
-    padding-bottom: 0.15rem;
-    scrollbar-width: none;
-  }
-
-  .tx-workspace-nav::-webkit-scrollbar {
-    display: none;
-  }
-
-  .tx-ws-pill {
-    white-space: nowrap;
   }
 }
 
@@ -9362,12 +9355,14 @@ body,
     grid-column: 1 / -1;
     grid-row: 2;
     justify-content: center;
+    justify-self: center;
   }
 }
 
 @media (max-width: 640px) {
   .ed-bar.ed-bar-3col .tx-workspace-nav {
-    justify-content: flex-start;
+    justify-content: center;
+    justify-self: center;
   }
 }
 
