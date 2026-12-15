@@ -1750,6 +1750,14 @@ export default function OverviewTab({
             <CashflowSankey
               sankeyData={sankeyData}
               mask={mask}
+              onSelectFlow={(flow) =>
+                onNavigateToTransactions({
+                  month: selectedMonth,
+                  categoryId: flow?.categoryId ?? "all",
+                  allocation: flow?.allocation ?? "all",
+                  type: flow?.type ?? "0"
+                })
+              }
               onSelectCategory={(catId) =>
                 onNavigateToTransactions({
                   month: selectedMonth,

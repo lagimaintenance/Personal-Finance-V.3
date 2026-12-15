@@ -617,10 +617,10 @@ export default function TransactionsTab({
       : "all"
   );
   const [filterDate, setFilterDate] = useState(() => initialFilter?.date || "");
-  const [filterType, setFilterType] = useState("all");
-  const [filterSource, setFilterSource] = useState("all");
-  const [filterAllocation, setFilterAllocation] = useState("all");
-  const [filterCategory, setFilterCategory] = useState("all");
+  const [filterType, setFilterType] = useState(() => initialFilter?.type ?? "all");
+  const [filterSource, setFilterSource] = useState(() => initialFilter?.source ?? "all");
+  const [filterAllocation, setFilterAllocation] = useState(() => initialFilter?.allocation ?? "all");
+  const [filterCategory, setFilterCategory] = useState(() => initialFilter?.categoryId ?? "all");
   const [searchQuery, setSearchQuery] = useState("");
   const [sortBy, setSortBy] = useState("date_desc");
   const [currentPage, setCurrentPage] = useState(1);
@@ -855,7 +855,11 @@ export default function TransactionsTab({
       if (filterDate && toIsoDateInputValue(tx.date) !== filterDate) return false;
       if (filterType !== "all" && String(tx.type) !== filterType) return false;
       if (filterSource !== "all" && getTxSourceBadge(tx).code !== filterSource) return false;
-      if (filterAllocation !== "all" && resolveTxAllocation(tx).code !== filterAllocation) return false;
+      if (filterAllocation === "SHARED") {
+        if (resolveTxAllocation(tx).code === "SELF") return false;
+      } else if (filterAllocation !== "all" && resolveTxAllocation(tx).code !== filterAllocation) {
+        return false;
+      }
       if (filterCategory !== "all" && String(tx.id_category) !== filterCategory) return false;
       if (q) {
         const hay = `${tx._id} ${tx.desc} ${tx.ref_no || ""} ${tx.source || ""}`.toLowerCase();
@@ -2795,6 +2799,7 @@ export default function TransactionsTab({
                 {opt.label}
               </option>
             ))}
+            <option value="SHARED">Partner / Lainnya</option>
           </select>
 
           <select

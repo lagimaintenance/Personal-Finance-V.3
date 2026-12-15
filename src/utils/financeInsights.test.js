@@ -323,3 +323,63 @@ test("getPreviousMonthKey and computeBudgetAndBurnRate align strictly to WIB (UT
   assert.equal(emptyFallback.focusMonth, "2026-12");
   assert.equal(emptyFallback.isCurrentMonth, true);
 });
+
+test("computeCashflowSankeyData propagates allocationFilter for SELF and PARTNER nodes/links", () => {
+  const cats = [
+    { _id: 2, NAME: "Gaji", TYPE: 1 },
+    { _id: 25, NAME: "Makan", TYPE: 0 },
+    { _id: 38, NAME: "Pacaran & Sosial", TYPE: 0 }
+  ];
+  const txs = [
+    { _id: 1, date: new Date("2026-12-01T10:00:00+07:00").getTime(), amount: 5_000_000, type: 1, id_category: 2 },
+    { _id: 2, date: new Date("2026-12-05T12:00:00+07:00").getTime(), amount: 400_000, type: 0, id_category: 25, allocation: "SELF" },
+    { _id: 3, date: new Date("2026-12-06T19:00:00+07:00").getTime(), amount: 300_000, type: 0, id_category: 25, allocation: "PARTNER" },
+    { _id: 4, date: new Date("2026-12-07T20:00:00+07:00").getTime(), amount: 600_000, type: 0, id_category: 38, allocation: "PARTNER" }
+  ];
+
+  const sankey = computeCashflowSankeyData({
+    transactions: txs,
+    categories: cats,
+    selectedMonth: "2026-12"
+  });
+
+  const midSelf = sankey.columns[1].find((n) => n.id === "mid_self");
+  const midShared = sankey.columns[1].find((n) => n.id === "mid_shared");
+  assert.equal(midSelf.allocationFilter, "SELF");
+  assert.equal(midShared.allocationFilter, "PARTNER");
+
+  const makanNode = sankey.columns[2].find((n) => n.id === "out_cat_25");
+  const pacaranNode = sankey.columns[2].find((n) => n.id === "out_cat_38");
+  assert.equal(makanNode.allocationFilter, null); // mixed SELF + PARTNER
+  assert.equal(pacaranNode.allocationFilter, "PARTNER"); // 100% PARTNER
+
+  const selfMakanLink = sankey.links.find((l) => l.id === "mid_self__out_cat_25");
+  const partnerMakanLink = sankey.links.find((l) => l.id === "mid_shared__out_cat_25");
+  assert.equal(selfMakanLink.targetCategoryId, 25);
+  assert.equal(selfMakanLink.targetAllocation, "SELF");
+  assert.equal(partnerMakanLink.targetCategoryId, 25);
+  assert.equal(partnerMakanLink.targetAllocation, "PARTNER");
+});
+
+test("computeCashflowSankeyData uses SHARED allocationFilter when multiple non-SELF allocations exist", () => {
+  const cats = [
+    { _id: 25, NAME: "Makan", TYPE: 0 },
+    { _id: 14, NAME: "Keluarga", TYPE: 0 }
+  ];
+  const txs = [
+    { _id: 1, date: new Date("2026-12-06T19:00:00+07:00").getTime(), amount: 300_000, type: 0, id_category: 25, allocation: "PARTNER" },
+    { _id: 2, date: new Date("2026-12-08T19:00:00+07:00").getTime(), amount: 500_000, type: 0, id_category: 14, allocation: "FAMILY" }
+  ];
+
+  const sankey = computeCashflowSankeyData({
+    transactions: txs,
+    categories: cats,
+    selectedMonth: "2026-12"
+  });
+
+  const midShared = sankey.columns[1].find((n) => n.id === "mid_shared");
+  assert.equal(midShared.allocationFilter, "SHARED");
+
+  const partnerMakanLink = sankey.links.find((l) => l.id === "mid_shared__out_cat_25");
+  assert.equal(partnerMakanLink.targetAllocation, "PARTNER");
+});

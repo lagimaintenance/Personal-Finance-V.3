@@ -142,7 +142,8 @@ export function computeCashflowSankeyData({
   let investOutflow = 0;
   let selfConsumption = 0;
   let sharedConsumption = 0;
-  const catSpend = new Map(); // catId -> { id, name, selfAmt, sharedAmt, total }
+  const sharedAllocCodes = new Set();
+  const catSpend = new Map(); // catId -> { id, name, selfAmt, sharedAmt, sharedAllocCodes, total }
 
   for (const tx of txs) {
     const amt = Math.max(0, Number(tx.amount) || 0);
@@ -161,24 +162,38 @@ export function computeCashflowSankeyData({
         investOutflow += amt;
       } else {
         const alloc = resolveTxAllocation(tx);
-        const isSelf = !alloc || alloc.code === "SELF";
-        if (isSelf) selfConsumption += amt;
-        else sharedConsumption += amt;
+        const allocCode = alloc?.code || "SELF";
+        const isSelf = allocCode === "SELF";
+        if (isSelf) {
+          selfConsumption += amt;
+        } else {
+          sharedConsumption += amt;
+          sharedAllocCodes.add(allocCode);
+        }
 
         const prev = catSpend.get(cid) || {
           id: cid,
           name: catName,
           selfAmt: 0,
           sharedAmt: 0,
+          sharedAllocCodes: new Set(),
           total: 0
         };
-        if (isSelf) prev.selfAmt += amt;
-        else prev.sharedAmt += amt;
+        if (isSelf) {
+          prev.selfAmt += amt;
+        } else {
+          prev.sharedAmt += amt;
+          prev.sharedAllocCodes.add(allocCode);
+        }
         prev.total += amt;
         catSpend.set(cid, prev);
       }
     }
   }
+
+  const resolveSharedFilter = (codeSet) =>
+    codeSet && codeSet.size === 1 ? [...codeSet][0] : "SHARED";
+  const globalSharedFilter = resolveSharedFilter(sharedAllocCodes);
 
   const netSurplus = Math.max(0, totalIncome - totalExpense);
   const deficitDraw = Math.max(0, totalExpense - totalIncome);
@@ -205,6 +220,8 @@ export function computeCashflowSankeyData({
   topIn.forEach((item, idx) => {
     col0.push({
       id: `in_${item.id}`,
+      categoryId: item.id,
+      txType: "1",
       label: item.name,
       amount: Math.round(item.amount),
       pct: (item.amount / totalFlow) * 100,
@@ -238,6 +255,8 @@ export function computeCashflowSankeyData({
   if (selfConsumption > 0) {
     col1.push({
       id: "mid_self",
+      allocationFilter: "SELF",
+      txType: "0",
       label: "Konsumsi Pribadi",
       amount: Math.round(selfConsumption),
       pct: (selfConsumption / totalFlow) * 100,
@@ -248,6 +267,8 @@ export function computeCashflowSankeyData({
   if (sharedConsumption > 0) {
     col1.push({
       id: "mid_shared",
+      allocationFilter: globalSharedFilter,
+      txType: "0",
       label: "Partner / Lainnya",
       amount: Math.round(sharedConsumption),
       pct: (sharedConsumption / totalFlow) * 100,
@@ -258,6 +279,8 @@ export function computeCashflowSankeyData({
   if (investOutflow > 0) {
     col1.push({
       id: "mid_invest",
+      categoryId: 42,
+      txType: "0",
       label: "Investasi",
       amount: Math.round(investOutflow),
       pct: (investOutflow / totalFlow) * 100,
@@ -282,13 +305,24 @@ export function computeCashflowSankeyData({
   const restCats = sortedCats.slice(4);
   const restSelf = restCats.reduce((a, b) => a + b.selfAmt, 0);
   const restShared = restCats.reduce((a, b) => a + b.sharedAmt, 0);
+  const restSharedCodes = new Set();
+  restCats.forEach((c) => c.sharedAllocCodes.forEach((code) => restSharedCodes.add(code)));
+  const restSharedFilter = resolveSharedFilter(restSharedCodes);
   const restTotal = restSelf + restShared;
 
   const col2 = [];
   topCats.forEach((cat) => {
+    const catOnlySelf = cat.selfAmt > 0 && cat.sharedAmt <= 0;
+    const catOnlyShared = cat.sharedAmt > 0 && cat.selfAmt <= 0;
     col2.push({
       id: `out_cat_${cat.id}`,
       categoryId: cat.id,
+      allocationFilter: catOnlySelf
+        ? "SELF"
+        : catOnlyShared
+        ? resolveSharedFilter(cat.sharedAllocCodes)
+        : null,
+      txType: "0",
       label: cat.name,
       amount: Math.round(cat.total),
       pct: (cat.total / totalFlow) * 100,
@@ -297,8 +331,16 @@ export function computeCashflowSankeyData({
     });
   });
   if (restTotal > 0) {
+    const restOnlySelf = restSelf > 0 && restShared <= 0;
+    const restOnlyShared = restShared > 0 && restSelf <= 0;
     col2.push({
       id: "out_cat_other",
+      allocationFilter: restOnlySelf
+        ? "SELF"
+        : restOnlyShared
+        ? restSharedFilter
+        : null,
+      txType: "0",
       label: `Lainnya (${restCats.length} kat)`,
       amount: Math.round(restTotal),
       pct: (restTotal / totalFlow) * 100,
@@ -310,6 +352,7 @@ export function computeCashflowSankeyData({
     col2.push({
       id: "out_invest",
       categoryId: 42,
+      txType: "0",
       label: "Portofolio / RDN",
       amount: Math.round(investOutflow),
       pct: (investOutflow / totalFlow) * 100,
@@ -339,6 +382,9 @@ export function computeCashflowSankeyData({
           id: `${src.id}__${dst.id}`,
           source: src.id,
           target: dst.id,
+          targetCategoryId: dst.categoryId || null,
+          targetAllocation: dst.allocationFilter || null,
+          targetType: dst.txType || "0",
           amount: val,
           pct: (val / totalFlow) * 100,
           kind: dst.kind
@@ -354,6 +400,9 @@ export function computeCashflowSankeyData({
         id: `mid_self__out_cat_${cat.id}`,
         source: "mid_self",
         target: `out_cat_${cat.id}`,
+        targetCategoryId: cat.id,
+        targetAllocation: "SELF",
+        targetType: "0",
         amount: Math.round(cat.selfAmt),
         pct: (cat.selfAmt / totalFlow) * 100,
         kind: "expense"
@@ -364,6 +413,9 @@ export function computeCashflowSankeyData({
         id: `mid_shared__out_cat_${cat.id}`,
         source: "mid_shared",
         target: `out_cat_${cat.id}`,
+        targetCategoryId: cat.id,
+        targetAllocation: resolveSharedFilter(cat.sharedAllocCodes),
+        targetType: "0",
         amount: Math.round(cat.sharedAmt),
         pct: (cat.sharedAmt / totalFlow) * 100,
         kind: "shared"
@@ -375,6 +427,9 @@ export function computeCashflowSankeyData({
       id: "mid_self__out_cat_other",
       source: "mid_self",
       target: "out_cat_other",
+      targetCategoryId: null,
+      targetAllocation: "SELF",
+      targetType: "0",
       amount: Math.round(restSelf),
       pct: (restSelf / totalFlow) * 100,
       kind: "expense"
@@ -385,6 +440,9 @@ export function computeCashflowSankeyData({
       id: "mid_shared__out_cat_other",
       source: "mid_shared",
       target: "out_cat_other",
+      targetCategoryId: null,
+      targetAllocation: restSharedFilter,
+      targetType: "0",
       amount: Math.round(restShared),
       pct: (restShared / totalFlow) * 100,
       kind: "shared"
@@ -395,6 +453,9 @@ export function computeCashflowSankeyData({
       id: "mid_invest__out_invest",
       source: "mid_invest",
       target: "out_invest",
+      targetCategoryId: 42,
+      targetAllocation: null,
+      targetType: "0",
       amount: Math.round(investOutflow),
       pct: (investOutflow / totalFlow) * 100,
       kind: "invest"
