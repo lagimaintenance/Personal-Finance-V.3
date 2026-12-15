@@ -1903,11 +1903,9 @@ export default function OverviewTab({
 
         {/* ==================== FOKUS FINANSIAL (MAX 3 INSIGHTS: WHAT -> WHY -> NEXT) ==================== */}
         {!zenLocked && structuredInsights.length > 0 && (
-          <section className="ov-insights-card" aria-label="Fokus Finansial Bulan Ini">
-            <div className="ov-twin-head">
-              <div className="ov-twin-title-wrap">
-                <h3>Fokus &amp; Arah Keputusan</h3>
-              </div>
+          <section className="wm-insights-section" aria-label="Fokus Finansial Bulan Ini">
+            <div className="ed-sec-head">
+              <span className="ed-lbl">Fokus &amp; Arah Keputusan</span>
               {onOpenAi && (
                 <button
                   type="button"

@@ -9371,65 +9371,47 @@ body,
   }
 }
 
-/* ==================== UNIFIED COHESIVE DASHBOARD BENTO (.ov-canvas-v33) ==================== */
+/* ==================== OPEN FLOWING EDITORIAL DASHBOARD (.ov-canvas-v33) ==================== */
 .ov-canvas-v33 {
-  gap: 1rem;
+  gap: 1.75rem;
 }
 
 .ov-canvas-v33 .ov-visual-stage {
-  gap: 1rem;
+  gap: 2rem;
   padding-top: 0;
   border-top: none;
 }
 
-/* Unlocked Hero transforms from isolated centered Zen screen into unified full-width Hero Panel */
+/* Keep centered Hero open on the canvas (no outer card box, no divider lines) */
 .ov-canvas-v33 .ov-zen-stage:not(.is-fullscreen-locked) {
   min-height: auto !important;
-  border-radius: 22px;
-  padding: 1.15rem 1.35rem 1.3rem;
-  gap: 1.05rem;
-  border: 1px solid rgba(255, 255, 255, 0.045);
-  background: color-mix(in srgb, var(--bg-card) 84%, var(--bg-subtle));
-  box-shadow: 0 14px 34px -22px rgba(0, 0, 0, 0.78), inset 0 1px 0 rgba(255, 255, 255, 0.035);
-}
-
-[data-theme="light"] .ov-canvas-v33 .ov-zen-stage:not(.is-fullscreen-locked) {
-  border: 1px solid rgba(15, 23, 42, 0.045);
-  background: #ffffff;
-  box-shadow: 0 8px 26px -14px rgba(15, 23, 42, 0.08), 0 1px 2px rgba(15, 23, 42, 0.03);
+  border-radius: 0;
+  padding: 0.15rem 0 0.35rem;
+  gap: 1.15rem;
+  border: none;
+  background: transparent;
+  box-shadow: none;
+  overflow: visible;
 }
 
 .ov-canvas-v33 .ov-zen-stage:not(.is-fullscreen-locked) .ov-zen-topbar {
-  padding-bottom: 0.25rem;
+  padding-bottom: 0;
   border-bottom: none;
 }
 
 .ov-canvas-v33 .ov-zen-stage:not(.is-fullscreen-locked) .ov-zen-center {
-  max-width: 100%;
-  margin: 0;
-  padding: 0;
+  max-width: 720px;
+  margin: 0 auto;
+  padding: 0.25rem 0;
   gap: 1.15rem;
 }
 
 .ov-canvas-v33 .ov-zen-stage:not(.is-fullscreen-locked) .ov-hero-budget {
-  padding-top: 0;
+  padding-top: 0.25rem;
   border-top: none;
 }
 
-@media (min-width: 861px) {
-  .ov-canvas-v33 .ov-zen-stage:not(.is-fullscreen-locked) .ov-zen-center {
-    display: grid;
-    grid-template-columns: minmax(0, 1.18fr) minmax(0, 1fr);
-    align-items: center;
-    gap: 2rem;
-  }
-
-  .ov-canvas-v33 .ov-zen-stage:not(.is-fullscreen-locked) .ov-hero-budget {
-    padding-left: 1.65rem;
-    border-left: 1px solid color-mix(in srgb, var(--border) 55%, transparent);
-  }
-}
-
+/* Dissolve outer card boxes & divider lines so sections flow naturally on one canvas */
 .ov-canvas-v33 .ov-zen-topbar,
 .ov-canvas-v33 .ov-detail-deck,
 .ov-canvas-v33 .ov-twin-head,
@@ -9440,101 +9422,100 @@ body,
 }
 
 .ov-canvas-v33 .ov-detail-deck {
-  padding-top: 0.65rem;
+  padding-top: 0.5rem;
 }
 
 .ov-canvas-v33 .ov-twin-head {
-  padding-bottom: 0.2rem;
+  padding-bottom: 0.15rem;
 }
 
 .ov-canvas-v33 .ov-twin-foot {
-  padding-top: 0.35rem;
+  padding-top: 0.25rem;
 }
 
 .ov-canvas-v33 .ov-slide-kicker {
-  padding-bottom: 0.25rem;
+  padding-bottom: 0.2rem;
+}
+
+.ov-canvas-v33 .ov-twin-grid {
+  gap: 2rem;
+}
+
+.ov-canvas-v33 .ov-kpi-trio {
+  gap: 1.15rem;
 }
 
 .ov-canvas-v33 .ov-kpi-tile,
 .ov-canvas-v33 .ov-twin-card,
 .ov-canvas-v33 .ov-breakdown-card,
-.ov-canvas-v33 .ov-insights-card,
 .ov-canvas-v33 .ov-deck-slide,
 .ov-canvas-v33 .ov-alerts-strip {
-  border: 1px solid rgba(255, 255, 255, 0.045);
-  background: color-mix(in srgb, var(--bg-card) 84%, var(--bg-subtle));
-  box-shadow: 0 14px 34px -22px rgba(0, 0, 0, 0.78), inset 0 1px 0 rgba(255, 255, 255, 0.035);
-  transition: transform 0.18s ease, box-shadow 0.18s ease, background 0.18s ease, border-color 0.18s ease;
-}
-
-[data-theme="light"] .ov-canvas-v33 .ov-kpi-tile,
-[data-theme="light"] .ov-canvas-v33 .ov-twin-card,
-[data-theme="light"] .ov-canvas-v33 .ov-breakdown-card,
-[data-theme="light"] .ov-canvas-v33 .ov-insights-card,
-[data-theme="light"] .ov-canvas-v33 .ov-deck-slide,
-[data-theme="light"] .ov-canvas-v33 .ov-alerts-strip {
-  border: 1px solid rgba(15, 23, 42, 0.045);
-  background: #ffffff;
-  box-shadow: 0 8px 26px -14px rgba(15, 23, 42, 0.08), 0 1px 2px rgba(15, 23, 42, 0.03);
-}
-
-.ov-canvas-v33 .ov-twin-card,
-.ov-canvas-v33 .ov-breakdown-card,
-.ov-canvas-v33 .ov-insights-card,
-.ov-canvas-v33 .ov-deck-slide,
-.ov-canvas-v33 .ov-alerts-strip {
-  border-radius: 22px;
-  padding: 1.2rem 1.35rem;
-  display: flex;
-  flex-direction: column;
-  gap: 0.85rem;
+  border: none;
+  background: transparent;
+  box-shadow: none;
+  border-radius: 0;
+  padding: 0;
 }
 
 .ov-canvas-v33 .ov-kpi-tile {
-  border-radius: 18px;
+  padding: 0.55rem 0.75rem;
+  border-radius: 14px;
+  transition: background 0.18s ease, transform 0.18s ease;
 }
 
 .ov-canvas-v33 .ov-kpi-tile.ed-metric-link:hover {
   transform: translateY(-1px);
-  border-color: rgba(255, 255, 255, 0.08);
-  background: color-mix(in srgb, var(--bg-card) 72%, var(--bg-subtle));
+  background: color-mix(in srgb, var(--bg-subtle) 65%, transparent);
 }
 
 [data-theme="light"] .ov-canvas-v33 .ov-kpi-tile.ed-metric-link:hover {
-  border-color: rgba(15, 23, 42, 0.08);
-  background: #ffffff;
-  box-shadow: 0 12px 30px -14px rgba(15, 23, 42, 0.12), 0 2px 4px rgba(15, 23, 42, 0.04);
+  background: rgba(15, 23, 42, 0.045);
 }
 
-/* Insights inside .ov-insights-card use recessed subtle surfaces matching .sankey-readout */
+/* Insights flow smoothly with ultra-light tonal wash instead of heavy cards */
+.ov-canvas-v33 .wm-insights-grid {
+  gap: 1rem;
+}
+
 .ov-canvas-v33 .wm-insight-card {
   border-radius: 16px;
   border: none;
-  background: var(--bg-subtle);
+  background: color-mix(in srgb, var(--bg-subtle) 62%, transparent);
   padding: 0.95rem 1.05rem;
+  box-shadow: none;
+  transition: background 0.18s ease, transform 0.18s ease;
 }
 
 .ov-canvas-v33 .wm-insight-card:hover {
   transform: translateY(-1px);
+  background: color-mix(in srgb, var(--bg-subtle) 88%, transparent);
+}
+
+[data-theme="light"] .ov-canvas-v33 .wm-insight-card {
+  background: rgba(15, 23, 42, 0.035);
+}
+
+[data-theme="light"] .ov-canvas-v33 .wm-insight-card:hover {
+  background: rgba(15, 23, 42, 0.06);
 }
 
 .ov-canvas-v33 .wm-insight-tone {
-  background: color-mix(in srgb, var(--bg-card) 85%, transparent);
+  background: color-mix(in srgb, var(--bg-card) 80%, transparent);
 }
 
 .ov-canvas-v33 .wm-insight-card.tone-danger,
 .ov-canvas-v33 .wm-insight-card.sev-danger {
-  background: linear-gradient(180deg, rgba(239, 68, 68, 0.09), var(--bg-subtle) 75%);
+  background: linear-gradient(180deg, rgba(239, 68, 68, 0.08), color-mix(in srgb, var(--bg-subtle) 55%, transparent) 80%);
 }
 
 .ov-canvas-v33 .wm-insight-card.tone-warn,
 .ov-canvas-v33 .wm-insight-card.sev-warn {
-  background: linear-gradient(180deg, rgba(245, 158, 11, 0.08), var(--bg-subtle) 75%);
+  background: linear-gradient(180deg, rgba(245, 158, 11, 0.07), color-mix(in srgb, var(--bg-subtle) 55%, transparent) 80%);
 }
 
 .ov-canvas-v33 .wm-insight-card.tone-ok,
 .ov-canvas-v33 .wm-insight-card.sev-ok {
-  background: linear-gradient(180deg, rgba(16, 185, 129, 0.08), var(--bg-subtle) 75%);
+  background: linear-gradient(180deg, rgba(16, 185, 129, 0.07), color-mix(in srgb, var(--bg-subtle) 55%, transparent) 80%);
 }
 
 /* Soften inner controls, pills, readouts, list rows, and heatmap cells */
@@ -9553,7 +9534,7 @@ body,
 }
 
 .ov-canvas-v33 .ov-reveal-pill {
-  background: color-mix(in srgb, var(--bg-subtle) 84%, transparent);
+  background: color-mix(in srgb, var(--bg-subtle) 75%, transparent);
 }
 
 .ov-canvas-v33 .ov-reveal-pill:hover,
@@ -9563,15 +9544,26 @@ body,
 
 .ov-canvas-v33 .sankey-readout {
   border-radius: 14px;
+  background: color-mix(in srgb, var(--bg-subtle) 65%, transparent);
 }
 
 .ov-canvas-v33 .hm-nav-group {
   border-radius: 12px;
+  background: color-mix(in srgb, var(--bg-subtle) 65%, transparent);
+}
+
+[data-theme="light"] .ov-canvas-v33 .sankey-readout,
+[data-theme="light"] .ov-canvas-v33 .hm-nav-group {
+  background: rgba(15, 23, 42, 0.045);
 }
 
 .ov-canvas-v33 .hm-cell {
   border-color: transparent;
   border-radius: 10px;
+}
+
+[data-theme="light"] .ov-canvas-v33 .hm-cell.lvl-1 {
+  background: rgba(15, 23, 42, 0.055);
 }
 
 .ov-canvas-v33 .hm-cell:hover:not(:disabled),
@@ -9585,7 +9577,7 @@ body,
 }
 
 .ov-canvas-v33 .hm-cell.is-today:not(:disabled) {
-  border-color: rgba(16, 185, 129, 0.45);
+  border-color: rgba(16, 185, 129, 0.48);
 }
 
 .ov-canvas-v33 .hm-cell.is-pinned:not(:disabled) {
@@ -9616,13 +9608,16 @@ body,
 }
 
 @media (max-width: 640px) {
-  .ov-canvas-v33 .ov-zen-stage:not(.is-fullscreen-locked),
-  .ov-canvas-v33 .ov-twin-card,
-  .ov-canvas-v33 .ov-breakdown-card,
-  .ov-canvas-v33 .ov-insights-card,
-  .ov-canvas-v33 .ov-deck-slide,
-  .ov-canvas-v33 .ov-alerts-strip {
-    border-radius: 18px;
-    padding: 1rem 1.05rem;
+  .ov-canvas-v33 {
+    gap: 1.45rem;
+  }
+
+  .ov-canvas-v33 .ov-visual-stage,
+  .ov-canvas-v33 .ov-twin-grid {
+    gap: 1.55rem;
+  }
+
+  .ov-canvas-v33 .ov-kpi-tile {
+    padding: 0.45rem 0.4rem;
   }
 }
