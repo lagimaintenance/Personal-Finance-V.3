@@ -4,7 +4,14 @@ import crypto from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import vm from "node:vm";
-import { parseNumberLoose, computePeriodPortfolioSummary, getMonthKey, getCanonicalPeriodKey } from "./formatters.js";
+import {
+  parseNumberLoose,
+  formatGroupedNumber,
+  parseGroupedNumberInput,
+  computePeriodPortfolioSummary,
+  getMonthKey,
+  getCanonicalPeriodKey
+} from "./formatters.js";
 import { computeLiveCashState, getTxSourceBadge, isRdnOnlyTx } from "./liveCashEngine.js";
 import { computeMonthlyXirrSeries, normalizeStockTransactions, computeNetWealthHistorySeries, buildBehavioralAndAttributionAudit } from "./portfolioAnalytics.js";
 import { parseBcaStatementDetailed } from "./bcaRegexParser.js";
@@ -23,6 +30,17 @@ test("parseNumberLoose handles multi-dot Indonesian thousands without breaking d
   assert.equal(parseNumberLoose("1901.231"), 1901.231);
   assert.equal(parseNumberLoose("101.25"), 101.25);
   assert.equal(parseNumberLoose("Rp 2.750.000,50"), 2750000.5);
+});
+
+test("formatGroupedNumber & parseGroupedNumberInput format Indonesian thousand dots and parse edits cleanly", () => {
+  assert.equal(formatGroupedNumber(1500000), "1.500.000");
+  assert.equal(formatGroupedNumber(8500), "8.500");
+  assert.equal(formatGroupedNumber(85000.5), "85.000,50");
+  assert.equal(formatGroupedNumber("", { allowEmpty: true }), "");
+  assert.equal(parseGroupedNumberInput("1.500.000"), 1500000);
+  assert.equal(parseGroupedNumberInput("8.500"), 8500);
+  assert.equal(parseGroupedNumberInput("85.000,50"), 85000.5);
+  assert.equal(parseGroupedNumberInput("5,3"), 5.3);
 });
 
 test("computePeriodPortfolioSummary carries forward mutualFunds from mfByPeriod", () => {

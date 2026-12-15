@@ -9159,3 +9159,23 @@ body,
   background: rgba(239, 68, 68, 0.16);
   color: var(--danger);
 }
+
+/* ==================== THOUSAND-SEPARATED INLINE AMOUNT INPUTS ==================== */
+.tx-amount-cell {
+  display: inline-flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 0.28rem;
+  white-space: nowrap;
+}
+
+.tx-rp-sign {
+  font-size: 0.72rem;
+  font-weight: 700;
+  opacity: 0.78;
+  user-select: none;
+}
+
+.ed-table tbody td .tx-amount-cell .inline-amount-ed {
+  width: 96px;
+}

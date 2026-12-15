@@ -26,6 +26,8 @@ import { playSoftClick } from "../utils/soundFx";
 import {
   formatRp,
   formatCompactRp,
+  formatGroupedNumber,
+  parseGroupedNumberInput,
   getMonthKey,
   getCategoryName,
   formatMonthLabel,
@@ -61,6 +63,72 @@ function getRowCategoryOptions(categories, currentCatId) {
   const curId = Number(currentCatId);
   return (categories || []).filter(
     (c) => !isOrphanAutoCategory(c) || Number(c._id) === curId
+  );
+}
+
+function FormattedAmountInput({
+  value,
+  onValueChange,
+  allowEmpty = false,
+  className = "",
+  onFocus,
+  onBlur,
+  ...rest
+}) {
+  const [focused, setFocused] = useState(false);
+  const [rawDraft, setRawDraft] = useState("");
+
+  const displayVal = focused
+    ? rawDraft
+    : formatGroupedNumber(value, { allowEmpty });
+
+  function handleFocus(e) {
+    setFocused(true);
+    const num = parseGroupedNumberInput(value);
+    if (
+      value === "" ||
+      value === null ||
+      value === undefined ||
+      (allowEmpty && (!Number.isFinite(num) || num === 0))
+    ) {
+      setRawDraft("");
+    } else if (Number.isFinite(num)) {
+      setRawDraft(String(num).replace(".", ","));
+    } else {
+      setRawDraft(String(value));
+    }
+    if (onFocus) onFocus(e);
+  }
+
+  function handleChange(e) {
+    const nextRaw = e.target.value;
+    setRawDraft(nextRaw);
+    if (String(nextRaw).trim() === "") {
+      onValueChange(allowEmpty ? "" : "0");
+      return;
+    }
+    const parsed = parseGroupedNumberInput(nextRaw);
+    if (Number.isFinite(parsed)) {
+      onValueChange(String(parsed));
+    }
+  }
+
+  function handleBlur(e) {
+    setFocused(false);
+    if (onBlur) onBlur(e);
+  }
+
+  return (
+    <input
+      {...rest}
+      type="text"
+      inputMode="decimal"
+      className={className}
+      value={displayVal}
+      onFocus={handleFocus}
+      onChange={handleChange}
+      onBlur={handleBlur}
+    />
   );
 }
 
@@ -204,17 +272,19 @@ function TransactionRow({
         />
       </td>
       <td className="text-right">
-        <input
-          type="number"
-          step="any"
-          min="0"
-          className={`inline-amount-ed num-cell text-right ${
-            curType === 1 ? "text-success" : "text-danger"
-          }`}
-          value={curAmount}
-          onChange={(e) => updateField("amount", e.target.value)}
-          aria-label="Nominal transaksi"
-        />
+        <div className={`tx-amount-cell ${curType === 1 ? "text-success" : "text-danger"}`}>
+          <span className="tx-rp-sign" aria-hidden="true">
+            {curType === 1 ? "+Rp" : "-Rp"}
+          </span>
+          <FormattedAmountInput
+            className={`inline-amount-ed num-cell text-right ${
+              curType === 1 ? "text-success" : "text-danger"
+            }`}
+            value={curAmount}
+            onValueChange={(val) => updateField("amount", val)}
+            aria-label="Nominal transaksi"
+          />
+        </div>
       </td>
       <td className="action-cell text-center">
         <div className="action-cell-inner">
@@ -438,13 +508,10 @@ function MobileTransactionItem({
                 <option value="TUNAI">Tunai</option>
                 {srcBadge.code === "OTHER" && <option value="OTHER">{srcBadge.label}</option>}
               </select>
-              <input
-                type="number"
-                step="any"
-                min="0"
+              <FormattedAmountInput
                 className="num-cell text-right"
                 value={curAmount}
-                onChange={(e) => updateField("amount", e.target.value)}
+                onValueChange={(val) => updateField("amount", val)}
                 placeholder="Nominal Rp"
                 aria-label="Nominal"
               />
@@ -870,6 +937,11 @@ export default function TransactionsTab({
 
   async function handleAddSubmit(e) {
     e.preventDefault();
+    const parsedAmt = parseGroupedNumberInput(newAmount);
+    if (!Number.isFinite(parsedAmt) || parsedAmt <= 0) {
+      if (showToast) showToast("Nominal transaksi harus lebih dari 0.", "error");
+      return;
+    }
     setAdding(true);
     try {
       const epochMs = newDate ? new Date(newDate).getTime() : Date.now();
@@ -879,7 +951,7 @@ export default function TransactionsTab({
           type: Number(newType),
           id_category: Number(newCat),
           desc: newDesc.trim(),
-          amount: Number(newAmount),
+          amount: parsedAmt,
           source: newSource.trim() || "Manual Web",
           allocation: newAllocation || "SELF",
           force_insert: true
@@ -1792,13 +1864,11 @@ export default function TransactionsTab({
                       <option value="TETAP">Tetap</option>
                       <option value="VARIABEL">Variabel</option>
                     </select>
-                    <input
-                      type="number"
-                      min="0"
-                      step="1000"
+                    <FormattedAmountInput
+                      allowEmpty
                       className="text-right num-cell"
                       value={row.budget_amount}
-                      onChange={(e) => updateDraftBudget(idx, { budget_amount: e.target.value })}
+                      onValueChange={(val) => updateDraftBudget(idx, { budget_amount: val })}
                       placeholder="Nominal Rp"
                     />
                     <button
@@ -2644,13 +2714,11 @@ export default function TransactionsTab({
                           />
                         </td>
                         <td className="text-right">
-                          <input
-                            type="number"
-                            step="any"
+                          <FormattedAmountInput
                             className="inline-num text-right"
                             value={row.amount}
-                            onChange={(e) =>
-                              updateParsedRow(idx, { amount: Number(e.target.value) || 0 })
+                            onValueChange={(val) =>
+                              updateParsedRow(idx, { amount: parseGroupedNumberInput(val) || 0 })
                             }
                           />
                         </td>
@@ -2977,14 +3045,13 @@ export default function TransactionsTab({
               <div className="grid-1-1">
                 <div className="form-group">
                   <label htmlFor="newTxAmount">Nominal (Rp)</label>
-                  <input
+                  <FormattedAmountInput
                     id="newTxAmount"
-                    type="number"
-                    min="0.01"
-                    step="any"
+                    allowEmpty
+                    className="num-cell text-right"
                     value={newAmount}
-                    onChange={(e) => setNewAmount(e.target.value)}
-                    placeholder="45000"
+                    onValueChange={(val) => setNewAmount(val)}
+                    placeholder="45.000"
                     required
                   />
                 </div>

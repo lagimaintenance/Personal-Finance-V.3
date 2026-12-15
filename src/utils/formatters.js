@@ -28,6 +28,46 @@ export function formatRpWhole(val) {
   return prefix + Math.abs(num).toLocaleString("id-ID");
 }
 
+export function formatGroupedNumber(val, { allowEmpty = false } = {}) {
+  if (val === "" || val === null || val === undefined) {
+    return allowEmpty ? "" : "0";
+  }
+  const num = typeof val === "number" ? val : parseGroupedNumberInput(val);
+  if (!Number.isFinite(num)) return allowEmpty ? "" : "0";
+  const rounded = Math.round(num * 100) / 100;
+  const hasCents = Math.abs(rounded - Math.trunc(rounded)) > 0.001;
+  return rounded.toLocaleString("id-ID", {
+    minimumFractionDigits: hasCents ? 2 : 0,
+    maximumFractionDigits: hasCents ? 2 : 0
+  });
+}
+
+export function parseGroupedNumberInput(rawVal) {
+  if (typeof rawVal === "number") return Number.isFinite(rawVal) ? rawVal : NaN;
+  const raw = String(rawVal ?? "").trim().replace(/Rp\.?\s*/gi, "").replace(/\s+/g, "");
+  if (!raw || raw === "-") return NaN;
+
+  let cleaned = raw;
+  const hasComma = cleaned.includes(",");
+  const hasDot = cleaned.includes(".");
+  if (hasComma && hasDot) {
+    cleaned =
+      cleaned.lastIndexOf(",") > cleaned.lastIndexOf(".")
+        ? cleaned.replace(/\./g, "").replace(",", ".")
+        : cleaned.replace(/,/g, "");
+  } else if (hasComma) {
+    const parts = cleaned.split(",");
+    cleaned = parts.length === 2 && parts[1].length <= 2 ? cleaned.replace(",", ".") : cleaned.replace(/,/g, "");
+  } else if (hasDot) {
+    const dotParts = cleaned.split(".");
+    if (dotParts.length > 2 || (dotParts.length === 2 && dotParts[1].length === 3)) {
+      cleaned = cleaned.replace(/\./g, "");
+    }
+  }
+  const n = Number(cleaned);
+  return Number.isFinite(n) ? Math.max(0, n) : NaN;
+}
+
 export function formatCompactRp(val) {
   const num = Number(val) || 0;
   const abs = Math.abs(num);
