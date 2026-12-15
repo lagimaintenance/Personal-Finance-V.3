@@ -226,6 +226,7 @@ export default function OverviewTab({
   const [editingCash, setEditingCash] = useState(false);
   const [spendScope, setSpendScope] = useState("konsumsi"); // "konsumsi" | "semua"
   const [spendDim, setSpendDim] = useState("category"); // "category" | "source" | "allocation"
+  const [calendarMonth, setCalendarMonth] = useState(() => selectedMonth);
   const [storyOpen, setStoryOpen] = useState(false);
   const [showAllCats, setShowAllCats] = useState(false);
   const [hoveredCatId, setHoveredCatId] = useState(null);
@@ -597,13 +598,17 @@ export default function OverviewTab({
     [transactions, categories, selectedMonth]
   );
 
+  useEffect(() => {
+    setCalendarMonth(selectedMonth);
+  }, [selectedMonth]);
+
   const heatmapData = useMemo(
     () =>
       computeDailySpendHeatmap({
         transactions,
-        selectedMonth
+        selectedMonth: calendarMonth
       }),
-    [transactions, selectedMonth]
+    [transactions, calendarMonth]
   );
 
   const storyData = useMemo(
@@ -1799,6 +1804,8 @@ export default function OverviewTab({
 
             <DailySpendHeatmap
               heatmapData={heatmapData}
+              availableMonths={availableMonths}
+              onChangeMonth={setCalendarMonth}
               mask={mask}
               onSelectDay={(isoDate) =>
                 onNavigateToTransactions({

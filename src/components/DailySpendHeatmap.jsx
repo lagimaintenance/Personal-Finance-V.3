@@ -1,12 +1,26 @@
-import React, { useEffect, useRef, useState } from "react";
-import { ArrowUpRight, X } from "lucide-react";
-import { formatRpWhole, formatCompactRp } from "../utils/formatters";
+import React, { useEffect, useMemo, useRef, useState } from "react";
+import { ArrowUpRight, ChevronLeft, ChevronRight, X } from "lucide-react";
+import { formatRpWhole, formatCompactRp, formatMonthFullLabel } from "../utils/formatters";
 import { playSoftClick } from "../utils/soundFx";
 
 const DAY_HEADERS = ["Sen", "Sel", "Rab", "Kam", "Jum", "Sab", "Min"];
 
+function shiftMonthKey(ym, delta) {
+  const [y, m] = String(ym || "").split("-").map((n) => parseInt(n, 10));
+  if (!y || !m || m < 1 || m > 12) return "";
+  const d = new Date(Date.UTC(y, m - 1 + delta, 1));
+  return `${d.getUTCFullYear()}-${String(d.getUTCMonth() + 1).padStart(2, "0")}`;
+}
+
+function getCurrentWibYm() {
+  const wib = new Date(Date.now() + 7 * 3600 * 1000);
+  return `${wib.getUTCFullYear()}-${String(wib.getUTCMonth() + 1).padStart(2, "0")}`;
+}
+
 export default function DailySpendHeatmap({
   heatmapData,
+  availableMonths = [],
+  onChangeMonth,
   mask = (s) => s,
   onSelectDay
 }) {
@@ -19,10 +33,43 @@ export default function DailySpendHeatmap({
     setHoveredCell(null);
   }, [heatmapData?.focusMonth]);
 
+  const todayYm = getCurrentWibYm();
+  const focusMonth = heatmapData?.focusMonth || todayYm;
+
+  const { monthOptions, minMonth, maxMonth } = useMemo(() => {
+    const valid = (availableMonths || []).filter((m) => /^\d{4}-\d{2}$/.test(m)).sort();
+    const fallbackMin = shiftMonthKey(todayYm, -11);
+    const candidatesMax = [todayYm, focusMonth, valid[valid.length - 1]].filter(Boolean).sort();
+    const candidatesMin = [fallbackMin, focusMonth, valid[0]].filter(Boolean).sort();
+    const maxM = candidatesMax[candidatesMax.length - 1] || todayYm;
+    const minM = candidatesMin[0] || fallbackMin;
+
+    const list = [];
+    let cur = maxM;
+    for (let i = 0; i < 120 && cur && cur >= minM; i++) {
+      list.push(cur);
+      cur = shiftMonthKey(cur, -1);
+    }
+    return { monthOptions: list, minMonth: minM, maxMonth: maxM };
+  }, [availableMonths, focusMonth, todayYm]);
+
+  const monthSpendTotal = useMemo(() => {
+    if (!heatmapData?.cells?.length) return 0;
+    return heatmapData.cells.reduce(
+      (sum, c) => sum + (c.empty || c.isFuture ? 0 : Number(c.total) || 0),
+      0
+    );
+  }, [heatmapData]);
+
   if (!heatmapData || !heatmapData.cells?.length) {
     return <div className="ed-empty">Belum ada data harian untuk bulan ini.</div>;
   }
 
+  const prevMonth = shiftMonthKey(focusMonth, -1);
+  const nextMonth = shiftMonthKey(focusMonth, 1);
+  const canPrev = Boolean(onChangeMonth && prevMonth && prevMonth >= minMonth);
+  const canNext = Boolean(onChangeMonth && nextMonth && nextMonth <= maxMonth);
+  const isNotTodayMonth = focusMonth !== todayYm && todayYm >= minMonth && todayYm <= maxMonth;
   const activeCell = pinnedCell || hoveredCell;
 
   function handleCellClick(cell, event) {
@@ -57,6 +104,75 @@ export default function DailySpendHeatmap({
         lastPointerTypeRef.current = e.pointerType || "mouse";
       }}
     >
+      {/* Real Calendar Month Switcher */}
+      {onChangeMonth && (
+        <div className="hm-cal-nav" role="group" aria-label="Navigasi bulan kalender">
+          <div className="hm-nav-group">
+            <button
+              type="button"
+              className="hm-nav-btn"
+              disabled={!canPrev}
+              onClick={() => {
+                playSoftClick();
+                onChangeMonth(prevMonth);
+              }}
+              aria-label="Bulan sebelumnya"
+              title="Bulan sebelumnya"
+            >
+              <ChevronLeft size={14} />
+            </button>
+
+            <select
+              className="hm-month-select"
+              value={focusMonth}
+              onChange={(e) => {
+                playSoftClick();
+                onChangeMonth(e.target.value);
+              }}
+              aria-label="Pilih bulan kalender"
+            >
+              {monthOptions.map((ym) => (
+                <option key={ym} value={ym}>
+                  {formatMonthFullLabel(ym)}
+                </option>
+              ))}
+            </select>
+
+            <button
+              type="button"
+              className="hm-nav-btn"
+              disabled={!canNext}
+              onClick={() => {
+                playSoftClick();
+                onChangeMonth(nextMonth);
+              }}
+              aria-label="Bulan berikutnya"
+              title="Bulan berikutnya"
+            >
+              <ChevronRight size={14} />
+            </button>
+          </div>
+
+          {isNotTodayMonth ? (
+            <button
+              type="button"
+              className="hm-today-btn"
+              onClick={() => {
+                playSoftClick();
+                onChangeMonth(todayYm);
+              }}
+              title={`Kembali ke ${formatMonthFullLabel(todayYm)}`}
+            >
+              Bulan ini
+            </button>
+          ) : (
+            <span className="hm-month-total num-cell muted">
+              Total {mask(formatCompactRp(monthSpendTotal))}
+            </span>
+          )}
+        </div>
+      )}
+
       {/* Top Interactive Readout Strip (mirrors Arus Kas readout bar) */}
       <div className="sankey-readout hm-top-readout num-cell" aria-live="polite">
         {activeCell ? (
