@@ -24,6 +24,8 @@ import {
   shouldAutoShowMorningGuard
 } from "./tradingLaws.js";
 import { normalizeBudgets } from "./budgetAnalytics.js";
+import { buildMonthlyRecapData, downloadMonthlyRecapPdf } from "./monthlyRecapPdf.js";
+import { buildDemoDataset } from "./demoDataset.js";
 
 test("parseNumberLoose handles multi-dot Indonesian thousands without breaking decimals", () => {
   assert.equal(parseNumberLoose("1.500.000"), 1500000);
@@ -535,4 +537,23 @@ test("shouldAutoShowMorningGuard triggers at least twice in 06:00-10:00 WIB wind
     shouldAutoShowMorningGuard({ ...afterFirst, completedToday: true }, marketOpen, true),
     false
   );
+});
+
+test("monthlyRecapPdf compiles clean white-background single-page Wealth Recap PDF without throwing", () => {
+  const demo = buildDemoDataset(new Date("2026-12-15T12:00:00+07:00"));
+  const recap = buildMonthlyRecapData({
+    monthKey: "2026-12",
+    transactions: demo.transactions,
+    categories: demo.categories,
+    cashPosition: demo.cashPosition,
+    budgets: demo.monthlyBudgets,
+    stockPortfolio: demo.stockPortfolio,
+    stockTransactions: demo.stockTransactions,
+    stockbitCashflow: demo.stockbitCashflow,
+    mutualFunds: demo.mutualFunds
+  });
+
+  const { doc, filename } = downloadMonthlyRecapPdf(recap, { save: false });
+  assert.equal(filename, "Wealth_Recap_Desember_2026.pdf");
+  assert.equal(doc.getNumberOfPages(), 1);
 });

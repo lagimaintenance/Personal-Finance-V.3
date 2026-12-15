@@ -311,517 +311,464 @@ export function buildMonthlyRecapData({
 }
 
 /**
- * Render & download an authentic Bloomberg Terminal Style 1-Page A4 Tearsheet PDF
- * Palette: Obsidian #080A0E, Panel #10141C, Bloomberg Amber #FF9900, Terminal Blue #1D4ED8,
- * Positive Green #00D26A, Alert Red #FF3B30, Cyan #38BDF8, Monospace Courier grid.
+ * Render & download a Clean Light-Editorial 1-Page A4 Wealth Recap PDF
+ * Pure white background, crisp dark ink, emerald & slate accents, dynamic compact spacing (no awkward voids).
  */
-export function downloadMonthlyRecapPdf(recap) {
+export function downloadMonthlyRecapPdf(recap, { save = true } = {}) {
   const doc = new jsPDF({ orientation: "portrait", unit: "mm", format: "a4" });
   const pageW = 210;
   const pageH = 297;
-  const margin = 9;
-  const contentW = pageW - margin * 2; // 192mm
+  const margin = 11;
+  const contentW = pageW - margin * 2; // 188mm
 
-  // Bloomberg Terminal Color Palette
-  const BG_CANVAS = [8, 10, 14];       // #080A0E deep terminal black
-  const BG_PANEL = [16, 20, 28];       // #10141C dark slate panel
-  const BG_PANEL_ALT = [21, 27, 38];   // #151B26 zebra / sub-header
-  const BG_CMD = [18, 36, 68];         // #122444 terminal blue command bar
-  const BORDER = [38, 47, 63];         // #262F3F crisp grid border
-  const TRACK = [28, 35, 48];          // #1C2330 bar track
+  // Clean White Editorial Palette
+  const BG_WHITE = [255, 255, 255];    // #FFFFFF pure canvas
+  const BG_CARD = [248, 250, 252];     // #F8FAFC subtle cool card fill
+  const BG_SOFT = [241, 245, 249];     // #F1F5F9 zebra / header strip
+  const BORDER = [226, 232, 240];      // #E2E8F0 crisp light border
+  const BORDER_STRONG = [203, 213, 225]; // #CBD5E1 subtle divider
+  const TRACK = [226, 232, 240];       // #E2E8F0 progress track
 
-  const C_AMBER = [255, 153, 0];       // #FF9900 signature Bloomberg amber
-  const C_GOLD = [251, 191, 36];       // #FBBF24 warm amber secondary
-  const C_CYAN = [56, 189, 248];       // #38BDF8 info / defensive cyan
-  const C_GREEN = [0, 210, 106];       // #00D26A terminal positive green
-  const C_RED = [255, 69, 58];         // #FF453A terminal negative red
-  const C_WHITE = [243, 244, 246];     // #F3F4F6 bright primary text
-  const C_SILVER = [176, 185, 198];    // #B0B9C6 secondary text
-  const C_MUTED = [118, 129, 146];     // #768192 muted labels
+  const INK_BLACK = [15, 23, 42];      // #0F172A primary dark text
+  const INK_BODY = [51, 65, 85];       // #334155 secondary dark text
+  const INK_MUTED = [100, 116, 139];   // #64748B subtle labels
 
-  const setMono = (rgb, size = 7.5, style = "normal") => {
-    doc.setTextColor(rgb[0], rgb[1], rgb[2]);
-    doc.setFont("courier", style);
-    doc.setFontSize(size);
-  };
+  const C_EMERALD = [5, 150, 105];     // #059669 primary accent
+  const C_EMERALD_SOFT = [236, 253, 245];
+  const C_RED = [220, 38, 38];         // #DC2626 negative / danger
+  const C_RED_SOFT = [254, 242, 242];
+  const C_AMBER = [217, 119, 6];       // #D97706 warning accent
+  const C_AMBER_SOFT = [255, 251, 235];
+  const C_BLUE = [2, 132, 199];        // #0284C7 defensive / bond accent
 
-  const setSans = (rgb, size = 7.5, style = "normal") => {
+  const setSans = (rgb, size = 8, style = "normal") => {
     doc.setTextColor(rgb[0], rgb[1], rgb[2]);
     doc.setFont("helvetica", style);
     doc.setFontSize(size);
   };
 
-  const drawPanel = (x, y, w, h, title, cmdTag = "") => {
-    doc.setFillColor(...BG_PANEL);
-    doc.setDrawColor(...BORDER);
-    doc.setLineWidth(0.25);
-    doc.rect(x, y, w, h, "FD");
-
-    // Panel top amber header strip
-    doc.setFillColor(...BG_PANEL_ALT);
-    doc.rect(x + 0.15, y + 0.15, w - 0.3, 5.4, "F");
-    doc.setDrawColor(...C_AMBER);
-    doc.setLineWidth(0.35);
-    doc.line(x, y, x + w, y);
-
-    setMono(C_AMBER, 7.2, "bold");
-    doc.text(title, x + 2.4, y + 3.9);
-    if (cmdTag) {
-      setMono(C_MUTED, 6.4, "bold");
-      doc.text(cmdTag, x + w - 2.4, y + 3.9, { align: "right" });
-    }
-  };
-
-  const hLine = (x1, yPos, x2, color = BORDER, weight = 0.2) => {
+  const hLine = (x1, yPos, x2, color = BORDER, weight = 0.25) => {
     doc.setDrawColor(color[0], color[1], color[2]);
     doc.setLineWidth(weight);
     doc.line(x1, yPos, x2, yPos);
   };
 
+  const drawCard = (x, y, w, h, title = "", rightTag = "", fill = BG_WHITE) => {
+    doc.setFillColor(fill[0], fill[1], fill[2]);
+    doc.setDrawColor(BORDER_STRONG[0], BORDER_STRONG[1], BORDER_STRONG[2]);
+    doc.setLineWidth(0.28);
+    doc.roundedRect(x, y, w, h, 2, 2, "FD");
+
+    if (title) {
+      // Subtle top-left emerald accent bar ornament
+      doc.setFillColor(C_EMERALD[0], C_EMERALD[1], C_EMERALD[2]);
+      doc.rect(x + 2.8, y + 3.0, 1.1, 3.6, "F");
+
+      setSans(INK_BLACK, 7.6, "bold");
+      doc.text(title, x + 5.2, y + 5.9);
+      if (rightTag) {
+        setSans(INK_MUTED, 6.8, "normal");
+        doc.text(rightTag, x + w - 3.0, y + 5.9, { align: "right" });
+      }
+      hLine(x + 2.8, y + 8.0, x + w - 2.8, BORDER, 0.2);
+    }
+  };
+
   const trunc = (str, maxLen) => {
     const s = String(str || "");
-    return s.length > maxLen ? s.slice(0, Math.max(1, maxLen - 2)) + ".." : s;
+    return s.length > maxLen ? s.slice(0, Math.max(1, maxLen - 1)) + "…" : s;
   };
+
+  const fmtIdNum = (val) => Math.round(Number(val) || 0).toLocaleString("id-ID");
 
   const kpiFontSize = (str) => {
     const len = String(str || "").length;
-    if (len >= 17) return 8.4;
-    if (len >= 15) return 9.3;
-    return 10.3;
+    if (len >= 17) return 9.2;
+    if (len >= 14) return 10.2;
+    return 11.2;
   };
-
-  // ==================== 0. FULL-BLEED TERMINAL CANVAS ====================
-  doc.setFillColor(...BG_CANVAS);
-  doc.rect(0, 0, pageW, pageH, "F");
-
-  // ==================== 1. BLOOMBERG COMMAND BAR (0..10mm) ====================
-  doc.setFillColor(...BG_CMD);
-  doc.rect(0, 0, pageW, 10.5, "F");
-  doc.setFillColor(...C_AMBER);
-  doc.rect(margin, 2.1, 29, 6.2, "F");
-  setMono([10, 12, 16], 7.4, "bold");
-  doc.text("PF MON <GO>", margin + 14.5, 6.2, { align: "center" });
-
-  setMono(C_WHITE, 8.2, "bold");
-  doc.text("PERSONAL FINANCE TERMINAL  |  MONTHLY TEARSHEET", margin + 32, 6.2);
-
-  setMono(C_AMBER, 7.2, "bold");
-  doc.text(
-    `PRD: ${String(recap.periodLabel || "").toUpperCase()}  |  RUN: ${recap.generatedAt}`,
-    pageW - margin,
-    6.2,
-    { align: "right" }
-  );
-
-  // ==================== 2. AMBER TICKER TAPE STRIP (10.5..17mm) ====================
-  doc.setFillColor(12, 16, 22);
-  doc.rect(0, 10.5, pageW, 6.2, "F");
-  hLine(0, 10.5, pageW, C_AMBER, 0.4);
-  hLine(0, 16.7, pageW, BORDER, 0.25);
 
   const bs = recap.budgetStats || {};
   const cf = recap.cashflow || {};
   const liq = recap.liquidity || {};
   const port = recap.portfolio || {};
 
-  const tickerItems = [
-    { lbl: "NET.WLTH", val: formatCompactRp(liq.asetBersih), col: C_AMBER },
-    { lbl: "NET.CASH", val: formatCompactRp(liq.cashBersih), col: liq.cashBersih >= 0 ? C_GREEN : C_RED },
-    { lbl: "SAV.RATE", val: `${cf.savingsRate}%`, col: cf.savingsRate >= 20 ? C_GREEN : C_GOLD },
+  // ==================== 0. PURE WHITE BACKGROUND + TOP ORNAMENT ====================
+  doc.setFillColor(...BG_WHITE);
+  doc.rect(0, 0, pageW, pageH, "F");
+  doc.setFillColor(...C_EMERALD);
+  doc.rect(0, 0, pageW, 1.8, "F");
+
+  // ==================== 1. EDITORIAL HEADER ====================
+  let y = 8.5;
+  doc.setFillColor(...C_EMERALD_SOFT);
+  doc.setDrawColor(167, 243, 208);
+  doc.setLineWidth(0.25);
+  doc.roundedRect(margin, y - 3.6, 29.5, 5.2, 1.2, 1.2, "FD");
+  setSans(C_EMERALD, 6.6, "bold");
+  doc.text("PERSONAL FINANCE", margin + 14.75, y - 0.1, { align: "center" });
+
+  setSans(INK_BLACK, 12.2, "bold");
+  doc.text("Laporan Keuangan Bulanan", margin + 32.5, y + 0.3);
+
+  setSans(INK_BLACK, 8.2, "bold");
+  doc.text(String(recap.periodLabel || "-"), pageW - margin, y - 0.8, { align: "right" });
+  setSans(INK_MUTED, 6.8, "normal");
+  doc.text(`Dicetak ${recap.generatedAt}`, pageW - margin, y + 2.6, { align: "right" });
+
+  y += 5.4;
+  hLine(margin, y, pageW - margin, BORDER_STRONG, 0.3);
+  y += 3.2;
+
+  // ==================== 2. COMPACT SUMMARY RIBBON ====================
+  doc.setFillColor(...BG_CARD);
+  doc.setDrawColor(...BORDER);
+  doc.setLineWidth(0.22);
+  doc.roundedRect(margin, y, contentW, 8.2, 1.5, 1.5, "FD");
+
+  const summaryRibbon = [
+    { lbl: "Kekayaan Bersih", val: formatCompactRp(liq.asetBersih), col: INK_BLACK },
+    { lbl: "Kas Bersih", val: formatCompactRp(liq.cashBersih), col: liq.cashBersih >= 0 ? C_EMERALD : C_RED },
+    { lbl: "Savings Rate", val: `${cf.savingsRate}%`, col: cf.savingsRate >= 20 ? C_EMERALD : INK_BLACK },
     {
-      lbl: bs.masterCapActive ? `CAP.${bs.spendCapPct}%` : "CONSUMP",
-      val: bs.masterCapActive
-        ? `${Math.round(bs.masterUsedPct)}% ${bs.masterStatus}`
-        : formatCompactRp(cf.konsumsiExpense),
-      col: bs.masterStatus === "OVER" ? C_RED : bs.masterStatus === "WARN" ? C_GOLD : C_GREEN
+      lbl: bs.masterCapActive ? `Plafon ${bs.spendCapPct}%` : "Konsumsi",
+      val: bs.masterCapActive ? `${Math.round(bs.masterUsedPct)}% Terpakai` : formatCompactRp(cf.konsumsiExpense),
+      col: bs.masterStatus === "OVER" ? C_RED : bs.masterStatus === "WARN" ? C_AMBER : C_EMERALD
     },
     {
-      lbl: "PORT.PNL",
+      lbl: "Return Portofolio",
       val: `${port.totalUnrealized >= 0 ? "+" : ""}${port.pctTotal}%`,
-      col: port.totalUnrealized >= 0 ? C_GREEN : C_RED
+      col: port.totalUnrealized >= 0 ? C_EMERALD : C_RED
     },
     {
       lbl: "XIRR",
-      val: recap.latestXirr !== null ? `${recap.latestXirr >= 0 ? "+" : ""}${recap.latestXirr.toFixed(1)}%` : "N/A",
-      col: recap.latestXirr !== null && recap.latestXirr >= 0 ? C_CYAN : C_SILVER
+      val: recap.latestXirr !== null ? `${recap.latestXirr >= 0 ? "+" : ""}${recap.latestXirr.toFixed(1)}%` : "-",
+      col: recap.latestXirr !== null && recap.latestXirr >= 0 ? C_EMERALD : INK_BODY
     }
   ];
 
-  let txPos = margin;
-  const stepX = contentW / tickerItems.length;
-  tickerItems.forEach((tk, i) => {
-    const cx = txPos + i * stepX;
-    setMono(C_MUTED, 6.1, "bold");
-    doc.text(tk.lbl, cx, 14.5);
-    setMono(tk.col, 6.5, "bold");
-    doc.text(tk.val, cx + 13.5, 14.5);
-    if (i < tickerItems.length - 1) {
-      setMono(BORDER, 6.5, "normal");
-      doc.text("|", cx + stepX - 2, 14.5);
+  const ribStep = contentW / summaryRibbon.length;
+  summaryRibbon.forEach((it, idx) => {
+    const cx = margin + 3.0 + idx * ribStep;
+    setSans(INK_MUTED, 5.9, "normal");
+    doc.text(it.lbl, cx, y + 3.2);
+    setSans(it.col, 7.2, "bold");
+    doc.text(it.val, cx, y + 6.5);
+    if (idx < summaryRibbon.length - 1) {
+      const divX = margin + (idx + 1) * ribStep - 1.5;
+      doc.setDrawColor(...BORDER);
+      doc.setLineWidth(0.2);
+      doc.line(divX, y + 1.8, divX, y + 6.4);
     }
   });
 
-  // ==================== 3. ROW 1: 4 KPI MONITOR TILES (19..46mm) ====================
-  const kpiY = 19.2;
-  const kpiH = 26.5;
-  const kpiGap = 2.6;
-  const kpiW = (contentW - kpiGap * 3) / 4; // 46.05mm each
+  y += 11.2;
 
-  // TILE 1: NET WEALTH
+  // ==================== 3. ROW 1: 4 COMPACT KPI CARDS ====================
+  const kpiH = 27.5;
+  const kpiGap = 2.8;
+  const kpiW = (contentW - kpiGap * 3) / 4;
+
+  // KPI 1: NET WEALTH
   const x1 = margin;
-  drawPanel(x1, kpiY, kpiW, kpiH, "01 NET WEALTH", "WLTH");
+  drawCard(x1, y, kpiW, kpiH, "Kekayaan Bersih");
   const nwStr = formatRpWhole(liq.asetBersih);
-  setMono(C_AMBER, kpiFontSize(nwStr), "bold");
-  doc.text(nwStr, x1 + 2.4, kpiY + 12.2);
+  setSans(INK_BLACK, kpiFontSize(nwStr), "bold");
+  doc.text(nwStr, x1 + 3.0, y + 13.5);
 
-  // Allocation bar inside Tile 1
-  const barW1 = kpiW - 4.8;
-  const barY1 = kpiY + 14.8;
+  const barW1 = kpiW - 6.0;
+  const barY1 = y + 16.2;
   doc.setFillColor(...TRACK);
-  doc.rect(x1 + 2.4, barY1, barW1, 2.2, "F");
+  doc.roundedRect(x1 + 3.0, barY1, barW1, 2.0, 0.8, 0.8, "F");
   const wKas = (Math.max(0, liq.alloc.kasPct) / 100) * barW1;
   const wStk = (Math.max(0, liq.alloc.stockPct) / 100) * barW1;
   const wDef = Math.max(0, barW1 - wKas - wStk);
-  if (wKas > 0) { doc.setFillColor(...C_GREEN); doc.rect(x1 + 2.4, barY1, wKas, 2.2, "F"); }
-  if (wStk > 0) { doc.setFillColor(...C_AMBER); doc.rect(x1 + 2.4 + wKas, barY1, wStk, 2.2, "F"); }
-  if (wDef > 0) { doc.setFillColor(...C_CYAN); doc.rect(x1 + 2.4 + wKas + wStk, barY1, wDef, 2.2, "F"); }
+  if (wKas > 0) { doc.setFillColor(...C_EMERALD); doc.rect(x1 + 3.0, barY1, wKas, 2.0, "F"); }
+  if (wStk > 0) { doc.setFillColor(...C_AMBER); doc.rect(x1 + 3.0 + wKas, barY1, wStk, 2.0, "F"); }
+  if (wDef > 0) { doc.setFillColor(...C_BLUE); doc.rect(x1 + 3.0 + wKas + wStk, barY1, wDef, 2.0, "F"); }
 
-  setMono(C_SILVER, 5.9, "normal");
+  setSans(INK_BODY, 6.2, "normal");
   doc.text(
-    `KAS ${liq.alloc.kasPct.toFixed(0)}%  EQ ${liq.alloc.stockPct.toFixed(0)}%  DEF ${liq.alloc.defPct.toFixed(0)}%`,
-    x1 + 2.4,
-    kpiY + 20.6
+    `Kas ${liq.alloc.kasPct.toFixed(0)}% · Saham ${liq.alloc.stockPct.toFixed(0)}% · Def ${liq.alloc.defPct.toFixed(0)}%`,
+    x1 + 3.0,
+    y + 21.5
   );
-  setMono(C_MUTED, 5.8, "normal");
-  doc.text(`INV: ${formatCompactRp(port.totalAset)}`, x1 + 2.4, kpiY + 24.4);
+  setSans(INK_MUTED, 6.1, "normal");
+  doc.text(`Total Investasi: ${formatCompactRp(port.totalAset)}`, x1 + 3.0, y + 25.0);
 
-  // TILE 2: LIQUIDITY
+  // KPI 2: LIQUIDITY
   const x2 = x1 + kpiW + kpiGap;
-  drawPanel(x2, kpiY, kpiW, kpiH, "02 LIQUIDITY", "CASH");
+  drawCard(x2, y, kpiW, kpiH, "Kas & Likuiditas");
   const cbStr = formatRpWhole(liq.cashBersih);
-  setMono(liq.cashBersih >= 0 ? C_GREEN : C_RED, kpiFontSize(cbStr), "bold");
-  doc.text(cbStr, x2 + 2.4, kpiY + 12.2);
-  setMono(C_MUTED, 6.0, "normal");
-  doc.text("BCA", x2 + 2.4, kpiY + 17.2);
-  setMono(C_WHITE, 6.2, "bold");
-  doc.text(formatRpWhole(liq.saldoBca), x2 + kpiW - 2.4, kpiY + 17.2, { align: "right" });
-  setMono(C_MUTED, 6.0, "normal");
-  doc.text("RDN", x2 + 2.4, kpiY + 20.8);
-  setMono(C_CYAN, 6.2, "bold");
-  doc.text(formatRpWhole(liq.cashRdn), x2 + kpiW - 2.4, kpiY + 20.8, { align: "right" });
-  setMono(C_MUTED, 6.0, "normal");
-  doc.text("CC BILL", x2 + 2.4, kpiY + 24.4);
-  setMono(liq.tagihanCc > 0 ? C_RED : C_SILVER, 6.2, "bold");
-  doc.text(`-${formatRpWhole(liq.tagihanCc)}`, x2 + kpiW - 2.4, kpiY + 24.4, { align: "right" });
+  setSans(liq.cashBersih >= 0 ? C_EMERALD : C_RED, kpiFontSize(cbStr), "bold");
+  doc.text(cbStr, x2 + 3.0, y + 13.5);
+  setSans(INK_MUTED, 6.2, "normal");
+  doc.text("Rekening BCA", x2 + 3.0, y + 17.8);
+  setSans(INK_BLACK, 6.4, "bold");
+  doc.text(formatRpWhole(liq.saldoBca), x2 + kpiW - 3.0, y + 17.8, { align: "right" });
+  setSans(INK_MUTED, 6.2, "normal");
+  doc.text("Saldo RDN", x2 + 3.0, y + 21.4);
+  setSans(C_BLUE, 6.4, "bold");
+  doc.text(formatRpWhole(liq.cashRdn), x2 + kpiW - 3.0, y + 21.4, { align: "right" });
+  setSans(INK_MUTED, 6.2, "normal");
+  doc.text("Tagihan CC", x2 + 3.0, y + 25.0);
+  setSans(liq.tagihanCc > 0 ? C_RED : INK_BODY, 6.4, "bold");
+  doc.text(liq.tagihanCc > 0 ? `-${formatRpWhole(liq.tagihanCc)}` : "Rp 0", x2 + kpiW - 3.0, y + 25.0, {
+    align: "right"
+  });
 
-  // TILE 3: MONTHLY CASHFLOW
+  // KPI 3: CASHFLOW
   const x3 = x2 + kpiW + kpiGap;
-  drawPanel(x3, kpiY, kpiW, kpiH, "03 CASHFLOW", "FLOW");
+  drawCard(x3, y, kpiW, kpiH, "Arus Kas Bulan Ini");
   const ncStr = `${cf.netCashflow >= 0 ? "+" : "-"}${formatRpWhole(Math.abs(cf.netCashflow))}`;
-  setMono(cf.netCashflow >= 0 ? C_GREEN : C_RED, kpiFontSize(ncStr), "bold");
-  doc.text(ncStr, x3 + 2.4, kpiY + 12.2);
-  setMono(C_MUTED, 6.0, "normal");
-  doc.text("INFLOW", x3 + 2.4, kpiY + 17.2);
-  setMono(C_GREEN, 6.2, "bold");
-  doc.text(formatRpWhole(cf.income), x3 + kpiW - 2.4, kpiY + 17.2, { align: "right" });
-  setMono(C_MUTED, 6.0, "normal");
-  doc.text("CONSUMP", x3 + 2.4, kpiY + 20.8);
-  setMono(C_WHITE, 6.2, "bold");
-  doc.text(formatRpWhole(cf.konsumsiExpense), x3 + kpiW - 2.4, kpiY + 20.8, { align: "right" });
-  setMono(C_MUTED, 6.0, "normal");
-  doc.text("INV #42", x3 + 2.4, kpiY + 24.4);
-  setMono(C_CYAN, 6.2, "bold");
-  doc.text(formatRpWhole(cf.investOutflow), x3 + kpiW - 2.4, kpiY + 24.4, { align: "right" });
+  setSans(cf.netCashflow >= 0 ? C_EMERALD : C_RED, kpiFontSize(ncStr), "bold");
+  doc.text(ncStr, x3 + 3.0, y + 13.5);
+  setSans(INK_MUTED, 6.2, "normal");
+  doc.text("Pemasukan", x3 + 3.0, y + 17.8);
+  setSans(C_EMERALD, 6.4, "bold");
+  doc.text(formatRpWhole(cf.income), x3 + kpiW - 3.0, y + 17.8, { align: "right" });
+  setSans(INK_MUTED, 6.2, "normal");
+  doc.text("Konsumsi", x3 + 3.0, y + 21.4);
+  setSans(INK_BLACK, 6.4, "bold");
+  doc.text(formatRpWhole(cf.konsumsiExpense), x3 + kpiW - 3.0, y + 21.4, { align: "right" });
+  setSans(INK_MUTED, 6.2, "normal");
+  doc.text("Alokasi Investasi", x3 + 3.0, y + 25.0);
+  setSans(C_BLUE, 6.4, "bold");
+  doc.text(formatRpWhole(cf.investOutflow), x3 + kpiW - 3.0, y + 25.0, { align: "right" });
 
-  // TILE 4: MASTER BUDGET CAP
+  // KPI 4: MASTER CAP
   const x4 = x3 + kpiW + kpiGap;
-  drawPanel(x4, kpiY, kpiW, kpiH, "04 MASTER CAP", "BDGT");
+  drawCard(x4, y, kpiW, kpiH, "Plafon Konsumsi");
   if (bs.masterCapActive) {
-    const capCol = bs.masterStatus === "OVER" ? C_RED : bs.masterStatus === "WARN" ? C_GOLD : C_GREEN;
-    setMono(capCol, 10.5, "bold");
-    doc.text(`${Math.round(bs.masterUsedPct)}% USED`, x4 + 2.4, kpiY + 12.2);
-    setMono(C_MUTED, 5.9, "normal");
-    doc.text(`CAP ${bs.spendCapPct}%`, x4 + 2.4, kpiY + 17.2);
-    setMono(C_AMBER, 6.2, "bold");
-    doc.text(formatRpWhole(bs.masterConsumptionCap), x4 + kpiW - 2.4, kpiY + 17.2, { align: "right" });
-    setMono(C_MUTED, 5.9, "normal");
-    doc.text(bs.masterRemaining >= 0 ? "REMAIN" : "BREACH", x4 + 2.4, kpiY + 20.8);
-    setMono(capCol, 6.2, "bold");
+    const capCol = bs.masterStatus === "OVER" ? C_RED : bs.masterStatus === "WARN" ? C_AMBER : C_EMERALD;
+    setSans(capCol, 10.6, "bold");
+    doc.text(`${Math.round(bs.masterUsedPct)}% Terpakai`, x4 + 3.0, y + 13.5);
+    setSans(INK_MUTED, 6.2, "normal");
+    doc.text(`Batas ${bs.spendCapPct}%`, x4 + 3.0, y + 17.8);
+    setSans(INK_BLACK, 6.4, "bold");
+    doc.text(formatRpWhole(bs.masterConsumptionCap), x4 + kpiW - 3.0, y + 17.8, { align: "right" });
+    setSans(INK_MUTED, 6.2, "normal");
+    doc.text(bs.masterRemaining >= 0 ? "Sisa Plafon" : "Melewati", x4 + 3.0, y + 21.4);
+    setSans(capCol, 6.4, "bold");
     doc.text(
       `${bs.masterRemaining >= 0 ? "+" : "-"}${formatRpWhole(Math.abs(bs.masterRemaining))}`,
-      x4 + kpiW - 2.4,
-      kpiY + 20.8,
+      x4 + kpiW - 3.0,
+      y + 21.4,
       { align: "right" }
     );
-    setMono(C_MUTED, 5.8, "normal");
-    doc.text(`BASE ${formatMonthLabel(bs.prevMonthKey).toUpperCase()}`, x4 + 2.4, kpiY + 24.4);
-    setMono(C_SILVER, 6.0, "normal");
-    doc.text(formatCompactRp(bs.incomeBasis), x4 + kpiW - 2.4, kpiY + 24.4, { align: "right" });
+    setSans(INK_MUTED, 6.0, "normal");
+    doc.text(`Basis ${formatMonthLabel(bs.prevMonthKey)}`, x4 + 3.0, y + 25.0);
+    setSans(INK_BODY, 6.2, "normal");
+    doc.text(formatCompactRp(bs.incomeBasis), x4 + kpiW - 3.0, y + 25.0, { align: "right" });
   } else {
-    setMono(C_SILVER, 9.5, "bold");
-    doc.text(`${formatCompactRp(bs.dailyVariableBurn)}/D`, x4 + 2.4, kpiY + 12.2);
-    setMono(C_MUTED, 5.9, "normal");
-    doc.text("PROJ END", x4 + 2.4, kpiY + 17.2);
-    setMono(C_WHITE, 6.2, "bold");
-    doc.text(formatRpWhole(bs.projectedMonthEndExpense), x4 + kpiW - 2.4, kpiY + 17.2, { align: "right" });
-    setMono(C_MUTED, 5.9, "normal");
-    doc.text("TRX CNT", x4 + 2.4, kpiY + 20.8);
-    setMono(C_WHITE, 6.2, "bold");
-    doc.text(`${cf.txCount} TRX`, x4 + kpiW - 2.4, kpiY + 20.8, { align: "right" });
-    setMono(C_MUTED, 5.8, "normal");
-    doc.text("PREV INC: Rp 0 (WAIT)", x4 + 2.4, kpiY + 24.4);
+    setSans(INK_BLACK, 9.8, "bold");
+    doc.text(`${formatCompactRp(bs.dailyVariableBurn)}/hr`, x4 + 3.0, y + 13.5);
+    setSans(INK_MUTED, 6.2, "normal");
+    doc.text("Proyeksi Akhir", x4 + 3.0, y + 17.8);
+    setSans(INK_BLACK, 6.4, "bold");
+    doc.text(formatRpWhole(bs.projectedMonthEndExpense), x4 + kpiW - 3.0, y + 17.8, { align: "right" });
+    setSans(INK_MUTED, 6.2, "normal");
+    doc.text("Transaksi", x4 + 3.0, y + 21.4);
+    setSans(INK_BLACK, 6.4, "bold");
+    doc.text(`${cf.txCount} trx`, x4 + kpiW - 3.0, y + 21.4, { align: "right" });
+    setSans(INK_MUTED, 6.0, "normal");
+    doc.text("Belum ada basis bulan lalu", x4 + 3.0, y + 25.0);
   }
 
-  // ==================== 4. ROW 2: 2-COLUMN ANALYTICS (48.5..119mm) ====================
-  const r2Y = 48.5;
-  const r2H = 70.5;
-  const colGap = 3.0;
-  const colW = (contentW - colGap) / 2; // 94.5mm each
+  y += kpiH + 3.2;
+
+  // ==================== 4. ROW 2: DYNAMIC 2-COLUMN ANALYTICS ====================
+  const colGap = 3.2;
+  const colW = (contentW - colGap) / 2;
+  const topCats = (cf.topCategories || []).slice(0, 6);
+  const subList = (bs.allBudgetedItems || []).slice(0, 4);
+
+  // Measure dynamic height cleanly so neither column has wasted blank voids
+  const leftNeededH =
+    15.5 + (topCats.length > 0 ? topCats.length * 8.2 : 10);
+  const rightNeededH =
+    11.0 +
+    (bs.masterCapActive ? 14.0 : 0) +
+    10.0 +
+    (subList.length > 0 ? 5.5 + subList.length * 5.0 : 5.5) +
+    (bs.unbudgetedConsumption > 0 ? 6.5 : 1.5);
+  const r2H = Math.max(40, Math.max(leftNeededH, rightNeededH));
 
   // LEFT PANEL: SPEND BREAKDOWN
   const lx = margin;
-  drawPanel(lx, r2Y, colW, r2H, "SPEND BREAKDOWN (NON-INVEST)", "SPND <GO>");
-
-  let cy = r2Y + 10.2;
   const momStr =
     cf.momKonsumsiPct !== null
-      ? `MoM ${cf.momKonsumsiPct >= 0 ? "+" : ""}${cf.momKonsumsiPct}%`
-      : "MoM N/A";
-  setMono(C_MUTED, 6.2, "normal");
-  doc.text(`TOTAL CONSUMPTION: ${formatRpWhole(cf.konsumsiExpense)}`, lx + 2.6, cy);
-  setMono(
-    cf.momKonsumsiPct !== null && cf.momKonsumsiPct > 10 ? C_RED : C_CYAN,
-    6.2,
-    "bold"
-  );
-  doc.text(momStr, lx + colW - 2.6, cy, { align: "right" });
-  hLine(lx + 2.4, cy + 1.8, lx + colW - 2.4);
-  cy += 6.2;
+      ? `vs bln lalu ${cf.momKonsumsiPct >= 0 ? "+" : ""}${cf.momKonsumsiPct}%`
+      : "Perbandingan bln lalu -";
+  drawCard(lx, y, colW, r2H, "Rincian Pengeluaran (Non-Invest)", momStr);
 
-  const topCats = cf.topCategories || [];
+  let cy = y + 12.2;
+  setSans(INK_MUTED, 6.4, "normal");
+  doc.text(`Total Konsumsi: ${formatRpWhole(cf.konsumsiExpense)}`, lx + 3.0, cy);
+  setSans(INK_MUTED, 6.2, "normal");
+  doc.text(`${cf.txCount} transaksi tercatat`, lx + colW - 3.0, cy, { align: "right" });
+  cy += 4.6;
+
   if (topCats.length === 0) {
-    setMono(C_MUTED, 6.8, "normal");
-    doc.text("NO CONSUMPTION RECORDS IN PERIOD.", lx + 2.6, cy + 4);
+    setSans(INK_MUTED, 7.2, "normal");
+    doc.text("Belum ada catatan pengeluaran konsumsi pada periode ini.", lx + 3.0, cy + 2);
   } else {
     const maxCatTotal = Math.max(...topCats.map((c) => c.total), 1);
     topCats.forEach((cat, idx) => {
-      const barMaxW = colW - 5.2;
-      setMono(idx === 0 ? C_AMBER : C_WHITE, 6.8, "bold");
-      doc.text(trunc(cat.name.toUpperCase(), 24), lx + 2.6, cy);
-      setMono(C_MUTED, 6.1, "normal");
+      const barMaxW = colW - 6.0;
+      setSans(INK_BLACK, 7.0, idx === 0 ? "bold" : "normal");
+      doc.text(trunc(cat.name, 24), lx + 3.0, cy);
+      setSans(INK_MUTED, 6.3, "normal");
       doc.text(`${cat.count}x`, lx + 50, cy);
-      setMono(C_WHITE, 6.8, "bold");
-      doc.text(formatRpWhole(cat.total), lx + colW - 13, cy, { align: "right" });
-      setMono(idx === 0 ? C_AMBER : C_SILVER, 6.4, "bold");
-      doc.text(`${cat.pct.toFixed(0)}%`, lx + colW - 2.6, cy, { align: "right" });
+      setSans(INK_BLACK, 7.0, "bold");
+      doc.text(formatRpWhole(cat.total), lx + colW - 12.5, cy, { align: "right" });
+      setSans(idx === 0 ? C_AMBER : INK_MUTED, 6.5, "bold");
+      doc.text(`${cat.pct.toFixed(0)}%`, lx + colW - 3.0, cy, { align: "right" });
 
-      // Bar
       doc.setFillColor(...TRACK);
-      doc.rect(lx + 2.6, cy + 1.4, barMaxW, 2.0, "F");
-      const fillW = Math.max(1.2, (cat.total / maxCatTotal) * barMaxW);
-      doc.setFillColor(...(idx === 0 ? C_AMBER : idx === 1 ? C_GOLD : C_CYAN));
-      doc.rect(lx + 2.6, cy + 1.4, fillW, 2.0, "F");
+      doc.roundedRect(lx + 3.0, cy + 1.3, barMaxW, 1.8, 0.6, 0.6, "F");
+      const fillW = Math.max(1.5, (cat.total / maxCatTotal) * barMaxW);
+      doc.setFillColor(...(idx === 0 ? C_EMERALD : idx === 1 ? C_BLUE : [148, 163, 184]));
+      doc.roundedRect(lx + 3.0, cy + 1.3, fillW, 1.8, 0.6, 0.6, "F");
 
-      cy += 9.1;
+      cy += 8.0;
     });
   }
 
-  // RIGHT PANEL: MASTER BUDGET & SUB-LIMIT MONITOR
+  // RIGHT PANEL: BUDGET & BURN MONITOR
   const rx = lx + colW + colGap;
-  drawPanel(rx, r2Y, colW, r2H, "BUDGET & BURN MONITOR", "BDGT <GO>");
+  drawCard(rx, y, colW, r2H, "Kontrol Plafon & Laju Harian");
 
-  let by = r2Y + 10.2;
+  let by = y + 12.2;
+  const bW = colW - 6.0;
   if (bs.masterCapActive) {
-    const mCol = bs.masterStatus === "OVER" ? C_RED : bs.masterStatus === "WARN" ? C_GOLD : C_GREEN;
-    setMono(C_AMBER, 6.4, "bold");
-    doc.text(`MASTER CAP (${bs.spendCapPct}% PREV INC)`, rx + 2.6, by);
-    setMono(mCol, 6.6, "bold");
+    const mCol = bs.masterStatus === "OVER" ? C_RED : bs.masterStatus === "WARN" ? C_AMBER : C_EMERALD;
+    setSans(INK_BODY, 6.5, "bold");
+    doc.text(`Plafon Konsumsi (${bs.spendCapPct}%)`, rx + 3.0, by);
+    setSans(mCol, 6.6, "bold");
     doc.text(
       `${formatCompactRp(bs.monthConsumptionSpent)} / ${formatCompactRp(bs.masterConsumptionCap)} (${Math.round(bs.masterUsedPct)}%)`,
-      rx + colW - 2.6,
+      rx + colW - 3.0,
       by,
       { align: "right" }
     );
-    const bW = colW - 5.2;
     doc.setFillColor(...TRACK);
-    doc.rect(rx + 2.6, by + 1.5, bW, 2.6, "F");
+    doc.roundedRect(rx + 3.0, by + 1.4, bW, 2.2, 0.7, 0.7, "F");
     doc.setFillColor(...mCol);
-    doc.rect(rx + 2.6, by + 1.5, Math.min(bW, (bs.masterUsedPct / 100) * bW), 2.6, "F");
-    by += 7.2;
+    doc.roundedRect(rx + 3.0, by + 1.4, Math.min(bW, (bs.masterUsedPct / 100) * bW), 2.2, 0.7, 0.7, "F");
+    by += 6.8;
 
-    // Target Invest 20% mini-gauge
-    const invCol = bs.investProgressPct >= 100 ? C_GREEN : C_CYAN;
-    setMono(C_CYAN, 6.2, "bold");
-    doc.text(`INVEST TARGET (${bs.investTargetPct}%)`, rx + 2.6, by);
-    setMono(invCol, 6.3, "bold");
+    const invCol = bs.investProgressPct >= 100 ? C_EMERALD : C_BLUE;
+    setSans(INK_BODY, 6.5, "bold");
+    doc.text(`Target Investasi (${bs.investTargetPct}%)`, rx + 3.0, by);
+    setSans(invCol, 6.6, "bold");
     doc.text(
       `${formatCompactRp(bs.investOutflow)} / ${formatCompactRp(bs.investTargetAmount)} (${Math.round(bs.investProgressPct)}%)`,
-      rx + colW - 2.6,
+      rx + colW - 3.0,
       by,
       { align: "right" }
     );
     doc.setFillColor(...TRACK);
-    doc.rect(rx + 2.6, by + 1.4, bW, 1.8, "F");
+    doc.roundedRect(rx + 3.0, by + 1.4, bW, 1.8, 0.6, 0.6, "F");
     doc.setFillColor(...invCol);
-    doc.rect(rx + 2.6, by + 1.4, Math.min(bW, (bs.investProgressPct / 100) * bW), 1.8, "F");
-    by += 6.2;
+    doc.roundedRect(rx + 3.0, by + 1.4, Math.min(bW, (bs.investProgressPct / 100) * bW), 1.8, 0.6, 0.6, "F");
+    by += 6.4;
   }
 
-  // Pace strip inside right panel
-  doc.setFillColor(...BG_PANEL_ALT);
-  doc.rect(rx + 2.4, by - 2.4, colW - 4.8, 7.6, "F");
-  setMono(C_MUTED, 5.9, "normal");
-  doc.text(bs.isCurrentMonth ? `SAFE/DAY (${bs.daysRemaining}D)` : "DAILY BURN", rx + 4, by + 0.5);
-  setMono(bs.isOverSafePool ? C_RED : C_GREEN, 6.8, "bold");
+  // Pace box
+  doc.setFillColor(...BG_CARD);
+  doc.setDrawColor(...BORDER);
+  doc.setLineWidth(0.2);
+  doc.roundedRect(rx + 3.0, by - 1.8, bW, 8.2, 1.2, 1.2, "FD");
+  setSans(INK_MUTED, 6.0, "normal");
+  doc.text(bs.isCurrentMonth ? `Batas Aman/Hari (${bs.daysRemaining} hari lagi)` : "Rata-rata Harian", rx + 5.0, by + 1.2);
+  setSans(bs.isOverSafePool ? C_RED : C_EMERALD, 7.2, "bold");
   doc.text(
     bs.hasAnyBudget && bs.isCurrentMonth
       ? bs.isOverSafePool
-        ? `OVER ${formatCompactRp(Math.abs(bs.safePoolRemaining))}`
-        : `${formatRpWhole(bs.safeToSpendDaily)}`
-      : `${formatRpWhole(bs.dailyVariableBurn)}/hr`,
-    rx + 4,
-    by + 3.8
+        ? `Lewat ${formatCompactRp(Math.abs(bs.safePoolRemaining))}`
+        : `${formatRpWhole(bs.safeToSpendDaily)} / hari`
+      : `${formatRpWhole(bs.dailyVariableBurn)} / hari`,
+    rx + 5.0,
+    by + 4.8
   );
 
-  setMono(C_MUTED, 5.9, "normal");
-  doc.text(bs.isPastMonth ? "ACTUAL CONSUMP" : "EST MONTH-END", rx + colW * 0.52, by + 0.5);
-  setMono(C_WHITE, 6.8, "bold");
-  doc.text(formatCompactRp(bs.projectedMonthEndExpense), rx + colW * 0.52, by + 3.8);
+  setSans(INK_MUTED, 6.0, "normal");
+  doc.text(bs.isPastMonth ? "Realisasi Konsumsi" : "Proyeksi Akhir Bulan", rx + colW * 0.54, by + 1.2);
+  setSans(INK_BLACK, 7.2, "bold");
+  doc.text(formatCompactRp(bs.projectedMonthEndExpense), rx + colW * 0.54, by + 4.8);
   if (bs.projectedVsBudget !== null) {
-    setMono(bs.projectedVsBudget >= 0 ? C_GREEN : C_RED, 6.2, "bold");
+    setSans(bs.projectedVsBudget >= 0 ? C_EMERALD : C_RED, 6.5, "bold");
     doc.text(
-      `${bs.projectedVsBudget >= 0 ? "+" : "-"}${formatCompactRp(Math.abs(bs.projectedVsBudget))}`,
-      rx + colW - 3.6,
-      by + 3.8,
+      `${bs.projectedVsBudget >= 0 ? "Sisa " : "Lebih "}${formatCompactRp(Math.abs(bs.projectedVsBudget))}`,
+      rx + colW - 4.6,
+      by + 4.8,
       { align: "right" }
     );
   }
-  by += 9.4;
+  by += 9.8;
 
-  // Sub-limit category list (up to 4 items + flexible pool row)
-  const subList = (bs.allBudgetedItems || []).slice(0, 4);
   if (subList.length > 0) {
-    setMono(C_MUTED, 5.9, "bold");
-    doc.text("SUB-LIMIT CATEGORY", rx + 2.6, by);
-    doc.text("ACTUAL / LIMIT", rx + colW - 14.5, by, { align: "right" });
-    doc.text("STS", rx + colW - 2.6, by, { align: "right" });
-    hLine(rx + 2.4, by + 1.3, rx + colW - 2.4);
-    by += 4.6;
+    setSans(INK_MUTED, 6.0, "bold");
+    doc.text("Sub-Limit Kategori", rx + 3.0, by);
+    doc.text("Terpakai / Batas", rx + colW - 15.0, by, { align: "right" });
+    doc.text("Status", rx + colW - 3.0, by, { align: "right" });
+    hLine(rx + 3.0, by + 1.2, rx + colW - 3.0, BORDER, 0.2);
+    by += 4.4;
 
     subList.forEach((it) => {
-      if (by > r2Y + r2H - 9) return;
-      const stCol = it.status === "OVER" ? C_RED : it.status === "WARN" ? C_GOLD : C_GREEN;
-      setMono(C_WHITE, 6.4, "normal");
-      doc.text(trunc(it.name.toUpperCase(), 20), rx + 2.6, by);
-      setMono(C_SILVER, 6.2, "normal");
+      if (by > y + r2H - 7) return;
+      const stCol = it.status === "OVER" ? C_RED : it.status === "WARN" ? C_AMBER : C_EMERALD;
+      setSans(INK_BLACK, 6.6, "normal");
+      doc.text(trunc(it.name, 20), rx + 3.0, by);
+      setSans(INK_BODY, 6.4, "normal");
       doc.text(
         `${formatCompactRp(it.spent)} / ${formatCompactRp(it.budget)}`,
-        rx + colW - 14.5,
+        rx + colW - 15.0,
         by,
         { align: "right" }
       );
-      setMono(stCol, 6.2, "bold");
-      doc.text(`[${it.status}]`, rx + colW - 2.6, by, { align: "right" });
-      by += 5.2;
+      setSans(stCol, 6.4, "bold");
+      doc.text(it.status, rx + colW - 3.0, by, { align: "right" });
+      by += 4.8;
     });
   } else {
-    setMono(C_MUTED, 6.3, "normal");
-    doc.text("NO CATEGORY SUB-LIMITS CONFIGURED.", rx + 2.6, by + 2);
-    by += 6.5;
+    setSans(INK_MUTED, 6.4, "normal");
+    const noSubLines = doc.splitTextToSize(
+      "Belum ada sub-limit per kategori — konsumsi mengacu ke plafon utama.",
+      bW
+    );
+    doc.text(noSubLines, rx + 3.0, by + 0.5);
   }
 
-  // Unbudgeted / Flexible spending footer inside right panel
-  if (bs.unbudgetedConsumption > 0 && by <= r2Y + r2H - 3) {
-    hLine(rx + 2.4, r2Y + r2H - 6.8, rx + colW - 2.4);
-    setMono(C_MUTED, 6.0, "normal");
+  if (bs.unbudgetedConsumption > 0) {
+    hLine(rx + 3.0, y + r2H - 6.8, rx + colW - 3.0, BORDER, 0.2);
+    setSans(INK_MUTED, 6.3, "normal");
     doc.text(
-      `FLEX / UNBUDGETED (${(bs.unbudgetedConsumptionItems || []).length} CAT)`,
-      rx + 2.6,
-      r2Y + r2H - 2.8
+      `Pengeluaran Fleksibel (${(bs.unbudgetedConsumptionItems || []).length} kategori)`,
+      rx + 3.0,
+      y + r2H - 2.6
     );
-    setMono(C_GOLD, 6.3, "bold");
-    doc.text(formatRpWhole(bs.unbudgetedConsumption), rx + colW - 2.6, r2Y + r2H - 2.8, {
+    setSans(INK_BLACK, 6.6, "bold");
+    doc.text(formatRpWhole(bs.unbudgetedConsumption), rx + colW - 3.0, y + r2H - 2.6, {
       align: "right"
     });
   }
 
-  // ==================== 5. ROW 3: PORTFOLIO & RISK TERMINAL (121.5..217mm) ====================
-  const r3Y = 121.5;
-  const r3H = 95.5;
-  drawPanel(
-    margin,
-    r3Y,
-    contentW,
-    r3H,
-    `EQUITY & DEFENSIVE HOLDINGS  [${String(port.periodLabel || "-").toUpperCase()}]`,
-    "PORT <GO>"
-  );
+  y += r2H + 3.2;
 
-  // Portfolio Summary Metrics Strip
-  const psY = r3Y + 9.6;
-  const pMetrics = [
-    { lbl: "TOTAL PORT", val: formatRpWhole(port.totalAset), col: C_AMBER },
-    { lbl: "STOCKS", val: `${formatCompactRp(port.stockAset)} (${port.stockCount})`, col: C_WHITE },
-    { lbl: "DEFENSIVE", val: `${formatCompactRp(port.defensiveAset)} (${recap.rulesEval ? recap.rulesEval.defensivePct.toFixed(0) : 0}%)`, col: C_CYAN },
-    {
-      lbl: "UNREAL P&L",
-      val: `${port.totalUnrealized >= 0 ? "+" : "-"}${formatCompactRp(Math.abs(port.totalUnrealized))} (${port.pctTotal}%)`,
-      col: port.totalUnrealized >= 0 ? C_GREEN : C_RED
-    },
-    {
-      lbl: "TOP-3 CONC",
-      val: recap.rulesEval ? `${recap.rulesEval.top3Pct.toFixed(1)}% / 65%` : "-",
-      col: recap.rulesEval && recap.rulesEval.top3Pct > 65 ? C_RED : C_GREEN
-    }
-  ];
-  const pmW = (contentW - 5.2) / pMetrics.length;
-  pMetrics.forEach((m, i) => {
-    const mx = margin + 2.6 + i * pmW;
-    setMono(C_MUTED, 5.8, "bold");
-    doc.text(m.lbl, mx, psY);
-    setMono(m.col, 6.8, "bold");
-    doc.text(m.val, mx, psY + 3.6);
-  });
-  hLine(margin + 2.4, psY + 5.6, pageW - margin - 2.4, BORDER, 0.25);
-
-  // Holdings Data Grid Header
-  let hy = psY + 9.4;
-  const cX = {
-    sym: margin + 2.6,
-    qty: margin + 40,
-    avg: margin + 61,
-    last: margin + 82,
-    mkt: margin + 114,
-    pnl: margin + 135,
-    wgt: margin + 151,
-    sig: margin + 156
-  };
-
-  doc.setFillColor(...BG_PANEL_ALT);
-  doc.rect(margin + 1.5, hy - 3.3, contentW - 3.0, 4.8, "F");
-  setMono(C_AMBER, 6.1, "bold");
-  doc.text("TICKER / ASSET", cX.sym, hy);
-  doc.text("LOT/UNIT", cX.qty, hy, { align: "right" });
-  doc.text("AVG", cX.avg, hy, { align: "right" });
-  doc.text("LAST", cX.last, hy, { align: "right" });
-  doc.text("MKT VALUE", cX.mkt, hy, { align: "right" });
-  doc.text("P&L %", cX.pnl, hy, { align: "right" });
-  doc.text("WGT", cX.wgt, hy, { align: "right" });
-  doc.text("SIGNAL / NOTE", cX.sig, hy);
-  hy += 5.0;
-
+  // ==================== 5. ROW 3: PORTFOLIO HOLDINGS (DYNAMIC HEIGHT) ====================
   const signalBySymbol = {};
   (recap.rulesEval?.holdingSignals || []).forEach((s) => {
     signalBySymbol[s.symbol] = s;
   });
 
-  // Combine top stocks + top mutual funds (up to 9 rows total)
   const stockList = (port.topHoldings || []).slice(0, 7).map((h) => ({
     kind: "STOCK",
     label: h.symbol,
-    qtyStr: Math.round((Number(h.qty) || 0) / 100).toLocaleString("en-US") + "L",
-    avgStr: Math.round(Number(h.avg_price) || 0).toLocaleString("en-US"),
-    lastStr: Math.round(Number(h.last_price) || 0).toLocaleString("en-US"),
+    qtyStr: fmtIdNum((Number(h.qty) || 0) / 100) + " Lot",
+    avgStr: fmtIdNum(h.avg_price),
+    lastStr: fmtIdNum(h.last_price),
     mktVal: Number(h.market_value) || 0,
     pnlPct: Number(h.unrealized_pct) || 0,
     weightPct: port.totalAset > 0 ? ((Number(h.market_value) || 0) / port.totalAset) * 100 : 0,
@@ -830,46 +777,111 @@ export function downloadMonthlyRecapPdf(recap) {
 
   const fundList = (port.topFunds || []).slice(0, 2).map((f) => ({
     kind: "FUND",
-    label: trunc(String(f.symbol || "").replace(/^RD:/i, "RD "), 14),
-    qtyStr: Number(f.qty || 0).toFixed(1) + "U",
-    avgStr: Math.round(Number(f.avg_price) || 0).toLocaleString("en-US"),
-    lastStr: Math.round(Number(f.last_price) || 0).toLocaleString("en-US"),
+    label: trunc(String(f.symbol || "").replace(/^RD:/i, "RD "), 16),
+    qtyStr: Number(f.qty || 0).toFixed(1) + " Unit",
+    avgStr: fmtIdNum(f.avg_price),
+    lastStr: fmtIdNum(f.last_price),
     mktVal: Number(f.market_value) || 0,
     pnlPct: Number(f.unrealized_pct) || 0,
     weightPct: port.totalAset > 0 ? ((Number(f.market_value) || 0) / port.totalAset) * 100 : 0,
-    sig: { status: "OK", badge: "DEFENSIVE", action: "Bantalan defensif" }
+    sig: { status: "OK", badge: "DEFENSIF" }
   }));
 
   const tableRows = [...stockList, ...fundList];
+  const rowH = 5.6;
+  const rowsBodyH = tableRows.length > 0 ? tableRows.length * rowH + 2.0 : 10.0;
+  const r3H = 29.5 + rowsBodyH;
+
+  drawCard(
+    margin,
+    y,
+    contentW,
+    r3H,
+    "Portofolio Investasi & Evaluasi Risiko",
+    `Periode: ${port.periodLabel || "-"}`
+  );
+
+  const psY = y + 12.2;
+  const pMetrics = [
+    { lbl: "Total Portofolio", val: formatRpWhole(port.totalAset), col: INK_BLACK },
+    { lbl: "Saham Aktif", val: `${formatCompactRp(port.stockAset)} (${port.stockCount})`, col: INK_BLACK },
+    {
+      lbl: "Aset Defensif",
+      val: `${formatCompactRp(port.defensiveAset)} (${recap.rulesEval ? recap.rulesEval.defensivePct.toFixed(0) : 0}%)`,
+      col: C_BLUE
+    },
+    {
+      lbl: "Unrealized P&L",
+      val: `${port.totalUnrealized >= 0 ? "+" : "-"}${formatCompactRp(Math.abs(port.totalUnrealized))} (${port.pctTotal}%)`,
+      col: port.totalUnrealized >= 0 ? C_EMERALD : C_RED
+    },
+    {
+      lbl: "Konsentrasi Top-3",
+      val: recap.rulesEval ? `${recap.rulesEval.top3Pct.toFixed(1)}% / 65%` : "-",
+      col: recap.rulesEval && recap.rulesEval.top3Pct > 65 ? C_RED : C_EMERALD
+    }
+  ];
+  const pmW = (contentW - 6.0) / pMetrics.length;
+  pMetrics.forEach((m, i) => {
+    const mx = margin + 3.0 + i * pmW;
+    setSans(INK_MUTED, 6.0, "normal");
+    doc.text(m.lbl, mx, psY);
+    setSans(m.col, 7.2, "bold");
+    doc.text(m.val, mx, psY + 3.6);
+  });
+
+  // Table header
+  let hy = psY + 8.6;
+  const cX = {
+    sym: margin + 3.5,
+    qty: margin + 45,
+    avg: margin + 63,
+    last: margin + 81,
+    mkt: margin + 109,
+    pnl: margin + 127,
+    wgt: margin + 141,
+    sig: margin + 146
+  };
+
+  doc.setFillColor(...BG_SOFT);
+  doc.rect(margin + 2.2, hy - 3.3, contentW - 4.4, 4.8, "F");
+  setSans(INK_MUTED, 6.2, "bold");
+  doc.text("Aset / Ticker", cX.sym, hy);
+  doc.text("Lot / Unit", cX.qty, hy, { align: "right" });
+  doc.text("Avg", cX.avg, hy, { align: "right" });
+  doc.text("Harga", cX.last, hy, { align: "right" });
+  doc.text("Nilai Pasar", cX.mkt, hy, { align: "right" });
+  doc.text("P&L %", cX.pnl, hy, { align: "right" });
+  doc.text("Bobot", cX.wgt, hy, { align: "right" });
+  doc.text("Sinyal", cX.sig, hy);
+  hy += 4.9;
 
   if (tableRows.length === 0) {
-    setMono(C_MUTED, 6.8, "normal");
-    doc.text("NO PORTFOLIO HOLDINGS RECORDED FOR THIS PERIOD.", margin + 2.6, hy + 4);
+    setSans(INK_MUTED, 7.0, "normal");
+    doc.text("Belum ada data portofolio pada periode ini.", margin + 3.5, hy + 2.5);
   } else {
     tableRows.forEach((row, idx) => {
-      if (hy > r3Y + r3H - 11) return;
       if (idx % 2 === 1) {
-        doc.setFillColor(12, 16, 23);
-        doc.rect(margin + 1.5, hy - 3.6, contentW - 3.0, 5.4, "F");
+        doc.setFillColor(...BG_CARD);
+        doc.rect(margin + 2.2, hy - 3.6, contentW - 4.4, rowH, "F");
       }
-
-      setMono(row.kind === "STOCK" ? C_AMBER : C_CYAN, 6.7, "bold");
+      setSans(row.kind === "STOCK" ? INK_BLACK : C_BLUE, 7.0, "bold");
       doc.text(row.label, cX.sym, hy);
 
-      setMono(C_SILVER, 6.4, "normal");
+      setSans(INK_BODY, 6.7, "normal");
       doc.text(row.qtyStr, cX.qty, hy, { align: "right" });
       doc.text(row.avgStr, cX.avg, hy, { align: "right" });
       doc.text(row.lastStr, cX.last, hy, { align: "right" });
 
-      setMono(C_WHITE, 6.6, "bold");
+      setSans(INK_BLACK, 6.9, "bold");
       doc.text(formatRpWhole(row.mktVal), cX.mkt, hy, { align: "right" });
 
-      setMono(row.pnlPct >= 0 ? C_GREEN : C_RED, 6.6, "bold");
+      setSans(row.pnlPct >= 0 ? C_EMERALD : C_RED, 6.9, "bold");
       doc.text(`${row.pnlPct >= 0 ? "+" : ""}${row.pnlPct.toFixed(1)}%`, cX.pnl, hy, {
         align: "right"
       });
 
-      setMono(C_SILVER, 6.4, "normal");
+      setSans(INK_BODY, 6.7, "normal");
       doc.text(`${row.weightPct.toFixed(1)}%`, cX.wgt, hy, { align: "right" });
 
       const sig = row.sig;
@@ -877,89 +889,109 @@ export function downloadMonthlyRecapPdf(recap) {
         sig?.status === "DANGER"
           ? C_RED
           : sig?.status === "WARN"
-          ? C_GOLD
+          ? C_AMBER
           : sig?.status === "PROFIT"
-          ? C_GREEN
+          ? C_EMERALD
           : row.kind === "FUND"
-          ? C_CYAN
-          : C_SILVER;
-      setMono(sigCol, 6.2, "bold");
-      doc.text(trunc(sig ? `[${sig.badge}]` : "[HOLD]", 16), cX.sig, hy);
+          ? C_BLUE
+          : INK_MUTED;
+      setSans(sigCol, 6.5, "bold");
+      doc.text(trunc(sig ? sig.badge : "HOLD", 22), cX.sig, hy);
 
-      hy += 5.7;
+      hy += rowH;
     });
   }
 
-  // Bottom Trading Audit Footer inside Portfolio Panel
-  const audY = r3Y + r3H - 7.6;
-  doc.setFillColor(...BG_PANEL_ALT);
-  doc.rect(margin + 0.15, audY, contentW - 0.3, 7.45, "F");
-  hLine(margin, audY, pageW - margin, BORDER, 0.2);
+  // Portfolio audit bar inside card bottom
+  const audY = y + r3H - 6.8;
+  doc.setFillColor(...BG_CARD);
+  doc.rect(margin + 0.4, audY, contentW - 0.8, 6.4, "F");
+  hLine(margin + 0.4, audY, pageW - margin - 0.4, BORDER, 0.2);
 
   if (recap.behavior) {
-    setMono(C_MUTED, 6.1, "bold");
-    doc.text("AUDIT:", margin + 2.6, audY + 4.8);
-    setMono(C_SILVER, 6.2, "normal");
+    setSans(INK_MUTED, 6.4, "bold");
+    doc.text("Ringkasan Eksekusi:", margin + 3.2, audY + 4.2);
+    setSans(INK_BODY, 6.4, "normal");
     doc.text(
-      `TRADES ${recap.behavior.totalTrades}  |  WIN RATE ${recap.behavior.winRatePct.toFixed(
+      `${recap.behavior.totalTrades} transaksi  |  Win Rate ${recap.behavior.winRatePct.toFixed(
         1
-      )}%  |  PASSIVE INC +${formatRpWhole(
+      )}%  |  Dividen & Kupon +${formatRpWhole(
         recap.behavior.totalPassiveIncome
-      )}  |  T+2 PENALTY ${formatRpWhole(recap.behavior.totalPenalties)}`,
-      margin + 15.5,
-      audY + 4.8
+      )}  |  Penalti T+2 ${formatRpWhole(recap.behavior.totalPenalties)}`,
+      margin + 32.0,
+      audY + 4.2
     );
   } else {
-    setMono(C_MUTED, 6.1, "normal");
-    doc.text("AUDIT: NO TRADING EXECUTION HISTORY RECORDED.", margin + 2.6, audY + 4.8);
+    setSans(INK_MUTED, 6.4, "normal");
+    doc.text("Belum ada riwayat transaksi saham yang tercatat.", margin + 3.2, audY + 4.2);
   }
 
-  // ==================== 6. ROW 4: DIRECTIVES & RISK ALERTS (219.5..282mm) ====================
-  const r4Y = 219.5;
-  const r4H = 63.0;
-  drawPanel(margin, r4Y, contentW, r4H, "ACTION DIRECTIVES & RISK ALERTS", "ACTN <GO>");
+  y += r3H + 3.2;
 
-  let dy = r4Y + 10.5;
-  (recap.actionPlans || []).forEach((ap, idx) => {
-    if (dy > r4Y + r4H - 6) return;
-    const sevCol =
-      ap.severity === "RED" ? C_RED : ap.severity === "AMBER" ? C_GOLD : C_GREEN;
-
-    // Severity tag box
-    doc.setFillColor(...BG_PANEL_ALT);
-    doc.setDrawColor(...sevCol);
-    doc.setLineWidth(0.25);
-    doc.rect(margin + 2.6, dy - 3.3, 25.5, 4.6, "FD");
-    setMono(sevCol, 6.0, "bold");
-    doc.text(`0${idx + 1} ${trunc(ap.tag, 10)}`, margin + 4.0, dy);
-
-    setSans(C_WHITE, 7.5, "normal");
-    const wrapped = doc.splitTextToSize(ap.text, contentW - 33.5);
-    doc.text(wrapped, margin + 31.0, dy);
-
-    const stepH = Math.max(7.2, wrapped.length * 3.7 + 3.2);
-    dy += stepH;
-    if (idx < recap.actionPlans.length - 1 && dy < r4Y + r4H - 4) {
-      hLine(margin + 2.4, dy - 2.6, pageW - margin - 2.4, BORDER, 0.15);
-    }
+  // ==================== 6. ROW 4: ACTION DIRECTIVES (DYNAMIC HEIGHT) ====================
+  const plans = recap.actionPlans || [];
+  const measuredPlans = plans.map((ap) => {
+    setSans(INK_BODY, 7.4, "normal");
+    const lines = doc.splitTextToSize(ap.text, contentW - 37.0);
+    const blockH = Math.max(7.2, lines.length * 3.7 + 2.8);
+    return { ap, lines, blockH };
   });
+  const r4H = 11.5 + (measuredPlans.length > 0 ? measuredPlans.reduce((s, p) => s + p.blockH, 0) : 9.0);
 
-  // ==================== 7. TERMINAL STATUS BAR FOOTER (286..297mm) ====================
-  doc.setFillColor(...BG_CMD);
-  doc.rect(0, 286.5, pageW, 10.5, "F");
-  hLine(0, 286.5, pageW, C_AMBER, 0.35);
+  drawCard(margin, y, contentW, r4H, "Catatan & Aksi Prioritas");
 
-  setMono(C_AMBER, 6.5, "bold");
-  doc.text("PERSONAL FINANCE TERMINAL  v2.17", margin, 292.6);
+  let dy = y + 12.0;
+  if (measuredPlans.length === 0) {
+    setSans(INK_MUTED, 7.2, "normal");
+    doc.text("Semua indikator keuangan dalam kondisi terkendali.", margin + 3.2, dy);
+  } else {
+    measuredPlans.forEach((entry, idx) => {
+      const { ap, lines, blockH } = entry;
+      const sevCol =
+        ap.severity === "RED" ? C_RED : ap.severity === "AMBER" ? C_AMBER : C_EMERALD;
+      const sevBg =
+        ap.severity === "RED" ? C_RED_SOFT : ap.severity === "AMBER" ? C_AMBER_SOFT : C_EMERALD_SOFT;
 
-  setMono(C_SILVER, 6.2, "normal");
-  doc.text("DATA: LIVE GOOGLE SHEETS  |  CONFIDENTIAL", pageW / 2, 292.6, { align: "center" });
+      doc.setFillColor(...sevBg);
+      doc.setDrawColor(...sevCol);
+      doc.setLineWidth(0.22);
+      doc.roundedRect(margin + 3.0, dy - 3.3, 27.5, 4.7, 1.0, 1.0, "FD");
+      setSans(sevCol, 6.0, "bold");
+      doc.text(`${idx + 1}. ${trunc(ap.tag, 11)}`, margin + 16.75, dy - 0.1, { align: "center" });
 
-  setMono(C_WHITE, 6.5, "bold");
-  doc.text(`${String(recap.periodLabel || "").toUpperCase()}  |  PG 1/1`, pageW - margin, 292.6, {
+      setSans(INK_BLACK, 7.4, "normal");
+      doc.text(lines, margin + 33.5, dy);
+
+      dy += blockH;
+      if (idx < measuredPlans.length - 1) {
+        hLine(margin + 3.0, dy - 2.3, pageW - margin - 3.0, BORDER, 0.18);
+      }
+    });
+  }
+
+  y += r4H + 5.5;
+
+  // ==================== 7. COMPACT FOOTER DIRECTLY BELOW CONTENT (NO BIG GAP!) ====================
+  const footerY = Math.min(pageH - 9.0, y);
+  hLine(margin, footerY, pageW - margin, BORDER_STRONG, 0.25);
+  doc.setFillColor(...C_EMERALD);
+  doc.rect(margin, footerY - 0.4, 14, 0.8, "F");
+
+  setSans(INK_MUTED, 6.5, "bold");
+  doc.text("Personal Finance · Wealth Summary", margin, footerY + 4.2);
+
+  setSans(INK_MUTED, 6.4, "normal");
+  doc.text("Sumber Data: Google Sheets & Portofolio Live", pageW / 2, footerY + 4.2, { align: "center" });
+
+  setSans(INK_BLACK, 6.5, "bold");
+  doc.text(`${recap.periodLabel || "-"}  ·  Hal 1/1`, pageW - margin, footerY + 4.2, {
     align: "right"
   });
 
-  const safeSlug = recap.periodLabel.replace(/\s+/g, "_");
-  doc.save(`Terminal_Recap_${safeSlug}.pdf`);
+  const safeSlug = String(recap.periodLabel || "Bulanan").replace(/\s+/g, "_");
+  const filename = `Wealth_Recap_${safeSlug}.pdf`;
+  if (save) {
+    doc.save(filename);
+  }
+  return { doc, filename };
 }
