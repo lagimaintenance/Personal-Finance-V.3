@@ -9371,10 +9371,66 @@ body,
   }
 }
 
-/* ==================== SMOOTH & CLEAN DASHBOARD SURFACES (.ov-canvas-v33) ==================== */
+/* ==================== UNIFIED COHESIVE DASHBOARD BENTO (.ov-canvas-v33) ==================== */
+.ov-canvas-v33 {
+  gap: 1rem;
+}
+
+.ov-canvas-v33 .ov-visual-stage {
+  gap: 1rem;
+  padding-top: 0;
+  border-top: none;
+}
+
+/* Unlocked Hero transforms from isolated centered Zen screen into unified full-width Hero Panel */
+.ov-canvas-v33 .ov-zen-stage:not(.is-fullscreen-locked) {
+  min-height: auto !important;
+  border-radius: 22px;
+  padding: 1.15rem 1.35rem 1.3rem;
+  gap: 1.05rem;
+  border: 1px solid rgba(255, 255, 255, 0.045);
+  background: color-mix(in srgb, var(--bg-card) 84%, var(--bg-subtle));
+  box-shadow: 0 14px 34px -22px rgba(0, 0, 0, 0.78), inset 0 1px 0 rgba(255, 255, 255, 0.035);
+}
+
+[data-theme="light"] .ov-canvas-v33 .ov-zen-stage:not(.is-fullscreen-locked) {
+  border: 1px solid rgba(15, 23, 42, 0.045);
+  background: #ffffff;
+  box-shadow: 0 8px 26px -14px rgba(15, 23, 42, 0.08), 0 1px 2px rgba(15, 23, 42, 0.03);
+}
+
+.ov-canvas-v33 .ov-zen-stage:not(.is-fullscreen-locked) .ov-zen-topbar {
+  padding-bottom: 0.25rem;
+  border-bottom: none;
+}
+
+.ov-canvas-v33 .ov-zen-stage:not(.is-fullscreen-locked) .ov-zen-center {
+  max-width: 100%;
+  margin: 0;
+  padding: 0;
+  gap: 1.15rem;
+}
+
+.ov-canvas-v33 .ov-zen-stage:not(.is-fullscreen-locked) .ov-hero-budget {
+  padding-top: 0;
+  border-top: none;
+}
+
+@media (min-width: 861px) {
+  .ov-canvas-v33 .ov-zen-stage:not(.is-fullscreen-locked) .ov-zen-center {
+    display: grid;
+    grid-template-columns: minmax(0, 1.18fr) minmax(0, 1fr);
+    align-items: center;
+    gap: 2rem;
+  }
+
+  .ov-canvas-v33 .ov-zen-stage:not(.is-fullscreen-locked) .ov-hero-budget {
+    padding-left: 1.65rem;
+    border-left: 1px solid color-mix(in srgb, var(--border) 55%, transparent);
+  }
+}
+
 .ov-canvas-v33 .ov-zen-topbar,
-.ov-canvas-v33 .ov-hero-budget,
-.ov-canvas-v33 .ov-visual-stage,
 .ov-canvas-v33 .ov-detail-deck,
 .ov-canvas-v33 .ov-twin-head,
 .ov-canvas-v33 .ov-twin-foot,
@@ -9383,11 +9439,6 @@ body,
   border-color: transparent;
 }
 
-.ov-canvas-v33 .ov-zen-topbar {
-  padding-bottom: 0.35rem;
-}
-
-.ov-canvas-v33 .ov-visual-stage,
 .ov-canvas-v33 .ov-detail-deck {
   padding-top: 0.65rem;
 }
@@ -9407,11 +9458,11 @@ body,
 .ov-canvas-v33 .ov-kpi-tile,
 .ov-canvas-v33 .ov-twin-card,
 .ov-canvas-v33 .ov-breakdown-card,
+.ov-canvas-v33 .ov-insights-card,
 .ov-canvas-v33 .ov-deck-slide,
-.ov-canvas-v33 .ov-alerts-strip,
-.ov-canvas-v33 .wm-insight-card {
-  border: 1px solid rgba(255, 255, 255, 0.04);
-  background: color-mix(in srgb, var(--bg-card) 82%, var(--bg-subtle));
+.ov-canvas-v33 .ov-alerts-strip {
+  border: 1px solid rgba(255, 255, 255, 0.045);
+  background: color-mix(in srgb, var(--bg-card) 84%, var(--bg-subtle));
   box-shadow: 0 14px 34px -22px rgba(0, 0, 0, 0.78), inset 0 1px 0 rgba(255, 255, 255, 0.035);
   transition: transform 0.18s ease, box-shadow 0.18s ease, background 0.18s ease, border-color 0.18s ease;
 }
@@ -9419,69 +9470,71 @@ body,
 [data-theme="light"] .ov-canvas-v33 .ov-kpi-tile,
 [data-theme="light"] .ov-canvas-v33 .ov-twin-card,
 [data-theme="light"] .ov-canvas-v33 .ov-breakdown-card,
+[data-theme="light"] .ov-canvas-v33 .ov-insights-card,
 [data-theme="light"] .ov-canvas-v33 .ov-deck-slide,
-[data-theme="light"] .ov-canvas-v33 .ov-alerts-strip,
-[data-theme="light"] .ov-canvas-v33 .wm-insight-card {
-  border: 1px solid rgba(15, 23, 42, 0.04);
+[data-theme="light"] .ov-canvas-v33 .ov-alerts-strip {
+  border: 1px solid rgba(15, 23, 42, 0.045);
   background: #ffffff;
   box-shadow: 0 8px 26px -14px rgba(15, 23, 42, 0.08), 0 1px 2px rgba(15, 23, 42, 0.03);
 }
 
 .ov-canvas-v33 .ov-twin-card,
 .ov-canvas-v33 .ov-breakdown-card,
+.ov-canvas-v33 .ov-insights-card,
 .ov-canvas-v33 .ov-deck-slide,
 .ov-canvas-v33 .ov-alerts-strip {
   border-radius: 22px;
-  padding: 1.25rem 1.35rem;
+  padding: 1.2rem 1.35rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.85rem;
 }
 
-.ov-canvas-v33 .ov-kpi-tile,
-.ov-canvas-v33 .wm-insight-card {
+.ov-canvas-v33 .ov-kpi-tile {
   border-radius: 18px;
 }
 
-.ov-canvas-v33 .ov-kpi-tile.ed-metric-link:hover,
-.ov-canvas-v33 .wm-insight-card:hover {
+.ov-canvas-v33 .ov-kpi-tile.ed-metric-link:hover {
   transform: translateY(-1px);
   border-color: rgba(255, 255, 255, 0.08);
   background: color-mix(in srgb, var(--bg-card) 72%, var(--bg-subtle));
 }
 
-[data-theme="light"] .ov-canvas-v33 .ov-kpi-tile.ed-metric-link:hover,
-[data-theme="light"] .ov-canvas-v33 .wm-insight-card:hover {
+[data-theme="light"] .ov-canvas-v33 .ov-kpi-tile.ed-metric-link:hover {
   border-color: rgba(15, 23, 42, 0.08);
   background: #ffffff;
   box-shadow: 0 12px 30px -14px rgba(15, 23, 42, 0.12), 0 2px 4px rgba(15, 23, 42, 0.04);
 }
 
+/* Insights inside .ov-insights-card use recessed subtle surfaces matching .sankey-readout */
+.ov-canvas-v33 .wm-insight-card {
+  border-radius: 16px;
+  border: none;
+  background: var(--bg-subtle);
+  padding: 0.95rem 1.05rem;
+}
+
+.ov-canvas-v33 .wm-insight-card:hover {
+  transform: translateY(-1px);
+}
+
+.ov-canvas-v33 .wm-insight-tone {
+  background: color-mix(in srgb, var(--bg-card) 85%, transparent);
+}
+
 .ov-canvas-v33 .wm-insight-card.tone-danger,
 .ov-canvas-v33 .wm-insight-card.sev-danger {
-  background: linear-gradient(180deg, rgba(239, 68, 68, 0.08), color-mix(in srgb, var(--bg-card) 84%, var(--bg-subtle)) 70%);
+  background: linear-gradient(180deg, rgba(239, 68, 68, 0.09), var(--bg-subtle) 75%);
 }
 
 .ov-canvas-v33 .wm-insight-card.tone-warn,
 .ov-canvas-v33 .wm-insight-card.sev-warn {
-  background: linear-gradient(180deg, rgba(245, 158, 11, 0.07), color-mix(in srgb, var(--bg-card) 84%, var(--bg-subtle)) 70%);
+  background: linear-gradient(180deg, rgba(245, 158, 11, 0.08), var(--bg-subtle) 75%);
 }
 
 .ov-canvas-v33 .wm-insight-card.tone-ok,
 .ov-canvas-v33 .wm-insight-card.sev-ok {
-  background: linear-gradient(180deg, rgba(16, 185, 129, 0.07), color-mix(in srgb, var(--bg-card) 84%, var(--bg-subtle)) 70%);
-}
-
-[data-theme="light"] .ov-canvas-v33 .wm-insight-card.tone-danger,
-[data-theme="light"] .ov-canvas-v33 .wm-insight-card.sev-danger {
-  background: linear-gradient(180deg, rgba(239, 68, 68, 0.06), #ffffff 68%);
-}
-
-[data-theme="light"] .ov-canvas-v33 .wm-insight-card.tone-warn,
-[data-theme="light"] .ov-canvas-v33 .wm-insight-card.sev-warn {
-  background: linear-gradient(180deg, rgba(245, 158, 11, 0.06), #ffffff 68%);
-}
-
-[data-theme="light"] .ov-canvas-v33 .wm-insight-card.tone-ok,
-[data-theme="light"] .ov-canvas-v33 .wm-insight-card.sev-ok {
-  background: linear-gradient(180deg, rgba(16, 185, 129, 0.06), #ffffff 68%);
+  background: linear-gradient(180deg, rgba(16, 185, 129, 0.08), var(--bg-subtle) 75%);
 }
 
 /* Soften inner controls, pills, readouts, list rows, and heatmap cells */
@@ -9563,8 +9616,10 @@ body,
 }
 
 @media (max-width: 640px) {
+  .ov-canvas-v33 .ov-zen-stage:not(.is-fullscreen-locked),
   .ov-canvas-v33 .ov-twin-card,
   .ov-canvas-v33 .ov-breakdown-card,
+  .ov-canvas-v33 .ov-insights-card,
   .ov-canvas-v33 .ov-deck-slide,
   .ov-canvas-v33 .ov-alerts-strip {
     border-radius: 18px;

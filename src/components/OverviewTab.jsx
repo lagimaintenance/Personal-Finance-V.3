@@ -1340,69 +1340,7 @@ export default function OverviewTab({
 
       </div>
 
-      {/* ==================== FOKUS FINANSIAL (MAX 3 INSIGHTS: WHAT -> WHY -> NEXT) ==================== */}
-      {!zenLocked && structuredInsights.length > 0 && (
-        <section className="wm-insights-section" aria-label="Fokus Finansial Bulan Ini">
-          <div className="ed-sec-head">
-            <span className="ed-lbl">Fokus &amp; Arah Keputusan</span>
-            {onOpenAi && (
-              <button
-                type="button"
-                className="ed-text-link"
-                onClick={() => {
-                  playSoftClick();
-                  onOpenAi();
-                }}
-              >
-                <Sparkles size={12} />
-                <span>Tanya AI Agent</span>
-                <ArrowUpRight size={12} />
-              </button>
-            )}
-          </div>
-          <div className="wm-insights-grid" data-testid="structured-insights-grid">
-            {structuredInsights.map((ins) => (
-              <article key={ins.id} className={`wm-insight-card tone-${ins.tone}`}>
-                <div className="wm-insight-head">
-                  <span className={`wm-insight-tone tone-${ins.tone}`}>
-                    {ins.tone === "danger"
-                      ? "Perhatian"
-                      : ins.tone === "warn"
-                      ? "Pantau"
-                      : ins.tone === "ok"
-                      ? "Sehat"
-                      : "Info"}
-                  </span>
-                  <strong className="wm-insight-title">{ins.category}</strong>
-                </div>
-                <div className="wm-insight-body">
-                  <p>
-                    <span className="wm-step-tag">Fakta:</span> {ins.whatHappened}
-                  </p>
-                  <p>
-                    <span className="wm-step-tag">Dampak:</span> {ins.whyItMatters}
-                  </p>
-                  <p>
-                    <span className="wm-step-tag">Langkah:</span> {ins.nextAction}
-                  </p>
-                </div>
-                {ins.actionLabel && ins.nav && (
-                  <button
-                    type="button"
-                    className="wm-insight-cta"
-                    onClick={() => handleInsightClick(ins)}
-                  >
-                    <span>{ins.actionLabel}</span>
-                    <ArrowUpRight size={13} />
-                  </button>
-                )}
-              </article>
-            ))}
-          </div>
-        </section>
-      )}
-
-      {/* ==================== STAGE 2: BALANCE STRIP + EQUAL VISUAL TWINS (ARUS KAS + KALENDER) ==================== */}
+      {/* ==================== STAGE 2: UNIFIED ANALYTICAL BENTO (KPIs + TWINS + BREAKDOWN + INSIGHTS) ==================== */}
       <div className="ov-visual-stage">
         <div className="ov-kpi-trio" aria-label="Ringkasan Saldo dan Investasi">
           {/* Cash Bersih */}
@@ -1962,6 +1900,70 @@ export default function OverviewTab({
             </button>
           )}
         </section>
+
+        {/* ==================== FOKUS FINANSIAL (MAX 3 INSIGHTS: WHAT -> WHY -> NEXT) ==================== */}
+        {!zenLocked && structuredInsights.length > 0 && (
+          <section className="ov-insights-card" aria-label="Fokus Finansial Bulan Ini">
+            <div className="ov-twin-head">
+              <div className="ov-twin-title-wrap">
+                <h3>Fokus &amp; Arah Keputusan</h3>
+              </div>
+              {onOpenAi && (
+                <button
+                  type="button"
+                  className="ed-text-link"
+                  onClick={() => {
+                    playSoftClick();
+                    onOpenAi();
+                  }}
+                >
+                  <Sparkles size={12} />
+                  <span>Tanya AI Agent</span>
+                  <ArrowUpRight size={12} />
+                </button>
+              )}
+            </div>
+            <div className="wm-insights-grid" data-testid="structured-insights-grid">
+              {structuredInsights.map((ins) => (
+                <article key={ins.id} className={`wm-insight-card tone-${ins.tone}`}>
+                  <div className="wm-insight-head">
+                    <span className={`wm-insight-tone tone-${ins.tone}`}>
+                      {ins.tone === "danger"
+                        ? "Perhatian"
+                        : ins.tone === "warn"
+                        ? "Pantau"
+                        : ins.tone === "ok"
+                        ? "Sehat"
+                        : "Info"}
+                    </span>
+                    <strong className="wm-insight-title">{ins.category}</strong>
+                  </div>
+                  <div className="wm-insight-body">
+                    <p>
+                      <span className="wm-step-tag">Fakta:</span> {ins.whatHappened}
+                    </p>
+                    <p>
+                      <span className="wm-step-tag">Dampak:</span> {ins.whyItMatters}
+                    </p>
+                    <p>
+                      <span className="wm-step-tag">Langkah:</span> {ins.nextAction}
+                    </p>
+                  </div>
+                  {ins.actionLabel && ins.nav && (
+                    <button
+                      type="button"
+                      className="wm-insight-cta"
+                      onClick={() => handleInsightClick(ins)}
+                    >
+                      <span>{ins.actionLabel}</span>
+                      <ArrowUpRight size={13} />
+                    </button>
+                  )}
+                </article>
+              ))}
+            </div>
+          </section>
+        )}
       </div>
 
       <AnimatePresence>
