@@ -8,7 +8,16 @@ import {
   clearPassword,
   apiPost
 } from "./services/sheetsApi";
-import { getMonthKey, generateTxRefNo } from "./utils/formatters";
+import {
+  getMonthKey,
+  generateTxRefNo,
+  getUniqueStockPeriods,
+  computePeriodPortfolioSummary
+} from "./utils/formatters";
+import {
+  evaluateMorningPortfolioGuard,
+  shouldAutoShowMorningGuard
+} from "./utils/tradingLaws";
 import {
   readCachedSnapshot,
   writeCachedSnapshot,
@@ -24,6 +33,7 @@ import OverviewTab from "./components/OverviewTab";
 import TransactionsTab from "./components/TransactionsTab";
 import PortfolioTab from "./components/PortfolioTab";
 import BackupModal from "./components/BackupModal";
+import MorningGuardModal from "./components/MorningGuardModal";
 import AiChatWidget from "./components/AiChatWidget";
 import { resetSesiAgen } from "./services/aiAgent";
 import Toast from "./components/Toast";
@@ -45,6 +55,25 @@ export default function App() {
   const [txInitialFilter, setTxInitialFilter] = useState(null);
   const [aiOpen, setAiOpen] = useState(false);
   const [backupOpen, setBackupOpen] = useState(false);
+  const [morningGuardOpen, setMorningGuardOpen] = useState(false);
+  const [morningReminderNum, setMorningReminderNum] = useState(1);
+  const [morningLossPct, setMorningLossPct] = useState(() => {
+    try {
+      const n = Number(localStorage.getItem("pf_morning_guard_loss_pct_v1"));
+      return Number.isFinite(n) && n >= 3 && n <= 40 ? n : 10;
+    } catch (_) {
+      return 10;
+    }
+  });
+  const [holdCommitments, setHoldCommitments] = useState(() => {
+    try {
+      const raw = JSON.parse(localStorage.getItem("pf_hold_commitments_v1") || "{}");
+      return raw && typeof raw === "object" ? raw : {};
+    } catch (_) {
+      return {};
+    }
+  });
+  const [focusDeskRequest, setFocusDeskRequest] = useState(null);
   const [zenLocked, setZenLocked] = useState(true);
   const [topbarHidden, setTopbarHidden] = useState(false);
   const lastScrollYRef = useRef(0);
@@ -1044,6 +1073,118 @@ export default function App() {
 
   const effectiveZenLocked = zenLocked && activeTab === "overview" && !loginVisible;
 
+  const latestStockHoldings = useMemo(() => {
+    const periods = getUniqueStockPeriods(stockPortfolio, mutualFunds);
+    const latestKey = periods.length ? periods[periods.length - 1].key : "";
+    if (!latestKey) return [];
+    const summary = computePeriodPortfolioSummary(stockPortfolio, latestKey, mutualFunds);
+    return summary?.stockHoldings || [];
+  }, [stockPortfolio, mutualFunds]);
+
+  const morningGuard = useMemo(
+    () =>
+      evaluateMorningPortfolioGuard({
+        stockHoldings: latestStockHoldings,
+        cashRdn: Number(effectiveCashPosition?.cash_rdn) || 0,
+        cashBca: Number(effectiveCashPosition?.saldo_bca) || 0,
+        lossThresholdPct: morningLossPct,
+        holdCommitments
+      }),
+    [latestStockHoldings, effectiveCashPosition, morningLossPct, holdCommitments]
+  );
+
+  useEffect(() => {
+    if (loginVisible || effectiveZenLocked || demoMode || !latestStockHoldings.length) return;
+
+    const tryAutoOpenMorningGuard = () => {
+      try {
+        const key = "pf_morning_guard_state_v1";
+        const stored = JSON.parse(localStorage.getItem(key) || "null");
+        const now = new Date();
+        if (!shouldAutoShowMorningGuard(stored, now, morningGuard.hasAlerts)) return;
+        const dateKey = morningGuard.wibClock.dateKeyWib;
+        const prevCount = stored && stored.dateKey === dateKey ? Number(stored.showCount) || 0 : 0;
+        const nextCount = prevCount + 1;
+        localStorage.setItem(
+          key,
+          JSON.stringify({
+            dateKey,
+            showCount: nextCount,
+            lastShownMs: now.getTime(),
+            completedToday: false
+          })
+        );
+        setMorningReminderNum(nextCount);
+        setMorningGuardOpen(true);
+      } catch (_) {}
+    };
+
+    tryAutoOpenMorningGuard();
+    const timer = setInterval(tryAutoOpenMorningGuard, 5 * 60 * 1000);
+    return () => clearInterval(timer);
+  }, [loginVisible, effectiveZenLocked, demoMode, latestStockHoldings.length, morningGuard]);
+
+  function handleCompleteMorningGuardToday() {
+    try {
+      const key = "pf_morning_guard_state_v1";
+      const stored = JSON.parse(localStorage.getItem(key) || "null");
+      const dateKey = morningGuard.wibClock.dateKeyWib;
+      localStorage.setItem(
+        key,
+        JSON.stringify({
+          dateKey,
+          showCount: stored && stored.dateKey === dateKey ? Number(stored.showCount) || 1 : 1,
+          lastShownMs: Date.now(),
+          completedToday: true
+        })
+      );
+    } catch (_) {}
+    setMorningGuardOpen(false);
+  }
+
+  function handleChangeLossThreshold(pct) {
+    const clean = Math.min(40, Math.max(3, Number(pct) || 10));
+    setMorningLossPct(clean);
+    try {
+      localStorage.setItem("pf_morning_guard_loss_pct_v1", String(clean));
+    } catch (_) {}
+  }
+
+  function handleSaveHoldCommitment(symbol, stopPrice, note) {
+    const sym = String(symbol || "").toUpperCase().trim();
+    if (!sym) return;
+    setHoldCommitments((prev) => {
+      const next = {
+        ...prev,
+        [sym]: { stopPrice, note, savedAt: Date.now() }
+      };
+      try {
+        localStorage.setItem("pf_hold_commitments_v1", JSON.stringify(next));
+      } catch (_) {}
+      return next;
+    });
+    showToast(`Batas cutloss ${sym} dicatat di Rp ${Number(stopPrice).toLocaleString("id-ID")}.`, "success");
+  }
+
+  function handleClearHoldCommitment(symbol) {
+    const sym = String(symbol || "").toUpperCase().trim();
+    setHoldCommitments((prev) => {
+      const next = { ...prev };
+      delete next[sym];
+      try {
+        localStorage.setItem("pf_hold_commitments_v1", JSON.stringify(next));
+      } catch (_) {}
+      return next;
+    });
+  }
+
+  function handleAnalyzeInDeskFromGuard(symbol) {
+    setMorningGuardOpen(false);
+    setZenLocked(false);
+    setActiveTab("portfolio");
+    setFocusDeskRequest({ symbol, ts: Date.now() });
+  }
+
   useEffect(() => {
     setTopbarHidden(false);
     lastScrollYRef.current = window.scrollY || 0;
@@ -1130,6 +1271,11 @@ export default function App() {
           playSoftClick();
           setAiOpen(true);
         }}
+        onOpenMorningGuard={() => {
+          playSoftClick();
+          setMorningGuardOpen(true);
+        }}
+        morningAlertCount={morningGuard.alerts.length}
       />
 
       <main className="container">
@@ -1256,12 +1402,31 @@ export default function App() {
                 onUpsertStockPeriodsBatch={handleUpsertStockPeriodsBatch}
                 onReconcileCashRdn={handleReconcileCashRdn}
                 onRunDeskAction={(deskPayload) => post(deskPayload)}
+                focusDeskRequest={focusDeskRequest}
+                onOpenMorningGuard={() => {
+                  playSoftClick();
+                  setMorningGuardOpen(true);
+                }}
+                morningAlertCount={morningGuard.alerts.length}
                 showToast={showToast}
               />
             </motion.div>
           )}
         </AnimatePresence>
       </main>
+
+      <MorningGuardModal
+        open={morningGuardOpen && !effectiveZenLocked && !loginVisible}
+        onClose={() => setMorningGuardOpen(false)}
+        onCompleteToday={handleCompleteMorningGuardToday}
+        guard={morningGuard}
+        reminderNumber={morningReminderNum}
+        lossThresholdPct={morningLossPct}
+        onChangeLossThreshold={handleChangeLossThreshold}
+        onSaveHoldCommitment={handleSaveHoldCommitment}
+        onClearHoldCommitment={handleClearHoldCommitment}
+        onAnalyzeInDesk={handleAnalyzeInDeskFromGuard}
+      />
 
       <BackupModal
         open={backupOpen}

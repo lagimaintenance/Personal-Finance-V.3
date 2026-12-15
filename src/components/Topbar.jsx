@@ -9,7 +9,8 @@ import {
   Volume2,
   VolumeX,
   MoreHorizontal,
-  X
+  X,
+  ShieldAlert
 } from "lucide-react";
 
 function BrandSilhouette({ size = 20, idSuffix = "main" }) {
@@ -81,6 +82,8 @@ export default function Topbar({
   onOpenBackup,
   onLogout,
   onOpenAi,
+  onOpenMorningGuard,
+  morningAlertCount = 0,
   zenLocked = false,
   hiddenOnScroll = false
 }) {
@@ -218,6 +221,21 @@ export default function Topbar({
                 <span>Export &amp; Recap PDF</span>
               </button>
 
+              {onOpenMorningGuard && (
+                <button
+                  type="button"
+                  className="utility-menu-btn"
+                  onClick={() => runAction(onOpenMorningGuard)}
+                  role="menuitem"
+                >
+                  <ShieldAlert size={14} />
+                  <span>Morning Guard</span>
+                  {morningAlertCount > 0 && (
+                    <span className="utility-badge is-alert">{morningAlertCount}</span>
+                  )}
+                </button>
+              )}
+
               {onToggleSound && (
                 <button
                   type="button"
@@ -311,6 +329,20 @@ export default function Topbar({
                 <HardDriveDownload size={15} />
                 <span>Export &amp; Recap PDF</span>
               </button>
+
+              {onOpenMorningGuard && (
+                <button
+                  type="button"
+                  className="utility-menu-btn"
+                  onClick={() => runAction(onOpenMorningGuard)}
+                >
+                  <ShieldAlert size={15} />
+                  <span>Morning Guard Pagi</span>
+                  {morningAlertCount > 0 && (
+                    <span className="utility-badge is-alert">{morningAlertCount}</span>
+                  )}
+                </button>
+              )}
 
               {onToggleSound && (
                 <button

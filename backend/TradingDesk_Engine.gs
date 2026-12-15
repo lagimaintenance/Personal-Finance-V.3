@@ -2730,8 +2730,9 @@ function tdActionPortfolioAudit_(payload) {
   };
 }
 
-// ==================== IDX WATCHLIST SCREENER (PORTING momentum_cross_sectional + low_volatility) ====================
+// ==================== IDX WATCHLIST SCREENER (CORE vs NEXT PBSA RADAR) ====================
 function tdActionScanWatchlist_(payload) {
+  const radarMode = String((payload && payload.radar_mode) || "core").toLowerCase().trim() === "pbsa" ? "pbsa" : "core";
   const rawList =
     Array.isArray(payload && payload.symbols) && payload.symbols.length
       ? payload.symbols
@@ -2749,6 +2750,7 @@ function tdActionScanWatchlist_(payload) {
   }
 
   const macro = tdFetchMacroSnapshot_();
+  const minTurnoverRp = radarMode === "pbsa" ? 3000000000 : 5000000000;
   const rows = [];
 
   for (let i = 0; i < symbols.length; i++) {
@@ -2759,7 +2761,9 @@ function tdActionScanWatchlist_(payload) {
       if (bars.length < 40) continue;
 
       const adj = bars.map(function (b) { return b.adjClose; });
-      const last = bars[bars.length - 1].close;
+      const lastBar = bars[bars.length - 1];
+      const last = lastBar.close;
+      const lastVol = Number(lastBar.volume) || 0;
       const lastAdj = adj[adj.length - 1];
       const chg = function (lb) {
         if (adj.length <= lb) return 0;
@@ -2776,22 +2780,24 @@ function tdActionScanWatchlist_(payload) {
       const avgVol20 = Math.round(
         bars.slice(-20).reduce(function (a, b) { return a + b.volume; }, 0) / Math.min(20, bars.length)
       );
+      const volSpikeRatio = avgVol20 > 0 ? Number((lastVol / avgVol20).toFixed(2)) : 1;
       const avgTurnoverRp = Math.round(avgVol20 * last);
 
       rows.push({
         symbol: sym,
         last_close: last,
-        date: bars[bars.length - 1].date,
+        date: lastBar.date,
         chg_20d_pct: chg(20),
         chg_60d_pct: chg(60),
         chg_126d_pct: chg(Math.min(126, adj.length - 1)),
         dist_52w_high_pct: dist52w,
         vol_126d_ann_pct: vol126,
+        vol_spike_ratio: volSpikeRatio,
         rsi14: rsi14,
         above_sma50: lastAdj >= sma50,
         above_sma200: lastAdj >= sma200,
         avg_turnover_rp: avgTurnoverRp,
-        liquid_ok: avgTurnoverRp >= 5000000000
+        liquid_ok: avgTurnoverRp >= minTurnoverRp
       });
     } catch (_) {}
   }
@@ -2806,31 +2812,62 @@ function tdActionScanWatchlist_(payload) {
     return (betterCount / (values.length - 1)) * 100;
   };
 
-  const momVals = rows.map(function (r) { return 0.6 * r.chg_126d_pct + 0.4 * r.chg_60d_pct; });
+  const momVals = rows.map(function (r) {
+    return radarMode === "pbsa"
+      ? (0.55 * r.chg_60d_pct + 0.45 * r.chg_20d_pct)
+      : (0.6 * r.chg_126d_pct + 0.4 * r.chg_60d_pct);
+  });
   const h52Vals = rows.map(function (r) { return r.dist_52w_high_pct; });
   const volVals = rows.map(function (r) { return r.vol_126d_ann_pct; });
+  const spikeVals = rows.map(function (r) { return r.vol_spike_ratio; });
 
   for (let i = 0; i < rows.length; i++) {
     const r = rows[i];
-    const momScore = pctRank(momVals, 0.6 * r.chg_126d_pct + 0.4 * r.chg_60d_pct, true);
+    const momRaw = radarMode === "pbsa"
+      ? (0.55 * r.chg_60d_pct + 0.45 * r.chg_20d_pct)
+      : (0.6 * r.chg_126d_pct + 0.4 * r.chg_60d_pct);
+    const momScore = pctRank(momVals, momRaw, true);
     const h52Score = pctRank(h52Vals, r.dist_52w_high_pct, true);
-    const lowVolScore = pctRank(volVals, r.vol_126d_ann_pct, false);
-    let trendBonus = 0;
-    if (r.above_sma50) trendBonus += 45;
-    if (r.above_sma200) trendBonus += 40;
-    if (r.rsi14 >= 42 && r.rsi14 <= 72) trendBonus += 15;
 
-    let comp = 0.40 * momScore + 0.25 * h52Score + 0.20 * lowVolScore + 0.15 * trendBonus;
-    if (!r.liquid_ok) comp *= 0.45; // penalti keras saham kurang likuid (< Rp 5M/hr)
+    if (radarMode === "pbsa") {
+      const spikeScore = pctRank(spikeVals, r.vol_spike_ratio, true);
+      let pbsaTrend = 0;
+      if (r.above_sma50) pbsaTrend += 45;
+      if (r.above_sma200) pbsaTrend += 30;
+      if (r.rsi14 >= 48 && r.rsi14 <= 76) pbsaTrend += 25;
 
-    r.composite_score = Number(comp.toFixed(1));
-    r.signal_tag = !r.liquid_ok
-      ? "ILLIQUID"
-      : comp >= 70 && r.above_sma50
-      ? "TOP PICK"
-      : comp >= 52 && r.above_sma50
-      ? "WATCH"
-      : "WEAK";
+      let pbsaComp = 0.35 * momScore + 0.30 * h52Score + 0.20 * spikeScore + 0.15 * pbsaTrend;
+      if (!r.liquid_ok) pbsaComp *= 0.40;
+
+      r.composite_score = Number(pbsaComp.toFixed(1));
+      r.signal_tag = !r.liquid_ok
+        ? "ILLIQUID"
+        : pbsaComp >= 72 && r.above_sma50 && r.dist_52w_high_pct >= -15
+        ? "BREAKOUT"
+        : pbsaComp >= 55 && r.above_sma50
+        ? "RADAR"
+        : pbsaComp >= 42
+        ? "WATCH"
+        : "WEAK";
+    } else {
+      const lowVolScore = pctRank(volVals, r.vol_126d_ann_pct, false);
+      let trendBonus = 0;
+      if (r.above_sma50) trendBonus += 45;
+      if (r.above_sma200) trendBonus += 40;
+      if (r.rsi14 >= 42 && r.rsi14 <= 72) trendBonus += 15;
+
+      let comp = 0.40 * momScore + 0.25 * h52Score + 0.20 * lowVolScore + 0.15 * trendBonus;
+      if (!r.liquid_ok) comp *= 0.45; // penalti keras saham kurang likuid (< Rp 5M/hr)
+
+      r.composite_score = Number(comp.toFixed(1));
+      r.signal_tag = !r.liquid_ok
+        ? "ILLIQUID"
+        : comp >= 70 && r.above_sma50
+        ? "TOP PICK"
+        : comp >= 52 && r.above_sma50
+        ? "WATCH"
+        : "WEAK";
+    }
   }
 
   rows.sort(function (a, b) { return b.composite_score - a.composite_score; });
@@ -2839,6 +2876,7 @@ function tdActionScanWatchlist_(payload) {
     status: "ok",
     data: {
       macro: macro,
+      radar_mode: radarMode,
       scanned: rows.length,
       rows: rows
     }

@@ -10,7 +10,12 @@ import { computeMonthlyXirrSeries, normalizeStockTransactions, computeNetWealthH
 import { parseBcaStatementDetailed } from "./bcaRegexParser.js";
 import { parseStockbitSoaDeterministic, parseStockbitTaxReportDeterministic, crossCheckTaxReportDividends } from "./stockbitSoaParser.js";
 import { parseBibitSoaDeterministic } from "./bibitSoaParser.js";
-import { computeIdxSizing, computeExistingPositionAudit } from "./tradingLaws.js";
+import {
+  computeIdxSizing,
+  computeExistingPositionAudit,
+  evaluateMorningPortfolioGuard,
+  shouldAutoShowMorningGuard
+} from "./tradingLaws.js";
 import { normalizeBudgets } from "./budgetAnalytics.js";
 
 test("parseNumberLoose handles multi-dot Indonesian thousands without breaking decimals", () => {
@@ -444,4 +449,72 @@ test("Code.gs AI daily review HMAC signature validates branches, rejects expiry/
   assert.equal(exported.verifyAiReviewSignature_("ai/daily-2026-12-14", now - 1000, sig, secret, now).code, "EXPIRED");
   assert.equal(exported.verifyAiReviewSignature_("main", futureExp, sig, secret, now).code, "INVALID_BRANCH");
   assert.equal(exported.escapeHtmlText_("<script>alert('x')</script>"), "&lt;script&gt;alert(&#39;x&#39;)&lt;/script&gt;");
+});
+
+test("evaluateMorningPortfolioGuard catches drawdown, computes recovery math & liquid cash, and ignores thin RDN if BCA + PnL healthy", () => {
+  const wib0915 = new Date("2026-12-16T02:15:00.000Z"); // 09:15 WIB
+  const guard = evaluateMorningPortfolioGuard({
+    stockHoldings: [
+      { symbol: "BMRI", qty: 1000, avg_price: 5000, last_price: 4200, buy_value: 5_000_000, market_value: 4_200_000 }, // -16%
+      { symbol: "BBCA", qty: 500, avg_price: 9500, last_price: 9600, buy_value: 4_750_000, market_value: 4_800_000 }, // +1.05%
+      { symbol: "FR0100", qty: 10000, avg_price: 100, last_price: 85, buy_value: 1_000_000, market_value: 850_000 } // bond ignored
+    ],
+    cashRdn: 100_000,
+    cashBca: 3_000_000,
+    lossThresholdPct: 10,
+    nowDate: wib0915
+  });
+
+  assert.equal(guard.wibClock.isMorningWindow, true);
+  assert.equal(guard.alerts.length, 1);
+  assert.equal(guard.alerts[0].symbol, "BMRI");
+  assert.equal(guard.alerts[0].pnlPct, -16);
+  assert.equal(guard.alerts[0].action, "EXIT"); // -16% <= -15% threshold
+  assert.equal(Math.round(guard.alerts[0].recoveryNeededPct), 19); // -16% -> +19.05%
+  assert.equal(guard.alerts[0].freedCashRp, 4_200_000);
+  assert.equal(guard.alerts[0].projectedTotalLiquidRp, 7_300_000);
+
+  // Healthy equities + positive BCA cash -> no false alarm even when cashRdn is small
+  const healthy = evaluateMorningPortfolioGuard({
+    stockHoldings: [
+      { symbol: "BBCA", qty: 500, avg_price: 9500, last_price: 9600, buy_value: 4_750_000, market_value: 4_800_000 }
+    ],
+    cashRdn: 50_000,
+    cashBca: 2_500_000,
+    lossThresholdPct: 10,
+    nowDate: wib0915
+  });
+  assert.equal(healthy.hasAlerts, false);
+  assert.equal(healthy.alerts.length, 0);
+});
+
+test("shouldAutoShowMorningGuard triggers at least twice in 06:00-10:00 WIB window when dismissed without completing", () => {
+  const preMarket = new Date("2026-12-16T00:30:00.000Z"); // 07:30 WIB
+  const marketOpen = new Date("2026-12-16T02:05:00.000Z"); // 09:05 WIB
+  const midday = new Date("2026-12-16T04:00:00.000Z"); // 11:00 WIB
+
+  // 1st show at 07:30 WIB
+  assert.equal(shouldAutoShowMorningGuard(null, preMarket, true), true);
+  const afterFirst = {
+    dateKey: "2026-12-16",
+    showCount: 1,
+    lastShownMs: preMarket.getTime(),
+    completedToday: false
+  };
+  // 2nd show triggers automatically at 09:05 WIB market open
+  assert.equal(shouldAutoShowMorningGuard(afterFirst, marketOpen, true), true);
+  const afterSecond = {
+    dateKey: "2026-12-16",
+    showCount: 2,
+    lastShownMs: marketOpen.getTime(),
+    completedToday: false
+  };
+  assert.equal(shouldAutoShowMorningGuard(afterSecond, new Date("2026-12-16T02:45:00.000Z"), true), false);
+  // Outside morning window (11:00 WIB) -> false
+  assert.equal(shouldAutoShowMorningGuard(null, midday, true), false);
+  // Explicitly completed today -> false
+  assert.equal(
+    shouldAutoShowMorningGuard({ ...afterFirst, completedToday: true }, marketOpen, true),
+    false
+  );
 });

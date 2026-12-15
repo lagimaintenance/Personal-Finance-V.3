@@ -61,6 +61,9 @@ export default function PortfolioTab({
   onUpsertStockPeriodsBatch,
   onReconcileCashRdn,
   onRunDeskAction,
+  focusDeskRequest = null,
+  onOpenMorningGuard,
+  morningAlertCount = 0,
   showToast
 }) {
   const periods = useMemo(
@@ -97,6 +100,12 @@ export default function PortfolioTab({
 
   const chartCanvasRef = useRef(null);
   const chartRef = useRef(null);
+
+  useEffect(() => {
+    if (focusDeskRequest && focusDeskRequest.symbol) {
+      setDeskOpen(true);
+    }
+  }, [focusDeskRequest]);
 
   useEffect(() => {
     if (
@@ -1728,6 +1737,27 @@ export default function PortfolioTab({
             </span>
           </div>
           <div className="accordion-right">
+            {onOpenMorningGuard && (
+              <span
+                role="button"
+                tabIndex={0}
+                className={"rule-pill mg-inline-chip " + (morningAlertCount > 0 ? "rule-warn" : "rule-ok")}
+                onClick={(e) => {
+                  e.stopPropagation();
+                  onOpenMorningGuard();
+                }}
+                onKeyDown={(e) => {
+                  if (e.key === "Enter" || e.key === " ") {
+                    e.preventDefault();
+                    e.stopPropagation();
+                    onOpenMorningGuard();
+                  }
+                }}
+                title="Buka Pengingat Jual & Likuiditas Pagi"
+              >
+                {morningAlertCount > 0 ? `Guard: ${morningAlertCount} Aksi` : "Morning Guard"}
+              </span>
+            )}
             {deskVerdictBadge ? (
               <span
                 className={
@@ -1759,6 +1789,7 @@ export default function PortfolioTab({
               defensiveAset={latestPeriodSummary?.defensiveAset || 0}
               totalPortfolioValue={latestPeriodSummary?.totalAset || 0}
               cashPosition={cashPosition}
+              focusSymbolRequest={focusDeskRequest}
               onRunDeskAction={onRunDeskAction}
               onVerdictChange={setDeskVerdictBadge}
               showToast={showToast}

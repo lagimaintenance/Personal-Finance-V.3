@@ -1397,3 +1397,187 @@ export function buildIdxExecutionPlan({
     checklistText: lines.join("\n")
   };
 }
+
+export function getWibClockInfo(nowDate = new Date()) {
+  const ms = nowDate instanceof Date ? nowDate.getTime() : Number(nowDate) || Date.now();
+  const wib = new Date(ms + 7 * 3600 * 1000);
+  const year = wib.getUTCFullYear();
+  const month = String(wib.getUTCMonth() + 1).padStart(2, "0");
+  const day = String(wib.getUTCDate()).padStart(2, "0");
+  const hourWib = wib.getUTCHours();
+  const minuteWib = wib.getUTCMinutes();
+  return {
+    dateKeyWib: `${year}-${month}-${day}`,
+    hourWib,
+    minuteWib,
+    timeLabelWib: `${String(hourWib).padStart(2, "0")}:${String(minuteWib).padStart(2, "0")} WIB`,
+    isMorningWindow: hourWib >= 6 && hourWib < 10
+  };
+}
+
+function isListedIdxEquitySymbol(symbol = "") {
+  const s = String(symbol || "").toUpperCase().trim().replace(/\.JK$/, "");
+  if (!/^[A-Z]{4}$/.test(s)) return false;
+  if (/^(FR|PBS|SR|ST|SBR|ORI)/.test(s)) return false;
+  return true;
+}
+
+export function evaluateMorningPortfolioGuard({
+  stockHoldings = [],
+  cashRdn = 0,
+  cashBca = 0,
+  lossThresholdPct = 10,
+  holdCommitments = {},
+  nowDate = new Date()
+}) {
+  const cleanLossPct = Math.min(40, Math.max(3, Math.abs(Number(lossThresholdPct) || 10)));
+  const cleanRdn = Math.max(0, Math.round(Number(cashRdn) || 0));
+  const cleanBca = Math.max(0, Math.round(Number(cashBca) || 0));
+  const totalLiquidCash = cleanRdn + cleanBca;
+  const wibClock = getWibClockInfo(nowDate);
+
+  const equityPositions = (stockHoldings || [])
+    .map((raw) => {
+      const symbol = String(raw?.symbol || "").toUpperCase().trim();
+      const shares = Math.max(0, Math.round(Number(raw?.qty) || 0));
+      const lots = Math.floor(shares / 100);
+      const avgPrice = Number(raw?.avg_price) || 0;
+      const livePrice = Number(raw?.last_price) || Number(raw?.live_price) || avgPrice;
+      const buyVal = Number(raw?.buy_value) || shares * avgPrice;
+      const marketVal = Number(raw?.market_value) || shares * livePrice;
+      const pnlRp = Number.isFinite(Number(raw?.unrealized_rp))
+        ? Number(raw.unrealized_rp)
+        : marketVal - buyVal;
+      const pnlPct = Number.isFinite(Number(raw?.unrealized_pct))
+        ? Number(raw.unrealized_pct)
+        : buyVal > 0
+        ? (pnlRp / buyVal) * 100
+        : 0;
+      return {
+        symbol,
+        shares,
+        lots,
+        avgPrice,
+        livePrice,
+        buyVal,
+        marketVal,
+        pnlRp,
+        pnlPct
+      };
+    })
+    .filter((p) => isListedIdxEquitySymbol(p.symbol) && p.lots >= 1 && p.marketVal > 0 && p.livePrice > 0);
+
+  const totalStockValue = Math.round(equityPositions.reduce((sum, p) => sum + p.marketVal, 0));
+  const equityPlusRdn = totalStockValue + cleanRdn;
+  const isCashCriticallyDry = equityPositions.length > 0 && totalLiquidCash <= 0;
+
+  const alerts = [];
+  for (let i = 0; i < equityPositions.length; i++) {
+    const p = equityPositions[i];
+    const weightPct = equityPlusRdn > 0 ? (p.marketVal / equityPlusRdn) * 100 : 0;
+    const breachedLoss = p.pnlPct <= -cleanLossPct;
+    const dryCashLaggard = isCashCriticallyDry && p.pnlPct <= -5;
+    const commitment = holdCommitments && holdCommitments[p.symbol] ? holdCommitments[p.symbol] : null;
+    const committedStop = Number(commitment?.stopPrice) || 0;
+    const stopBreached = committedStop > 0 && p.livePrice <= committedStop;
+
+    if (!breachedLoss && !dryCashLaggard && !stopBreached) continue;
+
+    const lotValueRp = p.livePrice * 100;
+    const severeLoss = p.pnlPct <= -Math.max(15, cleanLossPct * 1.4);
+    const suggestedLots =
+      stopBreached || severeLoss
+        ? p.lots
+        : Math.max(1, Math.min(p.lots, Math.round(p.lots * 0.5)));
+
+    const action = suggestedLots >= p.lots ? "EXIT" : "TRIM " + suggestedLots + " LOT";
+    const freedCashRp = Math.round(suggestedLots * lotValueRp);
+    const projectedRdnRp = cleanRdn + freedCashRp;
+    const projectedTotalLiquidRp = totalLiquidCash + freedCashRp;
+    const liquidPctBefore = totalStockValue > 0 ? (totalLiquidCash / (totalStockValue + totalLiquidCash)) * 100 : 100;
+    const liquidPctAfter = totalStockValue > 0 ? (projectedTotalLiquidRp / (totalStockValue + totalLiquidCash)) * 100 : 100;
+
+    const lossRatio = Math.max(-0.95, p.pnlPct / 100);
+    const recoveryNeededPct = lossRatio < 0 ? ((1 / (1 + lossRatio)) - 1) * 100 : 0;
+    const worseDrawdownPct = Math.max(-70, Math.min(-25, Math.round(p.pnlPct * 1.75)));
+    const recoveryIfWorsePct = ((1 / (1 + worseDrawdownPct / 100)) - 1) * 100;
+
+    const severityScore =
+      (stopBreached ? 200 : 0) +
+      Math.abs(Math.min(0, p.pnlPct)) * 2 +
+      weightPct +
+      (isCashCriticallyDry ? 20 : 0);
+
+    const briefReason = stopBreached
+      ? `Harga ${formatRpWhole(p.livePrice)} sudah menembus batas cutloss yang kamu catat (${formatRpWhole(committedStop)}). Lepas ${suggestedLots} lot untuk hentikan loss & cairkan ${formatRpWhole(freedCashRp)}.`
+      : isCashCriticallyDry
+      ? `Sedang ${p.pnlPct.toFixed(1)}% saat kas likuid (RDN + BCA) sedang kosong. Jual ${suggestedLots} lot mencairkan ${formatRpWhole(freedCashRp)} biar punya ruang gerak tanpa panik.`
+      : `Sudah ${p.pnlPct.toFixed(1)}% (butuh +${recoveryNeededPct.toFixed(1)}% cuma untuk balik modal). Melepas ${suggestedLots} lot langsung mengamankan ${formatRpWhole(freedCashRp)} likuid dibanding risiko turun lebih dalam.`;
+
+    alerts.push({
+      symbol: p.symbol,
+      lots: p.lots,
+      avgPrice: Math.round(p.avgPrice),
+      livePrice: Math.round(p.livePrice),
+      marketValue: Math.round(p.marketVal),
+      pnlRp: Math.round(p.pnlRp),
+      pnlPct: Number(p.pnlPct.toFixed(1)),
+      weightPct: Number(weightPct.toFixed(1)),
+      action,
+      suggestedLots,
+      freedCashRp,
+      projectedRdnRp,
+      projectedTotalLiquidRp,
+      liquidPctBefore: Number(liquidPctBefore.toFixed(1)),
+      liquidPctAfter: Number(liquidPctAfter.toFixed(1)),
+      recoveryNeededPct: Number(recoveryNeededPct.toFixed(1)),
+      worseDrawdownPct,
+      recoveryIfWorsePct: Number(recoveryIfWorsePct.toFixed(1)),
+      stopBreached,
+      committedStopPrice: committedStop,
+      commitmentNote: commitment?.note || "",
+      severityScore,
+      briefReason,
+      zeroBiasQuestion: `Kalau hari ini di RDN sudah pegang cash ${formatRpWhole(freedCashRp)}, apakah kamu yakin masih mau beli ${p.symbol} di harga ${formatRpWhole(p.livePrice)}?`
+    });
+  }
+
+  alerts.sort((a, b) => b.severityScore - a.severityScore);
+
+  return {
+    totalStockValue,
+    cashRdn: cleanRdn,
+    cashBca: cleanBca,
+    totalLiquidCash,
+    isCashCriticallyDry,
+    lossThresholdPct: cleanLossPct,
+    alerts,
+    topAlert: alerts[0] || null,
+    hasAlerts: alerts.length > 0 || isCashCriticallyDry,
+    wibClock
+  };
+}
+
+export function shouldAutoShowMorningGuard(storedState = null, nowDate = new Date(), hasAlerts = false) {
+  if (!hasAlerts) return false;
+  const clock = getWibClockInfo(nowDate);
+  if (!clock.isMorningWindow) return false;
+
+  const nowMs = nowDate instanceof Date ? nowDate.getTime() : Number(nowDate) || Date.now();
+  const sameDay = storedState && storedState.dateKey === clock.dateKeyWib;
+  if (!sameDay) return true; // Reminder 1/2
+
+  if (storedState.completedToday) return false;
+  const showCount = Number(storedState.showCount) || 0;
+  if (showCount >= 2) return false; // Min 2 automatic reminders (max 2 unless manually reopened)
+
+  const lastMs = Number(storedState.lastShownMs) || 0;
+  const lastClock = lastMs > 0 ? getWibClockInfo(lastMs) : null;
+  const crossedMarketOpen =
+    Boolean(lastClock) &&
+    (lastClock.hourWib < 8 || (lastClock.hourWib === 8 && lastClock.minuteWib < 55)) &&
+    (clock.hourWib > 8 || (clock.hourWib === 8 && clock.minuteWib >= 55));
+
+  if (crossedMarketOpen) return true; // Reminder 2/2 automatically at 08:55–10:00 market open
+  return nowMs - lastMs >= 20 * 60 * 1000; // Or after 20 min later in the morning
+}

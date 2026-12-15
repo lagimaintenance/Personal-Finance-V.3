@@ -52,6 +52,22 @@ const MODE_OPTIONS = [
 const DEFAULT_LQ45_STR =
   "BBCA, BBRI, BMRI, BBNI, TLKM, ASII, UNTR, ADRO, ANTM, INDF, ICBP, KLBF, AMRT, BRIS, PGAS, PTBA";
 
+const DEFAULT_PBSA_RADAR_STR =
+  "PBSA, CUAN, BREN, PTRO, PANI, RAJA, ENRG, MEDC, ESSA, HEAL, MIKA, SIDO, JPFA, CPIN, NCKL, MBMA, AMMN, MAPA, MAPI, EXCL";
+
+const WATCHLIST_STORAGE_KEYS = {
+  core: "pf_td_watchlist_core_v1",
+  pbsa: "pf_td_watchlist_pbsa_v1"
+};
+
+function readSavedWatchlist(mode) {
+  try {
+    const raw = window.localStorage.getItem(WATCHLIST_STORAGE_KEYS[mode] || "");
+    if (raw && raw.trim()) return raw.trim();
+  } catch (_) {}
+  return mode === "pbsa" ? DEFAULT_PBSA_RADAR_STR : DEFAULT_LQ45_STR;
+}
+
 const GEMINI_MODEL_PRESETS = [
   { id: "gemini-4-hydrogen", label: "gemini-4-hydrogen (Default)" },
   { id: "gemini-3.8-flash", label: "gemini-3.8-flash (Free Tier)" },
@@ -91,6 +107,7 @@ export default function IdxTradingDeskPanel({
   defensiveAset = 0,
   totalPortfolioValue = 0,
   cashPosition = {},
+  focusSymbolRequest = null,
   onRunDeskAction,
   onVerdictChange,
   showToast
@@ -159,6 +176,13 @@ export default function IdxTradingDeskPanel({
     setAnalysisMode(existingHolding ? "audit_position" : "new_trade");
   }, [symInfo.base, existingHolding]);
 
+  useEffect(() => {
+    if (focusSymbolRequest && focusSymbolRequest.symbol) {
+      setSymbolInput(normalizeIdxTicker(focusSymbolRequest.symbol).base);
+      setActiveView("desk");
+    }
+  }, [focusSymbolRequest]);
+
   const [running, setRunning] = useState(false);
   const [stepLabel, setStepLabel] = useState("");
   const [marketData, setMarketData] = useState(null);
@@ -212,10 +236,21 @@ export default function IdxTradingDeskPanel({
   const [parityData, setParityData] = useState(null);
   const [loadingParity, setLoadingParity] = useState(false);
 
-  // View 3: IDX Watchlist Screener State
-  const [watchlistInput, setWatchlistInput] = useState(DEFAULT_LQ45_STR);
+  // View 3: IDX Watchlist Screener State (Core vs Next PBSA Radar)
+  const [radarBasket, setRadarBasket] = useState("core");
+  const [watchlistInput, setWatchlistInput] = useState(() => readSavedWatchlist("core"));
   const [screenerData, setScreenerData] = useState(null);
   const [loadingScreener, setLoadingScreener] = useState(false);
+
+  function handleSwitchRadarBasket(nextBasket) {
+    const mode = nextBasket === "pbsa" ? "pbsa" : "core";
+    try {
+      window.localStorage.setItem(WATCHLIST_STORAGE_KEYS[radarBasket], String(watchlistInput || "").trim());
+    } catch (_) {}
+    setRadarBasket(mode);
+    setWatchlistInput(readSavedWatchlist(mode));
+    setScreenerData(null);
+  }
 
   const existingHoldingRp = existingHolding ? Number(existingHolding.market_value) || 0 : 0;
   const existingLots = existingHolding ? Math.floor((Number(existingHolding.qty) || 0) / 100) : 0;
@@ -379,16 +414,23 @@ export default function IdxTradingDeskPanel({
       if (showToast) showToast("Masukkan minimal 1 kode emiten 4 huruf (misal BBCA, BBRI).", "error");
       return;
     }
+    try {
+      window.localStorage.setItem(WATCHLIST_STORAGE_KEYS[radarBasket], list.slice(0, 20).join(", "));
+    } catch (_) {}
     setLoadingScreener(true);
     try {
       const res = await onRunDeskAction({
         action: "td_scan_watchlist",
+        radar_mode: radarBasket,
         symbols: list.slice(0, 20)
       });
       if (res?.data) setScreenerData(res.data);
       if (showToast) {
         showToast(
-          "Screener selesai memindai " + (res?.data?.scanned || list.length) + " emiten IDX.",
+          (radarBasket === "pbsa" ? "Next PBSA Radar" : "Core Watchlist") +
+            " selesai memindai " +
+            (res?.data?.scanned || list.length) +
+            " emiten IDX.",
           "success"
         );
       }
@@ -1645,27 +1687,56 @@ export default function IdxTradingDeskPanel({
         </div>
       )}
 
-      {/* ==================== VIEW 3: IDX WATCHLIST SCREENER ==================== */}
+      {/* ==================== VIEW 3: IDX WATCHLIST SCREENER (CORE vs NEXT PBSA RADAR) ==================== */}
       {activeView === "screener" && (
         <div className="td-panel">
+          <div className="td-radar-basket-bar">
+            <button
+              type="button"
+              className={"td-radar-pill" + (radarBasket === "core" ? " is-active" : "")}
+              onClick={() => handleSwitchRadarBasket("core")}
+              disabled={loadingScreener}
+            >
+              <strong>Keranjang Core</strong>
+              <span>Stabil &amp; Dividen (LQ45)</span>
+            </button>
+            <button
+              type="button"
+              className={"td-radar-pill is-pbsa" + (radarBasket === "pbsa" ? " is-active" : "")}
+              onClick={() => handleSwitchRadarBasket("pbsa")}
+              disabled={loadingScreener}
+            >
+              <strong>Next PBSA Radar</strong>
+              <span>Breakout · Lonjakan Volume · Mid-Cap</span>
+            </button>
+          </div>
+
           <form onSubmit={handleRunWatchlistScan} className="td-controls-bar">
             <label className="td-field" style={{ flex: 1, minWidth: 220 }}>
-              <span>Daftar Emiten Watchlist (maks 20 kode, pisahkan koma)</span>
+              <span>
+                {radarBasket === "pbsa"
+                  ? "Watchlist Asymmetric / Next PBSA (maks 20 kode, tersimpan otomatis)"
+                  : "Watchlist Core / Defensif (maks 20 kode, tersimpan otomatis)"}
+              </span>
               <input
                 type="text"
                 value={watchlistInput}
                 onChange={(e) => setWatchlistInput(e.target.value)}
-                placeholder={DEFAULT_LQ45_STR}
+                placeholder={radarBasket === "pbsa" ? DEFAULT_PBSA_RADAR_STR : DEFAULT_LQ45_STR}
               />
             </label>
             <div className="btn-row">
               <button
                 type="button"
                 className="btn btn-ghost btn-sm"
-                onClick={() => setWatchlistInput(DEFAULT_LQ45_STR)}
+                onClick={() =>
+                  setWatchlistInput(
+                    radarBasket === "pbsa" ? DEFAULT_PBSA_RADAR_STR : DEFAULT_LQ45_STR
+                  )
+                }
                 disabled={loadingScreener}
               >
-                Preset LQ45
+                {radarBasket === "pbsa" ? "Reset Radar PBSA" : "Reset Core LQ45"}
               </button>
               {quickTickers.length > 0 && (
                 <button
@@ -1679,7 +1750,13 @@ export default function IdxTradingDeskPanel({
               )}
               <button type="submit" className="btn btn-primary btn-sm" disabled={loadingScreener}>
                 <Search size={13} />
-                <span>{loadingScreener ? "Memindai..." : "Scan (0 Token)"}</span>
+                <span>
+                  {loadingScreener
+                    ? "Memindai..."
+                    : radarBasket === "pbsa"
+                    ? "Scan PBSA Radar"
+                    : "Scan Core (0 Token)"}
+                </span>
               </button>
             </div>
           </form>
@@ -1693,9 +1770,13 @@ export default function IdxTradingDeskPanel({
                       <th>#</th>
                       <th>Emiten</th>
                       <th className="text-right">Close</th>
-                      <th className="text-right">Mom 6m / 3m</th>
+                      <th className="text-right">
+                        {screenerData.radar_mode === "pbsa" ? "Mom 3m / 1m" : "Mom 6m / 3m"}
+                      </th>
                       <th className="text-right">Jarak 52W High</th>
-                      <th className="text-right">Vol 6m</th>
+                      <th className="text-right">
+                        {screenerData.radar_mode === "pbsa" ? "Vol Spike" : "Vol 6m"}
+                      </th>
                       <th className="text-right">RSI14</th>
                       <th className="text-right">Likuiditas/hr</th>
                       <th className="text-right">Skor</th>
@@ -1715,18 +1796,44 @@ export default function IdxTradingDeskPanel({
                         <td
                           className={
                             "text-right num-cell " +
-                            (r.chg_126d_pct >= 0 ? "text-success" : "text-danger")
+                            ((screenerData.radar_mode === "pbsa" ? r.chg_60d_pct : r.chg_126d_pct) >= 0
+                              ? "text-success"
+                              : "text-danger")
                           }
                         >
-                          {r.chg_126d_pct >= 0 ? "+" : ""}
-                          {r.chg_126d_pct}% 
-                          <span className="muted">
-                            / {r.chg_60d_pct >= 0 ? "+" : ""}
-                            {r.chg_60d_pct}%
-                          </span>
+                          {screenerData.radar_mode === "pbsa" ? (
+                            <>
+                              {r.chg_60d_pct >= 0 ? "+" : ""}
+                              {r.chg_60d_pct}%{" "}
+                              <span className="muted">
+                                / {r.chg_20d_pct >= 0 ? "+" : ""}
+                                {r.chg_20d_pct}%
+                              </span>
+                            </>
+                          ) : (
+                            <>
+                              {r.chg_126d_pct >= 0 ? "+" : ""}
+                              {r.chg_126d_pct}%{" "}
+                              <span className="muted">
+                                / {r.chg_60d_pct >= 0 ? "+" : ""}
+                                {r.chg_60d_pct}%
+                              </span>
+                            </>
+                          )}
                         </td>
                         <td className="text-right num-cell">{r.dist_52w_high_pct}%</td>
-                        <td className="text-right num-cell">{r.vol_126d_ann_pct}%</td>
+                        <td
+                          className={
+                            "text-right num-cell " +
+                            (screenerData.radar_mode === "pbsa" && Number(r.vol_spike_ratio) >= 1.5
+                              ? "text-success"
+                              : "")
+                          }
+                        >
+                          {screenerData.radar_mode === "pbsa"
+                            ? `${Number(r.vol_spike_ratio || 1).toFixed(2)}x`
+                            : `${r.vol_126d_ann_pct}%`}
+                        </td>
                         <td className="text-right num-cell">{r.rsi14}</td>
                         <td
                           className={
@@ -1742,7 +1849,9 @@ export default function IdxTradingDeskPanel({
                           <span
                             className={
                               "rule-pill " +
-                              (r.signal_tag === "TOP PICK"
+                              (r.signal_tag === "TOP PICK" ||
+                              r.signal_tag === "BREAKOUT" ||
+                              r.signal_tag === "RADAR"
                                 ? "rule-profit"
                                 : r.signal_tag === "WATCH"
                                 ? "rule-warn"
@@ -1778,7 +1887,9 @@ export default function IdxTradingDeskPanel({
                         <span
                           className={
                             "rule-pill " +
-                            (r.signal_tag === "TOP PICK"
+                            (r.signal_tag === "TOP PICK" ||
+                            r.signal_tag === "BREAKOUT" ||
+                            r.signal_tag === "RADAR"
                               ? "rule-profit"
                               : r.signal_tag === "WATCH"
                               ? "rule-warn"
@@ -1804,17 +1915,33 @@ export default function IdxTradingDeskPanel({
                         </strong>
                       </div>
                       <div>
-                        <span className="muted">Mom 6m / 3m</span>
-                        <strong className={r.chg_126d_pct >= 0 ? "text-success" : "text-danger"}>
-                          {r.chg_126d_pct >= 0 ? "+" : ""}
-                          {r.chg_126d_pct}% / {r.chg_60d_pct >= 0 ? "+" : ""}
-                          {r.chg_60d_pct}%
+                        <span className="muted">
+                          {screenerData.radar_mode === "pbsa" ? "Mom 3m / 1m" : "Mom 6m / 3m"}
+                        </span>
+                        <strong
+                          className={
+                            (screenerData.radar_mode === "pbsa" ? r.chg_60d_pct : r.chg_126d_pct) >= 0
+                              ? "text-success"
+                              : "text-danger"
+                          }
+                        >
+                          {screenerData.radar_mode === "pbsa"
+                            ? `${r.chg_60d_pct >= 0 ? "+" : ""}${r.chg_60d_pct}% / ${
+                                r.chg_20d_pct >= 0 ? "+" : ""
+                              }${r.chg_20d_pct}%`
+                            : `${r.chg_126d_pct >= 0 ? "+" : ""}${r.chg_126d_pct}% / ${
+                                r.chg_60d_pct >= 0 ? "+" : ""
+                              }${r.chg_60d_pct}%`}
                         </strong>
                       </div>
                       <div>
-                        <span className="muted">52W High · RSI</span>
+                        <span className="muted">
+                          {screenerData.radar_mode === "pbsa" ? "Vol Spike · 52W" : "52W High · RSI"}
+                        </span>
                         <strong>
-                          {r.dist_52w_high_pct}% · RSI {r.rsi14}
+                          {screenerData.radar_mode === "pbsa"
+                            ? `${Number(r.vol_spike_ratio || 1).toFixed(2)}x · ${r.dist_52w_high_pct}%`
+                            : `${r.dist_52w_high_pct}% · RSI ${r.rsi14}`}
                         </strong>
                       </div>
                       <div>
@@ -1832,11 +1959,23 @@ export default function IdxTradingDeskPanel({
 
           {!screenerData && !loadingScreener && (
             <div className="ed-empty">
-              Pindai hingga 20 saham IDX sekaligus tanpa menghabiskan kuota AI. Ranking dihitung
-              dari <strong>Momentum 3–6 Bulan (40%)</strong>, 
-              <strong>Kedekatan 52-Week High (25%)</strong>, 
-              <strong>Volatilitas Rendah (20%)</strong>, <strong>Tren SMA50/200 (15%)</strong>, dan
-              filter likuiditas minimal Rp 5.000.000.000/hari.
+              {radarBasket === "pbsa" ? (
+                <>
+                  <strong>Next PBSA Radar:</strong> memindai saham mid-cap/growth tanpa menghabiskan kuota AI.
+                  Skor diprioritaskan pada <strong>Momentum 1–3 Bulan (35%)</strong>,{" "}
+                  <strong>Kedekatan 52W High (30%)</strong>,{" "}
+                  <strong>Lonjakan Volume vs Rata-Rata 20 Hari (20%)</strong>,{" "}
+                  <strong>Tren SMA50/200 &amp; RSI 48–76 (15%)</strong>, serta likuiditas minimal Rp 3 Miliar/hari.
+                </>
+              ) : (
+                <>
+                  <strong>Keranjang Core (Defensif):</strong> pindai hingga 20 saham stabil tanpa kuota AI.
+                  Ranking dihitung dari <strong>Momentum 3–6 Bulan (40%)</strong>,{" "}
+                  <strong>Kedekatan 52-Week High (25%)</strong>,{" "}
+                  <strong>Volatilitas Rendah (20%)</strong>, <strong>Tren SMA50/200 (15%)</strong>, dan
+                  filter likuiditas minimal Rp 5 Miliar/hari.
+                </>
+              )}
             </div>
           )}
         </div>
