@@ -1,4 +1,4 @@
-import React, { useMemo, useRef, useState } from "react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
 import { ArrowUpRight, X } from "lucide-react";
 import { formatRpWhole, formatCompactRp } from "../utils/formatters";
 import { playSoftClick } from "../utils/soundFx";
@@ -143,6 +143,11 @@ function CashflowSankey({
 
   const geom = useMemo(() => computeSankeyGeometry(sankeyData), [sankeyData]);
 
+  // Clear stale hover/pinned readout whenever period or underlying flows change
+  useEffect(() => {
+    setHoverTarget(null);
+  }, [sankeyData]);
+
   // Top clickable nodes for effortless mobile tapping
   const quickTapNodes = useMemo(() => {
     if (!geom.nodes.length) return [];
@@ -161,10 +166,15 @@ function CashflowSankey({
 
   function setHoverSafe(next) {
     setHoverTarget((prev) => {
-      if (prev?.pinned && next && next.id !== prev.id && !next.pinned) return prev;
+      if (prev?.pinned && !next?.pinned) return prev;
       if (prev?.id === next?.id && prev?.pinned === next?.pinned) return prev;
       return next;
     });
+  }
+
+  function handleMousePreview(next) {
+    if (lastPointerTypeRef.current === "touch" || lastPointerTypeRef.current === "pen") return;
+    setHoverSafe(next);
   }
 
   const adjSet =
@@ -202,7 +212,7 @@ function CashflowSankey({
     return Boolean(onSelectFlow || onSelectCategory);
   }
 
-  function buildNodeHoverTarget(nd) {
+  function buildNodeHoverTarget(nd, pinned = true) {
     return {
       type: "node",
       id: nd.id,
@@ -212,11 +222,11 @@ function CashflowSankey({
       categoryId: nd.categoryId || null,
       allocationFilter: nd.allocationFilter || null,
       txType: nd.txType || "0",
-      pinned: true
+      pinned
     };
   }
 
-  function buildLinkHoverTarget(lk) {
+  function buildLinkHoverTarget(lk, pinned = true) {
     return {
       type: "link",
       id: lk.id,
@@ -228,7 +238,7 @@ function CashflowSankey({
       label: `${lk.sourceLabel} → ${lk.targetLabel}`,
       amount: lk.amount,
       pct: lk.pct,
-      pinned: true
+      pinned
     };
   }
 
@@ -290,6 +300,11 @@ function CashflowSankey({
       data-testid="cashflow-sankey"
       onPointerDown={(e) => {
         lastPointerTypeRef.current = e.pointerType || "mouse";
+      }}
+      onKeyDown={(e) => {
+        if (e.key === "Escape" && hoverTarget) {
+          setHoverTarget(null);
+        }
       }}
     >
       <div className="sankey-readout num-cell" aria-live="polite">
@@ -364,21 +379,7 @@ function CashflowSankey({
                   className={`sankey-link kind-${lk.kind} ${
                     hoverTarget ? (active ? "is-active" : "is-dim") : ""
                   }`}
-                  onMouseEnter={() =>
-                    setHoverSafe({
-                      type: "link",
-                      id: lk.id,
-                      source: lk.source,
-                      target: lk.target,
-                      targetCategoryId: lk.targetCategoryId || null,
-                      targetAllocation: lk.targetAllocation || null,
-                      targetType: lk.targetType || "0",
-                      label: `${lk.sourceLabel} → ${lk.targetLabel}`,
-                      amount: lk.amount,
-                      pct: lk.pct,
-                      pinned: false
-                    })
-                  }
+                  onMouseEnter={() => handleMousePreview(buildLinkHoverTarget(lk, false))}
                   onClick={(e) => handleLinkInteraction(lk, e)}
                   onDoubleClick={() =>
                     handleTargetDoubleClick(buildFlowFilter({ ...lk, type: "link" }))
@@ -407,19 +408,7 @@ function CashflowSankey({
                   className={`sankey-node-group ${hoverTarget && !active ? "is-dim" : ""} ${
                     canClickNode ? "is-clickable" : ""
                   }`}
-                  onMouseEnter={() =>
-                    setHoverSafe({
-                      type: "node",
-                      id: nd.id,
-                      label: nd.label,
-                      amount: nd.amount,
-                      pct: nd.pct,
-                      categoryId: nd.categoryId || null,
-                      allocationFilter: nd.allocationFilter || null,
-                      txType: nd.txType || "0",
-                      pinned: false
-                    })
-                  }
+                  onMouseEnter={() => handleMousePreview(buildNodeHoverTarget(nd, false))}
                   onClick={(e) => handleNodeInteraction(nd, e)}
                   onDoubleClick={() => handleTargetDoubleClick(buildFlowFilter(nd))}
                 >
@@ -438,7 +427,7 @@ function CashflowSankey({
                     rx="4"
                     className={`sankey-node kind-${nd.kind} shade-${nd.shade}`}
                   />
-                  {nd.h >= 12 && (
+                  {nd.h >= 10 && (
                     <text
                       x={labelX}
                       y={nd.colIdx === 1 ? labelY : nd.h >= 26 ? labelY - 6 : labelY}
@@ -477,6 +466,9 @@ function CashflowSankey({
                 key={`chip-${nd.id}`}
                 type="button"
                 className={`sankey-qchip ${isSelected ? "is-active" : ""}`}
+                aria-pressed={Boolean(isSelected && hoverTarget?.pinned)}
+                onFocus={() => setHoverSafe(buildNodeHoverTarget(nd, false))}
+                onBlur={() => setHoverTarget((prev) => (prev?.pinned ? prev : null))}
                 onClick={(e) => handleNodeInteraction(nd, e)}
                 onDoubleClick={() => handleTargetDoubleClick(buildFlowFilter(nd))}
               >
