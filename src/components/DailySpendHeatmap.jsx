@@ -24,14 +24,22 @@ export default function DailySpendHeatmap({
   mask = (s) => s,
   onSelectDay
 }) {
-  const [hoveredCell, setHoveredCell] = useState(null);
-  const [pinnedCell, setPinnedCell] = useState(null);
+  const [hoveredIso, setHoveredIso] = useState(null);
+  const [pinnedIso, setPinnedIso] = useState(null);
   const lastPointerTypeRef = useRef("mouse");
 
   useEffect(() => {
-    setPinnedCell(null);
-    setHoveredCell(null);
+    setPinnedIso(null);
+    setHoveredIso(null);
   }, [heatmapData?.focusMonth]);
+
+  const cellByIso = useMemo(() => {
+    const map = new Map();
+    for (const c of heatmapData?.cells || []) {
+      if (!c.empty && c.iso) map.set(c.iso, c);
+    }
+    return map;
+  }, [heatmapData?.cells]);
 
   const todayYm = getCurrentWibYm();
   const focusMonth = heatmapData?.focusMonth || todayYm;
@@ -70,24 +78,40 @@ export default function DailySpendHeatmap({
   const canPrev = Boolean(onChangeMonth && prevMonth && prevMonth >= minMonth);
   const canNext = Boolean(onChangeMonth && nextMonth && nextMonth <= maxMonth);
   const isNotTodayMonth = focusMonth !== todayYm && todayYm >= minMonth && todayYm <= maxMonth;
+  const pinnedCell = pinnedIso ? cellByIso.get(pinnedIso) || null : null;
+  const hoveredCell = hoveredIso ? cellByIso.get(hoveredIso) || null : null;
   const activeCell = pinnedCell || hoveredCell;
+
+  function handleMouseHover(iso) {
+    if (lastPointerTypeRef.current === "touch" || lastPointerTypeRef.current === "pen") return;
+    if (!pinnedIso) setHoveredIso(iso);
+  }
+
+  function handleMouseLeave() {
+    if (lastPointerTypeRef.current === "touch" || lastPointerTypeRef.current === "pen") return;
+    setHoveredIso(null);
+  }
 
   function handleCellClick(cell, event) {
     if (cell.isFuture) return;
-    const isTouch = lastPointerTypeRef.current === "touch" || lastPointerTypeRef.current === "pen";
-    // On desktop, ignore the 2nd click of a double-click so onDoubleClick navigates cleanly
-    if (!isTouch && event?.detail >= 2) return;
+    const isKeyboard = event?.detail === 0;
+    const isTouch =
+      !isKeyboard &&
+      (lastPointerTypeRef.current === "touch" || lastPointerTypeRef.current === "pen");
+    // On desktop mouse, ignore the 2nd click of a double-click so onDoubleClick navigates cleanly
+    if (!isTouch && !isKeyboard && event?.detail >= 2) return;
 
     playSoftClick();
-    if (pinnedCell?.iso === cell.iso) {
+    if (pinnedIso === cell.iso) {
       if (isTouch && onSelectDay) {
         onSelectDay(cell.iso);
       } else {
-        setPinnedCell(null);
+        setPinnedIso(null);
       }
       return;
     }
-    setPinnedCell(cell);
+    setPinnedIso(cell.iso);
+    setHoveredIso(null);
   }
 
   function handleCellDoubleClick(cell) {
@@ -102,6 +126,13 @@ export default function DailySpendHeatmap({
       data-testid="daily-spend-heatmap"
       onPointerDown={(e) => {
         lastPointerTypeRef.current = e.pointerType || "mouse";
+      }}
+      onKeyDown={(e) => {
+        if (e.key === "Escape" && (pinnedIso || hoveredIso)) {
+          e.stopPropagation();
+          setPinnedIso(null);
+          setHoveredIso(null);
+        }
       }}
     >
       {/* Real Calendar Month Switcher */}
@@ -214,8 +245,8 @@ export default function DailySpendHeatmap({
                   type="button"
                   className="sankey-clear-btn"
                   onClick={() => {
-                    setPinnedCell(null);
-                    setHoveredCell(null);
+                    setPinnedIso(null);
+                    setHoveredIso(null);
                   }}
                   aria-label="Reset pilihan tanggal"
                 >
@@ -241,7 +272,7 @@ export default function DailySpendHeatmap({
             )}
           </div>
         ) : (
-          <span className="muted">Klik tanggal untuk detail · 2× untuk transaksi</span>
+          <span className="muted">Pilih tanggal untuk detail · 2× untuk transaksi</span>
         )}
       </div>
 
@@ -255,7 +286,12 @@ export default function DailySpendHeatmap({
           ))}
         </div>
 
-        <div className="hm-grid" role="grid" aria-label={`Kalender pengeluaran ${heatmapData.monthLabel}`}>
+        <div
+          key={focusMonth}
+          className="hm-grid"
+          role="grid"
+          aria-label={`Kalender pengeluaran ${heatmapData.monthLabel}`}
+        >
           {heatmapData.cells.map((cell) => {
             if (cell.empty) {
               return <span key={cell.key} className="hm-cell-pad" aria-hidden="true" />;
@@ -279,13 +315,13 @@ export default function DailySpendHeatmap({
                 } ${cell.isFuture ? "is-future" : ""} ${
                   activeCell?.iso === cell.iso ? "is-focused" : ""
                 } ${pinnedCell?.iso === cell.iso ? "is-pinned" : ""}`}
-                onMouseEnter={() => {
-                  if (!pinnedCell) setHoveredCell(cell);
-                }}
+                aria-pressed={pinnedCell?.iso === cell.iso}
+                onMouseEnter={() => handleMouseHover(cell.iso)}
                 onFocus={() => {
-                  if (!pinnedCell) setHoveredCell(cell);
+                  if (!pinnedIso) setHoveredIso(cell.iso);
                 }}
-                onMouseLeave={() => setHoveredCell(null)}
+                onBlur={() => setHoveredIso(null)}
+                onMouseLeave={handleMouseLeave}
                 onClick={(e) => handleCellClick(cell, e)}
                 onDoubleClick={() => handleCellDoubleClick(cell)}
                 title={
