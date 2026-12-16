@@ -1492,6 +1492,7 @@ export default function App() {
               <OverviewTab
                 transactions={transactions}
                 categories={categories}
+                accountSettings={accountSettings}
                 cashPosition={effectiveCashPosition}
                 liveCashState={liveCashState}
                 cashTransfers={cashTransfers}

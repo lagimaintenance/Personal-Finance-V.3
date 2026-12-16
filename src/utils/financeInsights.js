@@ -10,7 +10,7 @@ import {
   computePeriodPortfolioSummary
 } from "./formatters.js";
 import { getPreviousMonthKey, NON_REAL_INCOME_CAT_IDS } from "./budgetAnalytics.js";
-import { resolveTxAllocation } from "./liveCashEngine.js";
+import { resolveTxAllocation, isInternalRdnWithdrawTx } from "./liveCashEngine.js";
 
 /**
  * Resolve effective YYYY-MM focus month when user selects "all" or a specific month.
@@ -128,6 +128,7 @@ export function computeWalletMood(budgetData = null) {
 export function computeCashflowSankeyData({
   transactions = [],
   categories = [],
+  accountSettings = null,
   selectedMonth = "all"
 }) {
   const focusMonth = selectedMonth === "all" ? "all" : selectedMonth;
@@ -152,6 +153,11 @@ export function computeCashflowSankeyData({
     const catName = getCategoryName(categories, cid);
 
     if (Number(tx.type) === 1) {
+      // Abaikan transfer internal (Withdraw RDN Stockbit -> BCA) & modal awal / pencairan (#1, #6)
+      // agar grafik Arus Kas tidak menampilkan penarikan RDN sebagai pemasukan baru.
+      if (isInternalRdnWithdrawTx(tx, accountSettings) || cid === 1 || cid === 6) {
+        continue;
+      }
       totalIncome += amt;
       const prev = incomeByCat.get(cid) || { id: cid, name: catName, amount: 0 };
       prev.amount += amt;
@@ -649,6 +655,7 @@ export function computeMonthlyStory({
   stockPortfolio = [],
   mutualFunds = [],
   budgetData = null,
+  accountSettings = null,
   selectedMonth = "all",
   referenceDate = new Date()
 }) {
@@ -668,6 +675,7 @@ export function computeMonthlyStory({
     const amt = Math.max(0, Number(tx.amount) || 0);
     const cid = Number(tx.id_category);
     if (Number(tx.type) === 1) {
+      if (isInternalRdnWithdrawTx(tx, accountSettings) || cid === 1 || cid === 6) continue;
       totalIncome += amt;
       if (!NON_REAL_INCOME_CAT_IDS.has(cid)) realIncome += amt;
       continue;
@@ -1267,7 +1275,7 @@ export function simulateImpulsePurchase({
  * 8. MONTHLY CASHFLOW & SAVINGS CONSISTENCY TRENDS
  * Separates real income, consumption expenses, and investment outflows (#42) cleanly.
  */
-export function computeMonthlyCashflowTrends({ transactions = [], limit = 6 } = {}) {
+export function computeMonthlyCashflowTrends({ transactions = [], accountSettings = null, limit = 6 } = {}) {
   const byMonth = new Map();
   for (const tx of transactions || []) {
     const mk = getMonthKey(tx.date);
@@ -1284,8 +1292,10 @@ export function computeMonthlyCashflowTrends({ transactions = [], limit = 6 } = 
     const amt = Math.max(0, Number(tx.amount) || 0);
     const cid = Number(tx.id_category);
     if (Number(tx.type) === 1) {
-      row.totalIncome += amt;
-      if (!NON_REAL_INCOME_CAT_IDS.has(cid)) row.realIncome += amt;
+      if (!isInternalRdnWithdrawTx(tx, accountSettings) && cid !== 1 && cid !== 6) {
+        row.totalIncome += amt;
+        if (!NON_REAL_INCOME_CAT_IDS.has(cid)) row.realIncome += amt;
+      }
     } else if (cid === 42) {
       row.investOutflow += amt;
     } else {
@@ -1331,6 +1341,7 @@ export function computeStructuredWealthInsights({
   stockPortfolio = [],
   mutualFunds = [],
   budgetData = null,
+  accountSettings = null,
   selectedMonth = "all",
   referenceDate = new Date()
 } = {}) {
@@ -1361,8 +1372,10 @@ export function computeStructuredWealthInsights({
     const amt = Math.max(0, Number(tx.amount) || 0);
     const cid = Number(tx.id_category);
     if (Number(tx.type) === 1) {
-      totalIncome += amt;
-      if (!NON_REAL_INCOME_CAT_IDS.has(cid)) realIncome += amt;
+      if (!isInternalRdnWithdrawTx(tx, accountSettings) && cid !== 1 && cid !== 6) {
+        totalIncome += amt;
+        if (!NON_REAL_INCOME_CAT_IDS.has(cid)) realIncome += amt;
+      }
     } else if (cid === 42) {
       investOutflow += amt;
     } else {

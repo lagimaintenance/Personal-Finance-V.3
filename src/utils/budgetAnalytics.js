@@ -1,4 +1,5 @@
 import { getMonthKey, getCategoryName, parseNumberLoose } from "./formatters.js";
+import { isInternalRdnWithdrawTx } from "./liveCashEngine.js";
 
 export const DEFAULT_FIXED_CAT_IDS = new Set([33, 35, 37]); // Rumah / Kos, Tagihan, Pulsa & Data
 export const SUGGESTED_BUDGET_CAT_IDS = [33, 35, 37, 25, 38, 15, 21, 30, 24, 39];
@@ -91,6 +92,7 @@ export function computeBudgetAndBurnRate({
   categories = [],
   budgets = [],
   budgetConfig = null,
+  accountSettings = null,
   selectedMonth = "all",
   referenceDate = new Date()
 }) {
@@ -150,15 +152,18 @@ export function computeBudgetAndBurnRate({
     const isIncome = Number(tx.type) === 1;
 
     if (mk === prevMonthKey && isIncome) {
-      prevMonthTotalIncome += amt;
-      if (!NON_REAL_INCOME_CAT_IDS.has(cid)) {
-        prevMonthRealIncome += amt;
+      if (!isInternalRdnWithdrawTx(tx, accountSettings) && cid !== 1 && cid !== 6) {
+        prevMonthTotalIncome += amt;
+        if (!NON_REAL_INCOME_CAT_IDS.has(cid)) {
+          prevMonthRealIncome += amt;
+        }
       }
     }
 
     if (mk !== focusMonth) return;
 
     if (isIncome) {
+      if (isInternalRdnWithdrawTx(tx, accountSettings) || cid === 1 || cid === 6) return;
       monthIncome += amt;
       if (!NON_REAL_INCOME_CAT_IDS.has(cid)) {
         monthRealIncome += amt;

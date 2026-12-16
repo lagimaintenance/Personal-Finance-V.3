@@ -31,7 +31,8 @@ import {
   formatAnchorShortLabel,
   getTxSourceBadge,
   resolveTxAllocation,
-  getAllocationMeta
+  getAllocationMeta,
+  isInternalRdnWithdrawTx
 } from "../utils/liveCashEngine";
 import {
   computeWalletMood,
@@ -197,6 +198,7 @@ function SubtleSparkline({ values = [] }) {
 export default function OverviewTab({
   transactions,
   categories,
+  accountSettings = null,
   cashPosition,
   liveCashState = null,
   cashTransfers = [],
@@ -425,6 +427,7 @@ export default function OverviewTab({
     txs.forEach((tx) => {
       const cid = Number(tx.id_category);
       if (tx.type === 1) {
+        if (isInternalRdnWithdrawTx(tx, accountSettings) || cid === 1 || cid === 6) return;
         income += tx.amount;
         if (!NON_REAL_INCOME_CAT_IDS.has(cid)) realIncome += tx.amount;
       } else {
@@ -568,7 +571,7 @@ export default function OverviewTab({
       mfPct,
       bondPct
     };
-  }, [transactions, categories, cashPosition, stockPortfolio, mutualFunds, selectedMonth]);
+  }, [transactions, categories, accountSettings, cashPosition, stockPortfolio, mutualFunds, selectedMonth]);
 
   const budgetData = useMemo(
     () =>
@@ -577,9 +580,10 @@ export default function OverviewTab({
         categories,
         budgets: monthlyBudgets,
         budgetConfig,
+        accountSettings,
         selectedMonth
       }),
-    [transactions, categories, monthlyBudgets, budgetConfig, selectedMonth]
+    [transactions, categories, monthlyBudgets, budgetConfig, accountSettings, selectedMonth]
   );
 
   const budgetQuote = useMemo(
@@ -594,9 +598,10 @@ export default function OverviewTab({
       computeCashflowSankeyData({
         transactions,
         categories,
+        accountSettings,
         selectedMonth
       }),
-    [transactions, categories, selectedMonth]
+    [transactions, categories, accountSettings, selectedMonth]
   );
 
   useEffect(() => {
@@ -620,9 +625,10 @@ export default function OverviewTab({
         stockPortfolio,
         mutualFunds,
         budgetData,
+        accountSettings,
         selectedMonth
       }),
-    [transactions, categories, stockPortfolio, mutualFunds, budgetData, selectedMonth]
+    [transactions, categories, stockPortfolio, mutualFunds, budgetData, accountSettings, selectedMonth]
   );
 
   const structuredInsights = useMemo(
@@ -634,9 +640,10 @@ export default function OverviewTab({
         stockPortfolio,
         mutualFunds,
         budgetData,
+        accountSettings,
         selectedMonth
       }),
-    [transactions, categories, cashPosition, stockPortfolio, mutualFunds, budgetData, selectedMonth]
+    [transactions, categories, cashPosition, stockPortfolio, mutualFunds, budgetData, accountSettings, selectedMonth]
   );
 
   useEffect(() => {

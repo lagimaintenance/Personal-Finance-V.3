@@ -46,7 +46,8 @@ import {
   getTxSourceBadge,
   sourceCodeToCanonicalValue,
   ALLOCATION_OPTIONS,
-  resolveTxAllocation
+  resolveTxAllocation,
+  isInternalRdnWithdrawTx
 } from "../utils/liveCashEngine";
 import {
   computeBudgetAndBurnRate,
@@ -698,6 +699,7 @@ export default function TransactionsTab({
   const [closingFxChecks, setClosingFxChecks] = useState({});
   const [closingOrphanChecks, setClosingOrphanChecks] = useState({});
   const [verifyMatchedEmail, setVerifyMatchedEmail] = useState(true);
+  const [migratingRdnWd, setMigratingRdnWd] = useState(false);
 
   // Add Modal State
   const [modalOpen, setModalOpen] = useState(false);
@@ -894,6 +896,7 @@ export default function TransactionsTab({
     const dupSure = parsedRows.filter((r) => r.dupStatus === "DUPLICATE").length;
     const dupPossible = parsedRows.filter((r) => r.dupStatus === "POSSIBLE").length;
     const excludedCc = parsedRows.filter((r) => r.dupStatus === "EXCLUDED_CC").length;
+    const excludedRdnWd = parsedRows.filter((r) => r.dupStatus === "EXCLUDED_RDN_WD").length;
     const excludedCicilan = parsedRows.filter((r) => r.dupStatus === "EXCLUDED_CICILAN").length;
     const excludedReversal = parsedRows.filter((r) => r.dupStatus === "EXCLUDED_REVERSAL").length;
     return {
@@ -902,9 +905,10 @@ export default function TransactionsTab({
       dupSure,
       dupPossible,
       excludedCc,
+      excludedRdnWd,
       excludedCicilan,
       excludedReversal,
-      skipped: dupSure + dupPossible + excludedCc + excludedCicilan + excludedReversal
+      skipped: dupSure + dupPossible + excludedCc + excludedRdnWd + excludedCicilan + excludedReversal
     };
   }, [parsedRows]);
 
@@ -982,15 +986,58 @@ export default function TransactionsTab({
     [transactions, accountSettings]
   );
 
+  const legacyRdnWithdrawTxs = useMemo(
+    () => (transactions || []).filter((tx) => isInternalRdnWithdrawTx(tx, accountSettings)),
+    [transactions, accountSettings]
+  );
+
+  async function handleMigrateRdnWithdraws() {
+    if (demoMode || !onAddCashTransfer || !onBatchDeleteTransactions || !legacyRdnWithdrawTxs.length) {
+      return;
+    }
+    const totalAmt = legacyRdnWithdrawTxs.reduce((a, b) => a + (Number(b.amount) || 0), 0);
+    if (
+      !window.confirm(
+        `Pindahkan ${legacyRdnWithdrawTxs.length} mutasi Withdraw RDN Stockbit (${formatRp(
+          totalAmt
+        )}) dari Riwayat Transaksi ke Cash Transfers (RDN → BCA)? Saldo BCA & Cash RDN tetap akurat.`
+      )
+    ) {
+      return;
+    }
+    setMigratingRdnWd(true);
+    try {
+      const transferItems = legacyRdnWithdrawTxs.map((tx) => ({
+        date_ms: Number(tx.date) || Date.now(),
+        kind: "RDN_WITHDRAW",
+        amount: Math.round(Number(tx.amount) || 0),
+        desc: tx.desc || "Withdraw RDN Stockbit -> BCA",
+        ref_no: tx.ref_no || `MIG_WD_${tx._id}`,
+        source: tx.source || "Stockbit Withdrawal"
+      }));
+      await onAddCashTransfer(transferItems, true);
+      await onBatchDeleteTransactions(legacyRdnWithdrawTxs.map((tx) => Number(tx._id)));
+      showToast(
+        `${legacyRdnWithdrawTxs.length} mutasi Withdraw RDN dipindahkan ke Cash Transfers.`,
+        "success"
+      );
+    } catch (err) {
+      showToast(err?.message || "Gagal memindahkan Withdraw RDN ke Cash Transfers.", "error");
+    } finally {
+      setMigratingRdnWd(false);
+    }
+  }
+
   const filteredSummary = useMemo(() => {
     let inc = 0;
     let exp = 0;
     filteredAndSortedTx.forEach((tx) => {
+      if (isInternalRdnWithdrawTx(tx, accountSettings)) return;
       if (Number(tx.type) === 1) inc += Number(tx.amount) || 0;
       else exp += Number(tx.amount) || 0;
     });
     return { income: inc, expense: exp, net: inc - exp };
-  }, [filteredAndSortedTx]);
+  }, [filteredAndSortedTx, accountSettings]);
 
   const pendingList = useMemo(() => Object.values(pendingEdits), [pendingEdits]);
 
@@ -1157,7 +1204,13 @@ export default function TransactionsTab({
 
       // Apply 3-layer forward-only Smart Categorization (CATEGORY_RULES -> Historical Memory -> Broad Regex)
       const smartCategorized = rawParsed.map((row) => {
-        if (row.is_cc_payment || row.is_cc_installment || row.is_cc_reversal || row.is_cc_refund) {
+        if (
+          row.is_cc_payment ||
+          row.is_cc_installment ||
+          row.is_cc_reversal ||
+          row.is_cc_refund ||
+          row.is_rdn_withdraw
+        ) {
           return row;
         }
         const pred = predictSmartCategory({
@@ -1193,11 +1246,13 @@ export default function TransactionsTab({
       const cicilanCount = annotated.filter((r) => r.dupStatus === "EXCLUDED_CICILAN").length;
       const revCount = annotated.filter((r) => r.dupStatus === "EXCLUDED_REVERSAL").length;
       const ccCount = annotated.filter((r) => r.dupStatus === "EXCLUDED_CC").length;
+      const rdnWdCount = annotated.filter((r) => r.dupStatus === "EXCLUDED_RDN_WD").length;
 
       const extraNotes = [];
       if (cicilanCount) extraNotes.push(`${cicilanCount} cicilan`);
       if (revCount) extraNotes.push(`${revCount} reversal CR`);
       if (ccCount) extraNotes.push(`${ccCount} bayar CC`);
+      if (rdnWdCount) extraNotes.push(`${rdnWdCount} withdraw RDN`);
       if (meta?.skippedPages?.length) {
         extraNotes.push(
           `hal ${meta.skippedPages.map((s) => `${s.page} (${s.currency})`).join(", ")}`
@@ -1426,9 +1481,26 @@ export default function TransactionsTab({
             ref_no: r.ref_no || "",
             source: "BCA PDF Import"
           }));
-        if (ccPayRows.length > 0) {
+        const rdnWdRows = parsedRows
+          .filter(
+            (r) =>
+              r.dupStatus === "EXCLUDED_RDN_WD" &&
+              !r.matchedExisting &&
+              Number(r.type) === 1 &&
+              Number(r.amount) > 0
+          )
+          .map((r) => ({
+            date_ms: r.actual_date || r.date,
+            kind: "RDN_WITHDRAW",
+            amount: Math.round(Number(r.amount) || 0),
+            desc: r.desc || "Withdraw RDN Stockbit -> BCA",
+            ref_no: r.ref_no || "",
+            source: "BCA PDF Import"
+          }));
+        const transferRows = [...ccPayRows, ...rdnWdRows];
+        if (transferRows.length > 0) {
           try {
-            await onAddCashTransfer(ccPayRows, true);
+            await onAddCashTransfer(transferRows, true);
           } catch (_) {}
         }
       }
@@ -2303,6 +2375,9 @@ export default function TransactionsTab({
                     {previewCounts.excludedCc > 0
                       ? ` · ${previewCounts.excludedCc} Bayar CC`
                       : ""}
+                    {previewCounts.excludedRdnWd > 0
+                      ? ` · ${previewCounts.excludedRdnWd} Withdraw RDN`
+                      : ""}
                   </span>
                 )}
               </div>
@@ -2679,6 +2754,15 @@ export default function TransactionsTab({
                                 Pelunasan tagihan CC
                               </span>
                             </div>
+                          ) : row.dupStatus === "EXCLUDED_RDN_WD" ? (
+                            <div className="dup-meta">
+                              <span className="status-pill status-cc">Transfer RDN</span>
+                              <span className="dup-hint" title={row.dupReason}>
+                                {row.matchedExisting
+                                  ? `Ada di Sheet #${row.matchedExisting._id}`
+                                  : "RDN → BCA (Non-Arus Kas)"}
+                              </span>
+                            </div>
                           ) : row.dupStatus === "DUPLICATE" ? (
                             <div className="dup-meta">
                               <span className="status-pill status-dup">Duplikat</span>
@@ -2894,6 +2978,25 @@ export default function TransactionsTab({
           </div>
         </div>
       </div>
+
+      {!demoMode && legacyRdnWithdrawTxs.length > 0 && onAddCashTransfer && onBatchDeleteTransactions && (
+        <div className="info-banner-subtle mb-2" style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: "0.75rem", flexWrap: "wrap" }}>
+          <span className="muted num-cell">
+            <strong>{legacyRdnWithdrawTxs.length}</strong> mutasi <strong>Withdraw RDN Stockbit</strong> lama (
+            {formatRp(legacyRdnWithdrawTxs.reduce((a, b) => a + (Number(b.amount) || 0), 0))}) masih berada di daftar
+            Transaksi. Sudah otomatis dikecualikan dari Arus Kas, atau pindahkan ke <strong>Cash Transfers</strong> agar daftar
+            lebih bersih.
+          </span>
+          <button
+            type="button"
+            className="btn btn-ghost btn-sm"
+            disabled={migratingRdnWd}
+            onClick={handleMigrateRdnWithdraws}
+          >
+            {migratingRdnWd ? "Memindahkan..." : "Pindah ke Cash Transfers"}
+          </button>
+        </div>
+      )}
 
       {/* MOBILE BOX-FREE TRANSACTION LIST (<= 640px) */}
       <div className="tx-mobile-list">

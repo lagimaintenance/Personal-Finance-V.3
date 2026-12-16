@@ -1524,12 +1524,12 @@ function syncStockbitWithdrawalsInternal_(ss, days, forceRescanMessages) {
       }
 
       const stStatus = upsertStockWithdrawalSafe_(ss, wd);
-      const txStatus = appendWithdrawalToTransactSafe_(ss, wd);
-      if (stStatus === "INSERTED" || txStatus === "INSERTED") inserted++;
+      const cfStatus = recordRdnWithdrawalTransfer_(ss, wd);
+      if (stStatus === "INSERTED" || cfStatus === "INSERTED") inserted++;
 
       if (!processedMsgIds.has(msgId)) {
         const refTag = `SB_WD_${wd.refNo || wd.isoDate.replace(/-/g, "")}`;
-        const note = `[WD RDN] -> ${wd.destAccount || "BCA"} (${stStatus}/${txStatus})`;
+        const note = `[WD RDN -> CASH_TRANSFERS] -> ${wd.destAccount || "BCA"} (${stStatus}/${cfStatus})`;
         appendEmailLog_(logSheet, msgId, refTag, "", note, wd.amount);
         processedMsgIds.add(msgId);
       }
@@ -1609,6 +1609,85 @@ function upsertStockWithdrawalSafe_(ss, wd) {
   const nextRow = lastRow + 1;
   sheet.getRange(nextRow, 1, 1, 2).setNumberFormat("@");
   sheet.getRange(nextRow, 1, 1, 5).setValues([[wd.periodStr, wd.dateStr, category, desc, wd.amount]]);
+  return "INSERTED";
+}
+
+/**
+ * Mencatat Withdraw RDN Stockbit -> BCA sebagai transfer internal ke CASH_TRANSFERS
+ * (kind = "RDN_WITHDRAW") agar Saldo BCA & Cash RDN sinkron tanpa mengotori TRANSACT / Arus Kas.
+ */
+function recordRdnWithdrawalTransfer_(ss, wd) {
+  const amt = Math.round(Number(wd && wd.amount) || 0);
+  if (amt <= 0) return "SKIPPED";
+
+  const headers = ["date_ms", "date_str", "kind", "amount", "desc", "ref_no", "source"];
+  let sheet = ss.getSheetByName("CASH_TRANSFERS");
+  if (!sheet) {
+    sheet = ss.insertSheet("CASH_TRANSFERS");
+    sheet.appendRow(headers);
+  }
+
+  const refClean = `SB_WD_${wd.refNo || (wd.isoDate.replace(/-/g, "") + "_" + amt)}`;
+  const dayKey = Math.floor((wd.ts + 7 * 3600 * 1000) / 86400000);
+
+  const lastRow = sheet.getLastRow();
+  if (lastRow >= 2) {
+    const vals = sheet.getRange(2, 1, lastRow - 1, 7).getValues();
+    for (let i = 0; i < vals.length; i++) {
+      const exRef = String(vals[i][5] || "").trim();
+      const exKind = String(vals[i][2] || "").toUpperCase().trim();
+      const exAmt = Math.round(Number(vals[i][3]) || 0);
+      const exDay = Math.floor(((Number(vals[i][0]) || 0) + 7 * 3600 * 1000) / 86400000);
+      if (exRef && exRef === refClean) return "SKIPPED";
+      if (exKind === "RDN_WITHDRAW" && Math.abs(exDay - dayKey) <= 3 && Math.abs(exAmt - amt) < 5) {
+        return "SKIPPED";
+      }
+    }
+  }
+
+  // Anti-double-count jika periode lama sudah memiliki baris Withdraw RDN di TRANSACT
+  const txSheet = ss.getSheetByName("TRANSACT");
+  if (txSheet && txSheet.getLastRow() >= 2) {
+    const txColCount = Math.max(txSheet.getLastColumn(), 10);
+    const txHeaders = txSheet.getRange(1, 1, 1, txColCount).getValues()[0].map(h => String(h || "").trim());
+    const idxType = txHeaders.indexOf("type");
+    const idxDate = txHeaders.indexOf("date");
+    const idxAmt = txHeaders.indexOf("amount");
+    const idxRef = txHeaders.indexOf("ref_no");
+    const idxDesc = txHeaders.indexOf("desc");
+    const txVals = txSheet.getRange(2, 1, txSheet.getLastRow() - 1, txColCount).getValues();
+    for (let i = 0; i < txVals.length; i++) {
+      const r = txVals[i];
+      if (idxRef !== -1 && String(r[idxRef] || "").trim() === refClean) return "SKIPPED";
+      const exType = idxType !== -1 ? Number(r[idxType]) : 0;
+      const exAmt = idxAmt !== -1 ? Math.round(Number(r[idxAmt]) || 0) : 0;
+      const rawDt = idxDate !== -1 ? r[idxDate] : 0;
+      const exMs = rawDt instanceof Date ? rawDt.getTime() : Number(rawDt);
+      const exDay = exMs > 0 ? Math.floor((exMs + 7 * 3600 * 1000) / 86400000) : 0;
+      const exDesc = idxDesc !== -1 ? String(r[idxDesc] || "").toLowerCase() : "";
+      if (
+        exType === 1 &&
+        Math.abs(exAmt - amt) < 5 &&
+        Math.abs(exDay - dayKey) <= 3 &&
+        /\bwithdraw\b|\brdn\b|\bstockbit\b/.test(exDesc)
+      ) {
+        return "SKIPPED";
+      }
+    }
+  }
+
+  const dateStr = Utilities.formatDate(new Date(wd.ts), "Asia/Jakarta", "dd/MM/yyyy HH:mm") + " WIB";
+  const nextRow = lastRow + 1;
+  sheet.getRange(nextRow, 2).setNumberFormat("@");
+  sheet.getRange(nextRow, 1, 1, headers.length).setValues([[
+    wd.ts,
+    dateStr,
+    "RDN_WITHDRAW",
+    amt,
+    `Withdraw RDN Stockbit -> ${wd.destAccount || "BCA"}`,
+    refClean,
+    "Stockbit Withdrawal"
+  ]]);
   return "INSERTED";
 }
 

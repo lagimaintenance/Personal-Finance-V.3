@@ -160,6 +160,26 @@ export function isWithdrawRdnTx(tx, accountSettings = null) {
   return /withdraw\s+rdn|tarik\s+dana\s+rdn|pencairan\s+rdn/i.test(d);
 }
 
+/**
+ * Identifies internal RDN Stockbit -> Rekening BCA withdrawal rows that may still sit in TRANSACT.
+ * Like CC_PAYMENT, pulling own cash from RDN to BCA is an internal pocket transfer (not real income).
+ */
+export function isInternalRdnWithdrawTx(tx, accountSettings = null) {
+  if (!tx || Number(tx.type) !== 1) return false;
+  if (isWithdrawRdnTx(tx, accountSettings)) return true;
+  const srcLower = String(tx.source || "").toLowerCase().trim();
+  const refUpper = String(tx.ref_no || "").toUpperCase().trim();
+  if (/stockbit\s*withdrawal/i.test(srcLower) || /^SB_WD_/.test(refUpper)) return true;
+  const descLower = String(tx.desc || "").toLowerCase();
+  if (
+    Number(tx.id_category) === 6 &&
+    (/\bwithdraw\b|\btarik\s*dana\b|\bpencairan\b/.test(descLower) || /\brdn\b|\bstockbit\b/.test(descLower))
+  ) {
+    return true;
+  }
+  return false;
+}
+
 export function parseStockTxDateInfo(rawDateStr) {
   if (typeof rawDateStr === "number" && Number.isFinite(rawDateStr) && rawDateStr > 100000000000) {
     return { ms: rawDateStr, hasTime: true };
@@ -302,6 +322,7 @@ export function computeLiveCashState({
     let outflow = 0;
     let ccPaid = 0;
     let txCount = 0;
+    const txRdnWdSigs = new Set();
 
     (transactions || []).forEach((tx) => {
       const dt = Number(tx.date) || 0;
@@ -309,16 +330,35 @@ export function computeLiveCashState({
       if (isCreditCardTx(tx) || isCashOnlyTx(tx) || isRdnOnlyTx(tx)) return;
       const amt = Number(tx.amount) || 0;
       if (amt <= 0) return;
-      if (Number(tx.type) === 1) inflow += amt;
-      else outflow += amt;
+      if (Number(tx.type) === 1) {
+        inflow += amt;
+        if (isInternalRdnWithdrawTx(tx, accountSettings)) {
+          txRdnWdSigs.add(`${toWibDayKey(dt)}|${Math.round(amt)}`);
+        }
+      } else {
+        outflow += amt;
+      }
       txCount++;
     });
 
     transfers.forEach((cf) => {
-      if (cf.kind !== "CC_PAYMENT") return;
       if (cf.date_ms <= a.anchor_date_ms) return;
-      ccPaid += cf.amount;
-      txCount++;
+      if (cf.kind === "CC_PAYMENT") {
+        ccPaid += cf.amount;
+        txCount++;
+      } else if (cf.kind === "RDN_WITHDRAW") {
+        const dayNum = Number(toWibDayKey(cf.date_ms));
+        const amt = Math.round(cf.amount);
+        const alreadyInTx =
+          txRdnWdSigs.has(`${dayNum}|${amt}`) ||
+          txRdnWdSigs.has(`${dayNum - 1}|${amt}`) ||
+          txRdnWdSigs.has(`${dayNum + 1}|${amt}`);
+        if (!alreadyInTx) {
+          inflow += cf.amount;
+          txRdnWdSigs.add(`${dayNum}|${amt}`);
+          txCount++;
+        }
+      }
     });
 
     const delta = Math.round(inflow - outflow - ccPaid);
@@ -410,7 +450,7 @@ export function computeLiveCashState({
     (transactions || []).forEach((tx) => {
       const dt = Number(tx.date) || 0;
       if (dt <= a.anchor_date_ms) return;
-      if (!isWithdrawRdnTx(tx, accountSettings)) return;
+      if (!isInternalRdnWithdrawTx(tx, accountSettings)) return;
       const amt = Math.round(Number(tx.amount) || 0);
       if (amt <= 0) return;
       const dayNum = Number(toWibDayKey(dt));
@@ -420,6 +460,23 @@ export function computeLiveCashState({
         stockWdSigs.has(`${dayNum + 1}|${amt}`);
       if (!alreadyCounted) {
         withdrawTotal += amt;
+        stockWdSigs.add(`${dayNum}|${amt}`);
+        eventCount++;
+      }
+    });
+
+    transfers.forEach((cf) => {
+      if (cf.kind !== "RDN_WITHDRAW" || cf.date_ms <= a.anchor_date_ms) return;
+      const amt = Math.round(cf.amount);
+      if (amt <= 0) return;
+      const dayNum = Number(toWibDayKey(cf.date_ms));
+      const alreadyCounted =
+        stockWdSigs.has(`${dayNum}|${amt}`) ||
+        stockWdSigs.has(`${dayNum - 1}|${amt}`) ||
+        stockWdSigs.has(`${dayNum + 1}|${amt}`);
+      if (!alreadyCounted) {
+        withdrawTotal += amt;
+        stockWdSigs.add(`${dayNum}|${amt}`);
         eventCount++;
       }
     });

@@ -2886,10 +2886,14 @@ function isDepositRdnTxServer_(tx, settings) {
 
 function isWithdrawRdnTxServer_(tx, settings) {
   if (Number(tx.type) !== 1) return false;
+  const srcLower = String(tx.source || "").toLowerCase().trim();
+  const refUpper = String(tx.ref_no || "").toUpperCase().trim();
+  if (/stockbit\s*withdrawal/i.test(srcLower) || /^SB_WD_/.test(refUpper)) return true;
   const d = String(tx.desc || "").toLowerCase();
   const rdnAcc = String((settings && settings.rdn_account_no) || "").replace(/\D/g, "");
   if (rdnAcc && d.replace(/[\s-]/g, "").indexOf(rdnAcc) !== -1) return true;
-  return /withdraw\s+rdn|tarik\s+dana\s+rdn|pencairan\s+rdn/i.test(d);
+  if (/withdraw\s+rdn|tarik\s+dana\s+rdn|pencairan\s+rdn/i.test(d)) return true;
+  return Number(tx.id_category) === 6 && /\brdn\b|\bstockbit\b|\bwithdraw\b|\btarik\s*dana\b/i.test(d);
 }
 
 function computeLiveCashPositionServer_(anchors, fallbackPos, transactions, stockTransactions, cashTransfers, settings) {
@@ -2904,14 +2908,29 @@ function computeLiveCashPositionServer_(anchors, fallbackPos, transactions, stoc
   if (anchors && anchors.BCA && anchors.BCA.anchor_date_ms > 0) {
     const ms = anchors.BCA.anchor_date_ms;
     let delta = 0;
+    const bcaWdSigs = {};
     txs.forEach(tx => {
       const dt = Number(tx.date) || 0;
       if (dt <= ms || isCcTxServer_(tx) || isCashOnlyTxServer_(tx) || isRdnOnlyTxServer_(tx)) return;
       const amt = Number(tx.amount) || 0;
       delta += Number(tx.type) === 1 ? amt : -amt;
+      if (isWithdrawRdnTxServer_(tx, settings) && amt > 0) {
+        const dayKey = Math.floor((dt + 7 * 3600 * 1000) / 86400000);
+        bcaWdSigs[dayKey + "|" + Math.round(amt)] = true;
+      }
     });
     cfs.forEach(cf => {
-      if (cf.kind === "CC_PAYMENT" && cf.date_ms > ms) delta -= cf.amount;
+      if (cf.date_ms <= ms) return;
+      if (cf.kind === "CC_PAYMENT") {
+        delta -= cf.amount;
+      } else if (cf.kind === "RDN_WITHDRAW") {
+        const amt = Math.round(cf.amount);
+        const dayNum = Math.floor((cf.date_ms + 7 * 3600 * 1000) / 86400000);
+        if (!bcaWdSigs[dayNum + "|" + amt] && !bcaWdSigs[(dayNum - 1) + "|" + amt] && !bcaWdSigs[(dayNum + 1) + "|" + amt]) {
+          delta += cf.amount;
+          bcaWdSigs[dayNum + "|" + amt] = true;
+        }
+      }
     });
     saldoBca = Math.round(anchors.BCA.anchor_amount + delta);
   }
@@ -2957,6 +2976,18 @@ function computeLiveCashPositionServer_(anchors, fallbackPos, transactions, stoc
       const dayNum = Math.floor((dt + 7 * 3600 * 1000) / 86400000);
       if (!stockWdSigs[dayNum + "|" + amt] && !stockWdSigs[(dayNum - 1) + "|" + amt] && !stockWdSigs[(dayNum + 1) + "|" + amt]) {
         delta -= amt;
+        stockWdSigs[dayNum + "|" + amt] = true;
+      }
+    });
+
+    cfs.forEach(cf => {
+      if (cf.kind !== "RDN_WITHDRAW" || cf.date_ms <= ms) return;
+      const amt = Math.round(Number(cf.amount) || 0);
+      if (amt <= 0) return;
+      const dayNum = Math.floor((cf.date_ms + 7 * 3600 * 1000) / 86400000);
+      if (!stockWdSigs[dayNum + "|" + amt] && !stockWdSigs[(dayNum - 1) + "|" + amt] && !stockWdSigs[(dayNum + 1) + "|" + amt]) {
+        delta -= amt;
+        stockWdSigs[dayNum + "|" + amt] = true;
       }
     });
 

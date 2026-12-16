@@ -177,6 +177,17 @@ export function isCcReversalRow(item) {
   return /\b(?:REVERSAL\s+CICILAN|REV\.?\s*CICILAN|KONVERSI\s+CICILAN|UBAH\s+CICILAN|INSTALLMENT\s+REV(?:ERSAL)?)\b/.test(u);
 }
 
+export function isRdnWithdrawalRow(item) {
+  if (!item) return false;
+  if (item.is_rdn_withdraw) return true;
+  if (Number(item.type) !== 1) return false;
+  const src = String(item.source || "").toLowerCase();
+  const ref = String(item.ref_no || "").toUpperCase();
+  const desc = String(item.desc || "").toLowerCase();
+  if (/stockbit\s*withdrawal/i.test(src) || /^SB_WD_/.test(ref)) return true;
+  return /\bwithdraw\s*rdn\b|\btarik\s*dana\s*rdn\b|\bpencairan\s*rdn\b/.test(desc);
+}
+
 function classifyDedupSourceGroup(row) {
   const src = String(row?.source || "").toLowerCase().trim();
   const ref = String(row?.ref_no || "").toUpperCase().trim();
@@ -254,6 +265,44 @@ export function annotateDuplicates(incomingRows = [], existingTransactions = [])
           cand.exclude_reason ||
           "Pelunasan Kartu Kredit (pengeluaran CC sudah dicatat di awal)",
         matchedExisting: null
+      };
+      return;
+    }
+
+    if (isRdnWithdrawalRow(cand)) {
+      const candAmt = Number(cand.amount) || 0;
+      const legacyMatch = existingPool.find((ex) => {
+        if (consumedIds.has(ex._id)) return false;
+        if (ex.type !== 1 || !isAmountSame(candAmt, ex.amount)) return false;
+        const dDiff = getMinDayDiff(cand, ex.dayIndex);
+        if (dDiff > 3) return false;
+        return (
+          isRdnWithdrawalRow(ex) ||
+          (Number(ex.id_category) === 6 && /\bwithdraw\b|\brdn\b|\bstockbit\b/i.test(String(ex.desc || "")))
+        );
+      });
+      if (legacyMatch) {
+        consumedIds.add(legacyMatch._id);
+      }
+      results[idx] = {
+        ...cand,
+        is_rdn_withdraw: true,
+        selected: false,
+        dupStatus: "EXCLUDED_RDN_WD",
+        dupReason: legacyMatch
+          ? `Sudah tercatat di Sheet #${legacyMatch._id} (transfer internal RDN → BCA)`
+          : "Transfer internal RDN → BCA (dicatat ke Cash Transfers, bukan Pemasukan Arus Kas)",
+        matchedExisting: legacyMatch
+          ? {
+              _id: legacyMatch._id,
+              date: legacyMatch.date,
+              desc: legacyMatch.desc,
+              amount: legacyMatch.amount,
+              source: legacyMatch.source || "",
+              validation_status: String(legacyMatch.validation_status || ""),
+              ref_no: String(legacyMatch.ref_no || "")
+            }
+          : null
       };
     }
   });
@@ -629,6 +678,12 @@ export function buildMonthlyClosingAudit({
         ? Number(reconciliation.expectedDbTotal)
         : Number(reconciliation.parsedDbTotal) || 0;
     const ccPayPdf = Number(reconciliation.excludedCcTotal) || 0;
+    const unlinkedRdnWdPdf = Math.round(
+      annotatedRows
+        .filter((r) => r.dupStatus === "EXCLUDED_RDN_WD" && !r.matchedExisting)
+        .reduce((a, b) => a + (Number(b.amount) || 0), 0) * 100
+    ) / 100;
+    const effectiveSheetIn = sheetInTotal + unlinkedRdnWdPdf;
     const saldoAwal =
       reconciliation.saldoAwal !== null && reconciliation.saldoAwal !== undefined
         ? Number(reconciliation.saldoAwal)
@@ -638,11 +693,11 @@ export function buildMonthlyClosingAudit({
         ? Number(reconciliation.saldoAkhir)
         : null;
 
-    const inDiff = Math.round((sheetInTotal - pdfIn) * 100) / 100;
+    const inDiff = Math.round((effectiveSheetIn - pdfIn) * 100) / 100;
     const outDiff = Math.round((sheetOutTotal + ccPayPdf - pdfOut) * 100) / 100;
     const computedEnd =
       saldoAwal !== null
-        ? Math.round((saldoAwal + sheetInTotal - sheetOutTotal - ccPayPdf) * 100) / 100
+        ? Math.round((saldoAwal + effectiveSheetIn - sheetOutTotal - ccPayPdf) * 100) / 100
         : null;
     const saldoDiff =
       computedEnd !== null && saldoAkhir !== null

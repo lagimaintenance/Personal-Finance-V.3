@@ -20,7 +20,7 @@ import {
   isStockbitTaxReportText
 } from "../utils/stockbitSoaParser.js";
 import { computeBudgetAndBurnRate, NON_REAL_INCOME_CAT_IDS } from "../utils/budgetAnalytics.js";
-import { getTxSourceBadge, resolveTxAllocation } from "../utils/liveCashEngine.js";
+import { getTxSourceBadge, resolveTxAllocation, isInternalRdnWithdrawTx } from "../utils/liveCashEngine.js";
 import {
   normalizeStockTransactions,
   computeMonthlyXirrSeries,
@@ -284,8 +284,10 @@ export function buildLiveFinancialContext(state, userMessage = "") {
     const amt = Number(tx.amount) || 0;
     const cid = Number(tx.id_category);
     if (tx.type === 1) {
-      monthlyMap[mk].income += amt;
-      if (!NON_REAL_INCOME_CAT_IDS.has(cid)) monthlyMap[mk].realIncome += amt;
+      if (!isInternalRdnWithdrawTx(tx, accountSettings) && cid !== 1 && cid !== 6) {
+        monthlyMap[mk].income += amt;
+        if (!NON_REAL_INCOME_CAT_IDS.has(cid)) monthlyMap[mk].realIncome += amt;
+      }
     } else {
       monthlyMap[mk].expense += amt;
       if (cid === 42) monthlyMap[mk].investOut += amt;
@@ -313,8 +315,10 @@ export function buildLiveFinancialContext(state, userMessage = "") {
     const amt = Number(tx.amount) || 0;
     const cid = Number(tx.id_category);
     if (tx.type === 1) {
-      focusIncome += amt;
-      if (!NON_REAL_INCOME_CAT_IDS.has(cid)) focusRealIncome += amt;
+      if (!isInternalRdnWithdrawTx(tx, accountSettings) && cid !== 1 && cid !== 6) {
+        focusIncome += amt;
+        if (!NON_REAL_INCOME_CAT_IDS.has(cid)) focusRealIncome += amt;
+      }
     } else {
       focusExpense += amt;
       if (cid === 42) focusInvestOut += amt;

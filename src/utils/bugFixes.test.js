@@ -12,7 +12,8 @@ import {
   getMonthKey,
   getCanonicalPeriodKey
 } from "./formatters.js";
-import { computeLiveCashState, getTxSourceBadge, isRdnOnlyTx } from "./liveCashEngine.js";
+import { computeLiveCashState, getTxSourceBadge, isRdnOnlyTx, isInternalRdnWithdrawTx } from "./liveCashEngine.js";
+import { annotateDuplicates, buildMonthlyClosingAudit } from "./deduplicator.js";
 import { computeMonthlyXirrSeries, normalizeStockTransactions, computeNetWealthHistorySeries, buildBehavioralAndAttributionAudit } from "./portfolioAnalytics.js";
 import { parseBcaStatementDetailed } from "./bcaRegexParser.js";
 import { parseStockbitSoaDeterministic, parseStockbitTaxReportDeterministic, crossCheckTaxReportDividends } from "./stockbitSoaParser.js";
@@ -609,4 +610,93 @@ test("Demo Mode never invokes external AI APIs (postFn or Firebase Gemini) in ch
     () => parseInvestmentSoaWithAI("RANDOM NON-STANDARD TEXT", "Desember 2026", [], null, { demoMode: true }),
     /Mode Demo/
   );
+});
+
+test("computeLiveCashState supports RDN_WITHDRAW in CASH_TRANSFERS without double-counting legacy rows", () => {
+  const anchorMs = new Date("2026-12-01T12:00:00+07:00").getTime();
+  const rdnWdTransfer = {
+    date_ms: new Date("2026-12-16T10:00:00+07:00").getTime(),
+    kind: "RDN_WITHDRAW",
+    amount: 3_000_000,
+    ref_no: "SB_WD_999"
+  };
+  const ccPayTransfer = {
+    date_ms: new Date("2026-12-16T11:00:00+07:00").getTime(),
+    kind: "CC_PAYMENT",
+    amount: 3_000_000,
+    ref_no: "MYBCA_CC_999"
+  };
+
+  const res = computeLiveCashState({
+    cashAnchors: {
+      BCA: { anchor_date_ms: anchorMs, anchor_amount: 5_000_000 },
+      RDN: { anchor_date_ms: anchorMs, anchor_amount: 10_000_000 },
+      CC: { anchor_date_ms: anchorMs, anchor_amount: 4_000_000 }
+    },
+    cashTransfers: [rdnWdTransfer, ccPayTransfer],
+    transactions: []
+  });
+
+  // BCA: 5jt + 3jt (RDN_WITHDRAW) - 3jt (CC_PAYMENT) = 5jt; RDN: 10jt - 3jt = 7jt; CC: 4jt - 3jt = 1jt
+  assert.equal(res.effectiveCashPosition.saldo_bca, 5_000_000);
+  assert.equal(res.effectiveCashPosition.cash_rdn, 7_000_000);
+  assert.equal(res.effectiveCashPosition.tagihan_cc, 1_000_000);
+
+  // Deduplicate if matching Stockbit Withdrawal still exists in STOCK_TRANSACTIONS and legacy TRANSACT
+  const legacyWdTx = {
+    _id: 77,
+    date: new Date("2026-12-16T10:05:00+07:00").getTime(),
+    type: 1,
+    id_category: 6,
+    desc: "Withdraw RDN Stockbit",
+    amount: 3_000_000,
+    source: "Stockbit Withdrawal",
+    ref_no: "SB_WD_999"
+  };
+  assert.equal(isInternalRdnWithdrawTx(legacyWdTx), true);
+  const resDedup = computeLiveCashState({
+    cashAnchors: {
+      BCA: { anchor_date_ms: anchorMs, anchor_amount: 5_000_000 },
+      RDN: { anchor_date_ms: anchorMs, anchor_amount: 10_000_000 },
+      CC: { anchor_date_ms: anchorMs, anchor_amount: 4_000_000 }
+    },
+    cashTransfers: [rdnWdTransfer, ccPayTransfer],
+    transactions: [legacyWdTx],
+    stockTransactions: [{ period_str: "Desember 2026", date_str: "16/12/2026", category: "Tarik Dana", description: "Withdraw RDN ke BCA", amount: 3_000_000 }]
+  });
+  assert.equal(resDedup.effectiveCashPosition.saldo_bca, 5_000_000);
+  assert.equal(resDedup.effectiveCashPosition.cash_rdn, 7_000_000);
+});
+
+test("bcaRegexParser & deduplicator route RDN withdrawal CR rows to EXCLUDED_RDN_WD while keeping closing balanced", () => {
+  const sample = `
+PERIODE : DESEMBER 2026
+SALDO AWAL : 5,000,000.00
+MUTASI CR  : 3,000,000.00 1
+MUTASI DB  : 3,000,000.00 1
+SALDO AKHIR : 5,000,000.00
+TANGGAL   KETERANGAN                                   MUTASI          SALDO
+16/12     TRSF E-BANKING CR 4994633351 STOCKBIT        3,000,000.00    8,000,000.00
+16/12     PEMBAYARAN - TERIMA KASIH KARTU KREDIT       3,000,000.00 DB 5,000,000.00
+`;
+  const detailed = parseBcaStatementDetailed(sample, { rdn_account_no: "4994633351" });
+  const annotated = annotateDuplicates(detailed.rows, []);
+
+  assert.equal(annotated.length, 2);
+  assert.equal(annotated[0].dupStatus, "EXCLUDED_RDN_WD");
+  assert.equal(annotated[0].selected, false);
+  assert.equal(annotated[1].dupStatus, "EXCLUDED_CC");
+  assert.equal(annotated[1].selected, false);
+
+  const audit = buildMonthlyClosingAudit({
+    annotatedRows: annotated,
+    existingTransactions: [],
+    statementType: "BCA_DEBIT",
+    reconciliation: detailed.reconciliation,
+    getSourceCodeFn: (tx) => getTxSourceBadge(tx).code
+  });
+  assert.equal(audit.balanceCheck.isBalanced, true);
+  assert.equal(audit.balanceCheck.inDiff, 0);
+  assert.equal(audit.balanceCheck.outDiff, 0);
+  assert.equal(audit.balanceCheck.saldoDiff, 0);
 });

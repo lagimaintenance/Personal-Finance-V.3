@@ -383,3 +383,53 @@ test("computeCashflowSankeyData uses SHARED allocationFilter when multiple non-S
   const partnerMakanLink = sankey.links.find((l) => l.id === "mid_shared__out_cat_25");
   assert.equal(partnerMakanLink.targetAllocation, "PARTNER");
 });
+
+test("computeCashflowSankeyData excludes internal Withdraw RDN Stockbit (#6/SB_WD) & Saldo Awal (#1) from income flows", () => {
+  const cats = [
+    { _id: 1, NAME: "Saldo Awal", TYPE: 1 },
+    { _id: 6, NAME: "Investasi (Masuk)", TYPE: 1 },
+    { _id: 25, NAME: "Makanan & Minuman", TYPE: 0 }
+  ];
+  const txs = [
+    {
+      _id: 1,
+      date: new Date("2026-12-01T08:00:00+07:00").getTime(),
+      amount: 10_000_000,
+      type: 1,
+      id_category: 1,
+      desc: "Saldo Awal"
+    },
+    {
+      _id: 2,
+      date: new Date("2026-12-16T09:00:00+07:00").getTime(),
+      amount: 3_000_000,
+      type: 1,
+      id_category: 6,
+      desc: "Withdraw RDN Stockbit",
+      source: "Stockbit Withdrawal",
+      ref_no: "SB_WD_123"
+    },
+    {
+      _id: 3,
+      date: new Date("2026-12-10T12:00:00+07:00").getTime(),
+      amount: 500_000,
+      type: 0,
+      id_category: 25,
+      desc: "Lunch",
+      source: "credit_card",
+      allocation: "SELF"
+    }
+  ];
+
+  const sankey = computeCashflowSankeyData({
+    transactions: txs,
+    categories: cats,
+    selectedMonth: "2026-12"
+  });
+
+  assert.equal(sankey.totalIncome, 0);
+  assert.equal(sankey.totalExpense, 500_000);
+  assert.equal(sankey.deficitDraw, 500_000);
+  assert.equal(sankey.columns[0].some((n) => n.id === "in_6" || n.id === "in_1"), false);
+  assert.equal(sankey.columns[0][0].id, "in_reserve");
+});

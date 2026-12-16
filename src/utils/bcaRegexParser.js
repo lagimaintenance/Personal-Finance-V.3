@@ -369,6 +369,10 @@ export function parseBcaStatementDetailed(text, accountSettings = null) {
       const isCcPayment =
         isCreditCardPaymentText(currentTx.headWithoutAmounts) ||
         isCreditCardPaymentText(cleanedDesc);
+      const isRdnWithdraw =
+        finalType === 1 &&
+        (/^Withdraw RDN Stockbit$/i.test(cleanedDesc) ||
+          /\bwithdraw\s*rdn\b|\btarik\s*dana\s*rdn\b|\bpencairan\s*rdn\b/i.test(cleanedDesc));
 
       rows.push({
         date: epochMs,
@@ -379,7 +383,8 @@ export function parseBcaStatementDetailed(text, accountSettings = null) {
         amount: currentTx.amount,
         source: "BCA Import",
         ref_no: finalRefNo,
-        is_cc_payment: isCcPayment
+        is_cc_payment: isCcPayment,
+        is_rdn_withdraw: isRdnWithdraw
       });
 
       currentTx = null;
@@ -486,9 +491,11 @@ export function parseBcaStatementDetailed(text, accountSettings = null) {
   const parsedCrList = rows.filter((r) => r.type === 1);
   const parsedDbList = rows.filter((r) => r.type === 0);
   const excludedCcList = rows.filter((r) => r.is_cc_payment);
+  const excludedRdnWdList = rows.filter((r) => r.is_rdn_withdraw);
   const parsedCrTotal = Math.round(parsedCrList.reduce((a, b) => a + b.amount, 0) * 100) / 100;
   const parsedDbTotal = Math.round(parsedDbList.reduce((a, b) => a + b.amount, 0) * 100) / 100;
   const excludedCcTotal = Math.round(excludedCcList.reduce((a, b) => a + b.amount, 0) * 100) / 100;
+  const excludedRdnWdTotal = Math.round(excludedRdnWdList.reduce((a, b) => a + b.amount, 0) * 100) / 100;
 
   let reconciliation = null;
   if (expectedSummary.crTotal !== null || expectedSummary.dbTotal !== null) {
@@ -512,6 +519,8 @@ export function parseBcaStatementDetailed(text, accountSettings = null) {
       dbDiff,
       excludedCcCount: excludedCcList.length,
       excludedCcTotal,
+      excludedRdnWdCount: excludedRdnWdList.length,
+      excludedRdnWdTotal,
       saldoAwal: expectedSummary.saldoAwal,
       saldoAkhir: expectedSummary.saldoAkhir,
       statementPeriodLabel: periodInfo.label,
