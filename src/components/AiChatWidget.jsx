@@ -434,6 +434,7 @@ function CouncilBreakdown({ council }) {
 export default function AiChatWidget({
   open,
   onSetOpen,
+  demoMode = false,
   accountKey = "",
   liveState,
   aiConfig = {},
@@ -584,6 +585,7 @@ export default function AiChatWidget({
   }, [open, onSetOpen]);
 
   function isEngineReady(eng) {
+    if (demoMode) return true;
     if (eng === "council") {
       return Boolean(
         aiConfig?.deepseekConfigured ||
@@ -599,7 +601,7 @@ export default function AiChatWidget({
   function handleSelectEngine(nextEngine) {
     setEngine(nextEngine);
     localStorage.setItem(STORAGE_KEYS.AI_PROVIDER, nextEngine);
-    if (!isEngineReady(nextEngine)) {
+    if (!demoMode && !isEngineReady(nextEngine)) {
       setCfgTab(nextEngine === "council" ? "deepseek" : nextEngine);
       setSettingsOpen(true);
     }
@@ -664,6 +666,10 @@ export default function AiChatWidget({
 
   async function handleSaveSettings(e) {
     e.preventDefault();
+    if (demoMode) {
+      setSettingsOpen(false);
+      return;
+    }
     if (!onSaveAiConfig) return;
     setSavingCfg(true);
     try {
@@ -724,17 +730,20 @@ export default function AiChatWidget({
           provider: engine,
           postFn,
           accountKey,
-          geminiServerConfigured: Boolean(aiConfig?.geminiConfigured)
+          geminiServerConfigured: Boolean(aiConfig?.geminiConfigured),
+          demoMode
         }
       );
       const provLabel =
         usedProvider === "council"
           ? "3 AI Debat"
-          : usedProvider === "deepseek"
-            ? "DeepSeek"
-            : usedProvider === "nvidia"
-              ? "NVIDIA"
-              : "Gemini";
+          : usedProvider === "demo"
+            ? "Demo Simulator"
+            : usedProvider === "deepseek"
+              ? "DeepSeek"
+              : usedProvider === "nvidia"
+                ? "NVIDIA"
+                : "Gemini";
       setMessages((prev) => [
         ...prev,
         {
@@ -802,8 +811,9 @@ export default function AiChatWidget({
     (aiConfig?.nvidiaConfigured ? 1 : 0) +
     (aiConfig?.geminiConfigured ? 1 : 0);
 
-  const activeSubtitle =
-    engine === "council"
+  const activeSubtitle = demoMode
+    ? "Mode Demo · Simulasi 0 API"
+    : engine === "council"
       ? `Panel Debat (${configuredCount}/3 AI aktif)`
       : engine === "deepseek"
         ? aiConfig?.deepseekConfigured
@@ -1088,10 +1098,14 @@ export default function AiChatWidget({
               )}
 
               <div className="ai-settings-foot">
-                <span className="muted">Sinkron otomatis dengan key IDX Trading Desk di Apps Script.</span>
-                <button type="submit" disabled={savingCfg} className="btn btn-primary btn-sm">
+                <span className="muted">
+                  {demoMode
+                    ? "Mode Demo aman: API AI (DeepSeek, NVIDIA, Gemini) dikunci agar kuota & billing Anda terlindungi."
+                    : "Sinkron otomatis dengan key IDX Trading Desk di Apps Script."}
+                </span>
+                <button type="submit" disabled={savingCfg || demoMode} className="btn btn-primary btn-sm">
                   <Check size={13} />
-                  <span>{savingCfg ? "..." : "Simpan"}</span>
+                  <span>{savingCfg ? "..." : demoMode ? "Dikunci (Demo)" : "Simpan"}</span>
                 </button>
               </div>
             </form>

@@ -145,6 +145,11 @@ export default function App() {
 
   const post = useCallback(
     async (payload, overrideCreds = null) => {
+      if (demoMode && !overrideCreds) {
+        throw new Error(
+          "Mode Demo: Aksi ke Google Apps Script / API AI dinonaktifkan untuk melindungi kuota & database."
+        );
+      }
       const activeCreds = overrideCreds || creds;
       return await apiPost({
         apiUrl: activeCreds.apiUrl,
@@ -153,7 +158,7 @@ export default function App() {
         onUnauthorized: handleUnauthorized
       });
     },
-    [creds, handleUnauthorized]
+    [creds, demoMode, handleUnauthorized]
   );
 
   const applyDatasetToState = useCallback((d, isAutoLogin = false) => {
@@ -316,7 +321,7 @@ export default function App() {
 
   // Keep local IndexedDB snapshot warm whenever user edits/saves data
   useEffect(() => {
-    if (!creds.apiUrl || loginVisible || transactions.length === 0) return;
+    if (demoMode || !creds.apiUrl || loginVisible || transactions.length === 0) return;
     const timer = setTimeout(() => {
       writeCachedSnapshot(creds.apiUrl, {
         settings: accountSettings,
@@ -940,6 +945,10 @@ export default function App() {
   }
 
   async function handleUpsertStockPeriod(payload) {
+    if (demoMode) {
+      showToast("Mode Demo: import/edit SOA tidak disimpan ke Google Sheets.", "info");
+      return;
+    }
     try {
       const res = await post({
         action: "upsertStockPeriod",
@@ -954,6 +963,10 @@ export default function App() {
   }
 
   async function handleUpsertStockPeriodsBatch(payloadList, onProgress) {
+    if (demoMode) {
+      showToast("Mode Demo: import/edit batch SOA tidak disimpan ke Google Sheets.", "info");
+      return;
+    }
     try {
       for (let i = 0; i < payloadList.length; i++) {
         const item = payloadList[i];
@@ -1539,6 +1552,7 @@ export default function App() {
               transition={{ duration: 0.18, ease: [0.16, 1, 0.3, 1] }}
             >
               <TransactionsTab
+                demoMode={demoMode}
                 transactions={transactions}
                 accountSettings={accountSettings}
                 categories={categories}
@@ -1578,6 +1592,7 @@ export default function App() {
               transition={{ duration: 0.18, ease: [0.16, 1, 0.3, 1] }}
             >
               <PortfolioTab
+                demoMode={demoMode}
                 stockPortfolio={stockPortfolio}
                 stockTransactions={stockTransactions}
                 stockbitCashflow={stockbitCashflow}
@@ -1590,7 +1605,15 @@ export default function App() {
                 onUpsertStockPeriodsBatch={handleUpsertStockPeriodsBatch}
                 onReconcileCashRdn={handleReconcileCashRdn}
                 personalDeskProfile={personalDeskProfile}
-                onRunDeskAction={(deskPayload) => post(deskPayload)}
+                onRunDeskAction={
+                  demoMode
+                    ? async () => {
+                        throw new Error(
+                          "Mode Demo: Koneksi AI & IDX Trading Desk dinonaktifkan agar kuota API Anda aman."
+                        );
+                      }
+                    : (deskPayload) => post(deskPayload)
+                }
                 focusDeskRequest={focusDeskRequest}
                 onOpenMorningGuard={() => {
                   playSoftClick();
@@ -1636,9 +1659,10 @@ export default function App() {
       <AiChatWidget
         open={aiOpen}
         onSetOpen={setAiOpen}
-        accountKey={creds.apiUrl || ""}
+        demoMode={demoMode}
+        accountKey={demoMode ? "demo-sandbox" : creds.apiUrl || ""}
         aiConfig={aiConfig}
-        postFn={post}
+        postFn={demoMode ? null : post}
         onSaveAiConfig={handleSaveAiConfig}
         contextSession={contextSession}
         onClearContextSession={handleClearContextSession}

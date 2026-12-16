@@ -581,6 +581,7 @@ function MobileTransactionItem({
 }
 
 export default function TransactionsTab({
+  demoMode = false,
   accountSettings = null,
   transactions,
   categories,
@@ -1128,8 +1129,11 @@ export default function TransactionsTab({
 
       if (mode === "ai") {
         setStatusMsg("AI memproses mutasi...");
-        rawParsed = await parseBcaStatementWithAI(textToParse, categories, (msg) =>
-          setStatusMsg(msg)
+        rawParsed = await parseBcaStatementWithAI(
+          textToParse,
+          categories,
+          (msg) => setStatusMsg(msg),
+          { demoMode }
         );
       } else if (isBcaCreditCardStatement(textToParse)) {
         const detailedCc = parseBcaCreditCardDetailed(textToParse);
@@ -2213,10 +2217,14 @@ export default function TransactionsTab({
                 type="button"
                 className={`seg-btn ${parserMode === "ai" ? "active" : ""}`}
                 onClick={() => setParserMode("ai")}
-                title="Fallback AI Parser untuk format teks non-standar"
+                title={
+                  demoMode
+                    ? "Nonaktif di Mode Demo untuk melindungi kuota API AI"
+                    : "Fallback AI Parser untuk format teks non-standar"
+                }
               >
                 <Sparkles size={13} />
-                <span>AI</span>
+                <span>{demoMode ? "AI (Nonaktif)" : "AI"}</span>
               </button>
               </div>
             </div>

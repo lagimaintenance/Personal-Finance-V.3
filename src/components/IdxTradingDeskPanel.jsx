@@ -102,6 +102,7 @@ function shortModelLabel(modelStr = "") {
 }
 
 export default function IdxTradingDeskPanel({
+  demoMode = false,
   stockHoldings = [],
   latestPeriodLabel = "",
   defensiveAset = 0,
@@ -270,7 +271,7 @@ export default function IdxTradingDeskPanel({
   }
 
   async function refreshConfigAndJournal(silent = true) {
-    if (!onRunDeskAction) return;
+    if (demoMode || !onRunDeskAction) return;
     setLoadingJournal(true);
     try {
       const [cRes, jRes] = await Promise.all([
@@ -293,9 +294,20 @@ export default function IdxTradingDeskPanel({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
+  function blockDemoDeskAction() {
+    if (!demoMode) return false;
+    if (showToast) {
+      showToast(
+        "Mode Demo: Koneksi API AI & IDX Trading Desk dinonaktifkan agar kuota API Anda aman.",
+        "info"
+      );
+    }
+    return true;
+  }
+
   async function handleSaveConfig(e) {
     e.preventDefault();
-    if (!onRunDeskAction) return;
+    if (blockDemoDeskAction() || !onRunDeskAction) return;
     setSavingCfg(true);
     try {
       const res = await onRunDeskAction({
@@ -324,7 +336,7 @@ export default function IdxTradingDeskPanel({
   }
 
   async function handleTestModels() {
-    if (!onRunDeskAction) return;
+    if (blockDemoDeskAction() || !onRunDeskAction) return;
     setTestingModels(true);
     setTestResults(null);
     try {
@@ -359,7 +371,7 @@ export default function IdxTradingDeskPanel({
   }
 
   async function handleResolveJournal() {
-    if (!onRunDeskAction) return;
+    if (blockDemoDeskAction() || !onRunDeskAction) return;
     setResolvingJournal(true);
     try {
       const res = await onRunDeskAction({ action: "td_resolve_journal" });
@@ -373,7 +385,7 @@ export default function IdxTradingDeskPanel({
   }
 
   async function handleRunPortfolioAudit() {
-    if (!onRunDeskAction) return;
+    if (blockDemoDeskAction() || !onRunDeskAction) return;
     const validHoldings = (stockHoldings || [])
       .filter((h) => Number(h.qty) > 0 && Number(h.market_value) > 0)
       .map((h) => ({
@@ -406,7 +418,7 @@ export default function IdxTradingDeskPanel({
 
   async function handleRunWatchlistScan(e) {
     if (e && e.preventDefault) e.preventDefault();
-    if (!onRunDeskAction) return;
+    if (blockDemoDeskAction() || !onRunDeskAction) return;
     const list = String(watchlistInput || "")
       .split(/[\s,;]+/)
       .map((s) => s.trim().toUpperCase())
@@ -455,6 +467,7 @@ export default function IdxTradingDeskPanel({
 
   async function handleRunDesk(e) {
     if (e && e.preventDefault) e.preventDefault();
+    if (blockDemoDeskAction()) return;
     if (!onRunDeskAction) {
       if (showToast) showToast("Koneksi backend IDX Desk belum tersedia.", "error");
       return;
@@ -805,7 +818,7 @@ export default function IdxTradingDeskPanel({
   }
 
   async function handleSaveJournal() {
-    if (!onRunDeskAction || !judge || !finalVerdict) return;
+    if (blockDemoDeskAction() || !onRunDeskAction || !judge || !finalVerdict) return;
     setSavingJournal(true);
     try {
       const isAudit = runAnalysisMode === "audit_position" && posAudit && posLawsEval;
@@ -927,6 +940,11 @@ export default function IdxTradingDeskPanel({
         </div>
 
         <div className="btn-row td-workspace-right">
+          {demoMode && (
+            <span className="rule-pill rule-warn" title="Kuota API AI dilindungi di Mode Demo">
+              Demo · AI API Nonaktif
+            </span>
+          )}
           {ihsgMacro && (
             <span
               className={

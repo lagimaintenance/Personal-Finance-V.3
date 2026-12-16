@@ -1,6 +1,6 @@
 import { initializeApp, getApps } from "firebase/app";
 import { getAI, getGenerativeModel, GoogleAIBackend } from "firebase/ai";
-import { FIREBASE_CONFIG, AI_MODEL_NAME, AI_FALLBACK_MODEL_NAME } from "../config";
+import { FIREBASE_CONFIG, AI_MODEL_NAME, AI_FALLBACK_MODEL_NAME } from "../config.js";
 import {
   getMonthKey,
   getCategoryName,
@@ -11,29 +11,52 @@ import {
   isMutualFundSymbol,
   parseAnyPeriodToTimestamp,
   parseDateFlexibleToMs
-} from "../utils/formatters";
-import { parseBibitSoaDeterministic, isBibitSoaText } from "../utils/bibitSoaParser";
+} from "../utils/formatters.js";
+import { parseBibitSoaDeterministic, isBibitSoaText } from "../utils/bibitSoaParser.js";
 import {
   parseStockbitSoaDeterministic,
   parseStockbitTaxReportDeterministic,
   isStockbitSoaText,
   isStockbitTaxReportText
-} from "../utils/stockbitSoaParser";
-import { computeBudgetAndBurnRate, NON_REAL_INCOME_CAT_IDS } from "../utils/budgetAnalytics";
-import { getTxSourceBadge, resolveTxAllocation } from "../utils/liveCashEngine";
+} from "../utils/stockbitSoaParser.js";
+import { computeBudgetAndBurnRate, NON_REAL_INCOME_CAT_IDS } from "../utils/budgetAnalytics.js";
+import { getTxSourceBadge, resolveTxAllocation } from "../utils/liveCashEngine.js";
 import {
   normalizeStockTransactions,
   computeMonthlyXirrSeries,
   evaluatePortfolioRules,
   buildBehavioralAndAttributionAudit
-} from "../utils/portfolioAnalytics";
+} from "../utils/portfolioAnalytics.js";
 import {
   computePersonalDna,
   buildCompactPersonalProfileForChat
-} from "../utils/personalDna";
+} from "../utils/personalDna.js";
 
-const app = getApps().length === 0 ? initializeApp(FIREBASE_CONFIG) : getApps()[0];
-const ai = getAI(app, { backend: new GoogleAIBackend() });
+let _aiModelsCache = null;
+function getAiModels() {
+  if (_aiModelsCache) return _aiModelsCache;
+  const app = getApps().length === 0 ? initializeApp(FIREBASE_CONFIG) : getApps()[0];
+  const ai = getAI(app, { backend: new GoogleAIBackend() });
+  _aiModelsCache = {
+    chatModelPrimary: getGenerativeModel(ai, {
+      model: AI_MODEL_NAME,
+      systemInstruction: AGENT_SYSTEM_INSTRUCTION
+    }),
+    chatModelFallback: getGenerativeModel(ai, {
+      model: AI_FALLBACK_MODEL_NAME,
+      systemInstruction: AGENT_SYSTEM_INSTRUCTION
+    }),
+    parserModelPrimary: getGenerativeModel(ai, {
+      model: AI_MODEL_NAME,
+      generationConfig: { temperature: 0.1 }
+    }),
+    parserModelFallback: getGenerativeModel(ai, {
+      model: AI_FALLBACK_MODEL_NAME,
+      generationConfig: { temperature: 0.1 }
+    })
+  };
+  return _aiModelsCache;
+}
 
 const AGENT_SYSTEM_INSTRUCTION = `Kamu adalah Personal Finance AI Agent — asisten personal finance, arus kas, dan portofolio investasi (Saham + Obligasi + Reksa Dana) yang tajam, ringkas, berbasis angka nyata, dan bisa mengeksekusi aksi pencatatan langsung ke Google Sheets akun yang sedang login.
 
@@ -109,26 +132,6 @@ Guardrail wajib:
 - Jika kandidat edit/hapus ambigu, sebutkan daftar kandidatnya dulu dan minta kepastian (tanpa blok action).
 - JANGAN menambahkan blok \`\`\`action\`\`\` jika pengguna hanya bertanya atau meminta analisis.`;
 
-const chatModelPrimary = getGenerativeModel(ai, {
-  model: AI_MODEL_NAME,
-  systemInstruction: AGENT_SYSTEM_INSTRUCTION
-});
-
-const chatModelFallback = getGenerativeModel(ai, {
-  model: AI_FALLBACK_MODEL_NAME,
-  systemInstruction: AGENT_SYSTEM_INSTRUCTION
-});
-
-const parserModelPrimary = getGenerativeModel(ai, {
-  model: AI_MODEL_NAME,
-  generationConfig: { temperature: 0.1 }
-});
-
-const parserModelFallback = getGenerativeModel(ai, {
-  model: AI_FALLBACK_MODEL_NAME,
-  generationConfig: { temperature: 0.1 }
-});
-
 let chatSession = null;
 let usingFallbackChat = false;
 let externalChatHistory = [];
@@ -150,6 +153,7 @@ function isTransientError(err) {
 }
 
 async function generateParserContentWithFallback(prompt, onProgress) {
+  const { parserModelPrimary, parserModelFallback } = getAiModels();
   try {
     return await parserModelPrimary.generateContent(prompt);
   } catch (err) {
@@ -651,13 +655,114 @@ function parseAgentResponse(rawText) {
   };
 }
 
+function fmtIdrDemo(num) {
+  const n = Math.round(Number(num) || 0);
+  const absStr = Math.abs(n).toLocaleString("id-ID");
+  return n < 0 ? `-Rp ${absStr}` : `Rp ${absStr}`;
+}
+
+export function buildDemoChatReply(pesanUser, liveState, provider = "gemini") {
+  let ctx = {};
+  try {
+    ctx = JSON.parse(buildLiveFinancialContext(liveState, pesanUser));
+  } catch (_) {
+    ctx = {};
+  }
+  const pos = ctx.posisi_aset || {};
+  const ring = ctx.ringkasan_bulan_fokus || {};
+  const bdg = ctx.budget_dan_burn_rate || {};
+  const pf = ctx.portofolio_investasi || {};
+  const q = String(pesanUser || "").toLowerCase();
+
+  const topCat = Array.isArray(ring.top_pengeluaran) && ring.top_pengeluaran[0]
+    ? `${ring.top_pengeluaran[0].kategori} (${fmtIdrDemo(ring.top_pengeluaran[0].total)})`
+    : "-";
+  const partnerRow = (ring.peruntukan_konsumsi || []).find((p) => p.code === "PARTNER");
+  const partnerLine = partnerRow
+    ? `Pengeluaran Pacar bulan ${ring.periode || "ini"}: **${fmtIdrDemo(partnerRow.total)}** (${partnerRow.porsi_pct}% dari konsumsi).`
+    : "Belum ada pengeluaran kategori Pacar pada periode fokus.";
+
+  const sahamList = Array.isArray(pf.saham)
+    ? pf.saham.slice(0, 4).map((s) => `${s.symbol} (${s.return_pct >= 0 ? "+" : ""}${s.return_pct}%)`).join(", ")
+    : "-";
+
+  const lines = [];
+  if (/saham|porto|pbsa|bmri|invest|xirr|reksadana|obligasi|jual|beli/.test(q) && pf.total_investasi !== undefined) {
+    lines.push(
+      `Ringkasan Portofolio Demo (**${pf.periode_terbaru || "Terkini"}**):`,
+      `- Total Investasi: **${fmtIdrDemo(pf.total_investasi)}** (Saham ${fmtIdrDemo(pf.nilai_pasar_saham)} · Reksa Dana ${fmtIdrDemo(pf.nilai_pasar_reksadana)})`,
+      `- Unrealized: **${fmtIdrDemo(pf.unrealized_rp)}** · Cash RDN: **${fmtIdrDemo(pos.cash_rdn)}**`,
+      `- Kepemilikan utama: ${sahamList}`
+    );
+  } else if (/pacar|partner|peruntukan|keluar|belanja|boros|kategori/.test(q)) {
+    lines.push(
+      `Ringkasan Belanja Demo (**${ring.periode || "Bulan Fokus"}**):`,
+      `- Konsumsi Non-Investasi: **${fmtIdrDemo(ring.konsumsi_nyata)}** dari Pemasukan **${fmtIdrDemo(ring.pemasukan_nyata)}**`,
+      `- Pos terbesar: **${topCat}**`,
+      `- ${partnerLine}`
+    );
+  } else {
+    lines.push(
+      `Ringkasan Keuangan Demo (**${ring.periode || "Terkini"}**):`,
+      `- Cash Bersih: **${fmtIdrDemo(pos.cash_bersih)}** (BCA ${fmtIdrDemo(pos.saldo_bca)} + RDN ${fmtIdrDemo(pos.cash_rdn)} − CC ${fmtIdrDemo(pos.tagihan_cc_info)})`,
+      `- Total Aset Bersih: **${fmtIdrDemo(pos.total_aset_bersih)}**`,
+      `- Konsumsi Bulan Fokus: **${fmtIdrDemo(ring.konsumsi_nyata)}** · Aman/hari: **${fmtIdrDemo(bdg.aman_per_hari)}**`
+    );
+  }
+  lines.push(
+    "",
+    "_Mode Demo aktif — balasan disimulasikan secara lokal (0 kuota API DeepSeek / NVIDIA / Gemini terpakai)._"
+  );
+  const replyText = lines.join("\n");
+
+  const normProv = String(provider || "gemini").toLowerCase();
+  const council =
+    normProv === "council"
+      ? {
+          agents: [
+            {
+              provider: "deepseek",
+              label: "DeepSeek (Simulasi Demo)",
+              ok: true,
+              cleanText: `Fokus jaga rasio konsumsi terhadap pemasukan (**${ring.savings_rate_pct ?? 0}%** savings rate) & amankan kas bersih **${fmtIdrDemo(pos.cash_bersih)}**.`,
+              text: ""
+            },
+            {
+              provider: "nvidia",
+              label: "NVIDIA (Simulasi Demo)",
+              ok: true,
+              cleanText: `Pos belanja terbesar ada di **${topCat}**. Disarankan cek porsi defensif portofolio dibanding ekuitas.`,
+              text: ""
+            },
+            {
+              provider: "gemini",
+              label: "Gemini (Simulasi Demo)",
+              ok: true,
+              cleanText: `Total Aset Bersih demo **${fmtIdrDemo(pos.total_aset_bersih)}**. Hubungkan Google Apps Script pribadi untuk analisis AI live.`,
+              text: ""
+            }
+          ]
+        }
+      : null;
+
+  return {
+    replyText,
+    action: null,
+    council,
+    usedProvider: normProv === "council" ? "council" : "demo",
+    usedModel: "Simulasi Lokal (0 API)"
+  };
+}
+
 export async function kirimPesanKeAgen(pesanUser, liveState, options = {}) {
   const {
     provider = "gemini",
     postFn = null,
     accountKey = "",
-    geminiServerConfigured = false
+    geminiServerConfigured = false,
+    demoMode = false
   } = options || {};
+  const isDemo = Boolean(demoMode || liveState?.accountSettings?.demoMode);
   const normalizedKey = String(accountKey || "").trim();
   if (normalizedKey && activeSessionAccountKey && activeSessionAccountKey !== normalizedKey) {
     resetSesiAgen();
@@ -668,6 +773,14 @@ export async function kirimPesanKeAgen(pesanUser, liveState, options = {}) {
 
   const normalizedProvider =
     provider === "external" ? "nvidia" : String(provider || "gemini").toLowerCase();
+
+  if (isDemo) {
+    const demoResult = buildDemoChatReply(pesanUser, liveState, normalizedProvider);
+    externalChatHistory.push({ role: "user", content: pesanUser });
+    externalChatHistory.push({ role: "assistant", content: demoResult.replyText });
+    return demoResult;
+  }
+
   const contextStr = buildLiveFinancialContext(liveState, pesanUser);
   const promptLengkap = `[KONTEKS DATA KEUANGAN LIVE]\n${contextStr}\n\n[PESAN PENGGUNA]\n${pesanUser}`;
 
@@ -745,6 +858,7 @@ export async function kirimPesanKeAgen(pesanUser, liveState, options = {}) {
   }
 
   // Firebase Gemini (pass slim history without repeated live snapshots to avoid token bloat)
+  const { chatModelPrimary, chatModelFallback } = getAiModels();
   const firebaseHistory = trimmedHistory.map((m) => ({
     role: m.role === "assistant" ? "model" : "user",
     parts: [{ text: m.content }]
@@ -836,7 +950,12 @@ function splitTextIntoChunks(rawText, maxChars = 9500) {
   return chunks;
 }
 
-export async function parseBcaStatementWithAI(rawText, categories, onProgress) {
+export async function parseBcaStatementWithAI(rawText, categories, onProgress, options = {}) {
+  if (options?.demoMode) {
+    throw new Error(
+      "Mode Demo: Parser AI (Gemini) dinonaktifkan untuk melindungi kuota API. Gunakan mode Auto (PDF/Regex) yang berjalan 100% lokal."
+    );
+  }
   const chunks = splitTextIntoChunks(rawText, 9500);
   const validCatIds = new Set(categories.map((c) => Number(c._id)));
   const catListStr = categories
@@ -919,7 +1038,8 @@ export async function parseInvestmentSoaWithAI(
   rawText,
   periodHint = "",
   existingStockPortfolio = [],
-  onProgress
+  onProgress,
+  options = {}
 ) {
   const isBibitDoc = isBibitSoaText(rawText);
   const isTaxReportDoc = !isBibitDoc && isStockbitTaxReportText(rawText);
@@ -947,6 +1067,12 @@ export async function parseInvestmentSoaWithAI(
     if (localStockbit && localStockbit.portfolioRows.length > 0) {
       return localStockbit;
     }
+  }
+
+  if (options?.demoMode) {
+    throw new Error(
+      "Mode Demo: Fallback Parser AI (Gemini) dinonaktifkan untuk melindungi kuota API. Gunakan PDF/teks Stockbit atau Bibit standar agar diproses secara lokal."
+    );
   }
 
   if (onProgress) {

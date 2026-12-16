@@ -49,6 +49,7 @@ function getRuleBadgeClass(status) {
 }
 
 export default function PortfolioTab({
+  demoMode = false,
   stockPortfolio,
   stockTransactions,
   stockbitCashflow,
@@ -613,7 +614,8 @@ export default function PortfolioTab({
             text,
             hint,
             stockPortfolio,
-            (msg) => setSoaStatus(`[${i + 1}/${files.length}] ${msg}`)
+            (msg) => setSoaStatus(`[${i + 1}/${files.length}] ${msg}`),
+            { demoMode }
           );
           parsedBatch.push({ ...result, fileName: file.name });
         }
@@ -1785,6 +1787,7 @@ export default function PortfolioTab({
         {deskOpen && (
           <div className="ed-disclosure-body">
             <IdxTradingDeskPanel
+              demoMode={demoMode}
               stockHoldings={latestPeriodSummary?.stockHoldings || periodData.stockHoldings}
               latestPeriodLabel={periods[periods.length - 1]?.label || activePeriodLabel}
               defensiveAset={latestPeriodSummary?.defensiveAset || 0}

@@ -26,6 +26,11 @@ import {
 import { normalizeBudgets } from "./budgetAnalytics.js";
 import { buildMonthlyRecapData, downloadMonthlyRecapPdf } from "./monthlyRecapPdf.js";
 import { buildDemoDataset } from "./demoDataset.js";
+import {
+  kirimPesanKeAgen,
+  parseBcaStatementWithAI,
+  parseInvestmentSoaWithAI
+} from "../services/aiAgent.js";
 
 test("parseNumberLoose handles multi-dot Indonesian thousands without breaking decimals", () => {
   assert.equal(parseNumberLoose("1.500.000"), 1500000);
@@ -556,4 +561,52 @@ test("monthlyRecapPdf compiles clean white-background single-page Wealth Recap P
   const { doc, filename } = downloadMonthlyRecapPdf(recap, { save: false });
   assert.equal(filename, "Wealth_Recap_Desember_2026.pdf");
   assert.equal(doc.getNumberOfPages(), 1);
+});
+
+test("Demo Mode never invokes external AI APIs (postFn or Firebase Gemini) in chat or AI document parsers", async () => {
+  const demo = buildDemoDataset(new Date("2026-12-15T12:00:00+07:00"));
+  let postCalls = 0;
+  const guardedPostFn = async () => {
+    postCalls++;
+    throw new Error("Should not call GAS backend in Demo Mode");
+  };
+
+  const liveState = {
+    transactions: demo.transactions,
+    categories: demo.categories,
+    cashPosition: demo.cashPosition,
+    monthlyBudgets: demo.monthlyBudgets,
+    budgetConfig: demo.budgetConfig,
+    stockPortfolio: demo.stockPortfolio,
+    stockTransactions: demo.stockTransactions,
+    stockbitCashflow: demo.stockbitCashflow,
+    mutualFunds: demo.mutualFunds,
+    accountSettings: demo.settings,
+    aiMemory: []
+  };
+
+  for (const prov of ["gemini", "deepseek", "nvidia", "council"]) {
+    const res = await kirimPesanKeAgen("cek portofolio & cash gua", liveState, {
+      provider: prov,
+      postFn: guardedPostFn,
+      accountKey: "demo-sandbox",
+      geminiServerConfigured: true,
+      demoMode: true
+    });
+    assert.equal(postCalls, 0);
+    assert.match(res.replyText, /Mode Demo aktif/);
+    assert.equal(res.action, null);
+    if (prov === "council") {
+      assert.equal(res.council?.agents?.length, 3);
+    }
+  }
+
+  await assert.rejects(
+    () => parseBcaStatementWithAI("MUTASI BCA", demo.categories, null, { demoMode: true }),
+    /Mode Demo/
+  );
+  await assert.rejects(
+    () => parseInvestmentSoaWithAI("RANDOM NON-STANDARD TEXT", "Desember 2026", [], null, { demoMode: true }),
+    /Mode Demo/
+  );
 });
