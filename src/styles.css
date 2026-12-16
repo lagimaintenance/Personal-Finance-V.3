@@ -6634,7 +6634,7 @@ body,
   display: inline-flex;
   align-items: center;
   gap: 0.2rem;
-  padding: 0.2rem 0.52rem;
+  padding: 0.22rem 0.56rem;
   border-radius: 999px;
   border: 1px solid var(--accent-green-border);
   background: var(--accent-green-soft);
@@ -6643,19 +6643,32 @@ body,
   font-size: 0.7rem;
   font-weight: 600;
   cursor: pointer;
+  transition: background 0.15s ease, border-color 0.15s ease, color 0.15s ease;
+}
+
+.sankey-jump-btn:hover {
+  border-color: var(--accent-green);
+  background: color-mix(in srgb, var(--accent-green) 22%, transparent);
 }
 
 .sankey-clear-btn {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 22px;
-  height: 22px;
+  width: 26px;
+  height: 26px;
   border-radius: 999px;
   border: 1px solid var(--border);
   background: transparent;
   color: var(--text-muted);
   cursor: pointer;
+  transition: background 0.15s ease, border-color 0.15s ease, color 0.15s ease;
+}
+
+.sankey-clear-btn:hover {
+  background: var(--bg-card);
+  border-color: var(--border-strong);
+  color: var(--text);
 }
 
 .sankey-svg-shell {
@@ -6703,6 +6716,17 @@ body,
   white-space: nowrap;
   cursor: pointer;
   flex-shrink: 0;
+  transition: border-color 0.15s ease, background 0.15s ease, color 0.15s ease, transform 0.14s ease;
+}
+
+.sankey-qchip:hover {
+  background: var(--bg-card);
+  border-color: var(--border-strong);
+  color: var(--text);
+}
+
+.sankey-qchip:active {
+  transform: scale(0.98);
 }
 
 .sankey-qchip strong {
@@ -6745,6 +6769,27 @@ body,
 .sankey-leg-dot.kind-expense { background: #a1a1aa; }
 
 @media (max-width: 520px) {
+  .sankey-readout {
+    height: auto;
+    min-height: 40px;
+    padding: 0.36rem 0.65rem;
+  }
+
+  .sankey-readout-active {
+    flex-wrap: wrap;
+    row-gap: 0.28rem;
+  }
+
+  .sankey-readout-main {
+    flex-wrap: wrap;
+    row-gap: 0.12rem;
+    min-width: 120px;
+  }
+
+  .sankey-qchip {
+    padding: 0.34rem 0.62rem;
+  }
+
   .sankey-svg {
     min-width: 0;
   }
@@ -6760,6 +6805,7 @@ body,
 
 .sankey-link {
   cursor: pointer;
+  transition: opacity 0.16s ease, fill 0.16s ease;
 }
 
 .sankey-link.kind-income,
@@ -6797,6 +6843,7 @@ body,
 
 .sankey-node-group {
   cursor: pointer;
+  transition: opacity 0.16s ease;
 }
 
 .sankey-node-group.is-dim {
@@ -7887,6 +7934,8 @@ body,
 @media (prefers-reduced-motion: reduce) {
   .ov-mood-glow,
   .sankey-link,
+  .sankey-node-group,
+  .sankey-qchip,
   .hm-cell,
   .story-prog-fill {
     transition: none !important;
@@ -9540,6 +9589,11 @@ body,
 .ov-canvas-v33 .sankey-readout {
   border-radius: 14px;
   background: color-mix(in srgb, var(--bg-subtle) 65%, transparent);
+}
+
+.ov-canvas-v33 .sankey-label,
+.ov-canvas-v33 .sankey-sublabel {
+  stroke: var(--bg);
 }
 
 .ov-canvas-v33 .hm-nav-group {
