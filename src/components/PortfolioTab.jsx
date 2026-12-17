@@ -67,7 +67,6 @@ export default function PortfolioTab({
   focusDeskRequest = null,
   onOpenMorningGuard,
   morningAlertCount = 0,
-  dailyNetWorthSummary = null,
   onOpenDailyNetWorth,
   showToast
 }) {
@@ -1296,12 +1295,7 @@ export default function PortfolioTab({
                     title="Lihat tabel kenaikan & penurunan Aset Bersih per hari"
                   >
                     <Calendar size={12} />
-                    <span>
-                      Harian
-                      {dailyNetWorthSummary?.today
-                        ? ` (${dailyNetWorthSummary.today.pnlPct >= 0 ? "+" : ""}${dailyNetWorthSummary.today.pnlPct.toFixed(1)}%)`
-                        : ""}
-                    </span>
+                    <span>Harian</span>
                   </button>
                 )}
                 <button

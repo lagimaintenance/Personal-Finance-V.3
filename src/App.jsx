@@ -36,7 +36,7 @@ import TransactionsTab from "./components/TransactionsTab";
 import PortfolioTab from "./components/PortfolioTab";
 import BackupModal from "./components/BackupModal";
 import MorningGuardModal from "./components/MorningGuardModal";
-import DailyNetWorthModal from "./components/DailyNetWorthModal";
+import DailyNetWorthPage from "./components/DailyNetWorthPage";
 import AiChatWidget from "./components/AiChatWidget";
 import { resetSesiAgen } from "./services/aiAgent";
 import Toast from "./components/Toast";
@@ -59,7 +59,7 @@ export default function App() {
   const [aiOpen, setAiOpen] = useState(false);
   const [backupOpen, setBackupOpen] = useState(false);
   const [morningGuardOpen, setMorningGuardOpen] = useState(false);
-  const [dailyNwOpen, setDailyNwOpen] = useState(false);
+  const [dailyNwReturnTab, setDailyNwReturnTab] = useState("overview");
   const [dailyNwWindowDays, setDailyNwWindowDays] = useState(30);
   const [dailyNwMasked, setDailyNwMasked] = useState(false);
   const [syncingDailyNw, setSyncingDailyNw] = useState(false);
@@ -1592,11 +1592,12 @@ export default function App() {
                   setZenLocked(false);
                   setActiveTab("portfolio");
                 }}
-                dailyNetWorthSummary={dailyNetWorthData}
                 onOpenDailyNetWorth={(maskedFlag = false) => {
                   playSoftClick();
+                  setDailyNwReturnTab("overview");
                   setDailyNwMasked(Boolean(maskedFlag));
-                  setDailyNwOpen(true);
+                  setZenLocked(false);
+                  setActiveTab("networth");
                 }}
                 onOpenAi={() => {
                   playSoftClick();
@@ -1683,13 +1684,38 @@ export default function App() {
                   setMorningGuardOpen(true);
                 }}
                 morningAlertCount={morningGuard.alerts.length}
-                dailyNetWorthSummary={dailyNetWorthData}
                 onOpenDailyNetWorth={(maskedFlag = false) => {
                   playSoftClick();
+                  setDailyNwReturnTab("portfolio");
                   setDailyNwMasked(Boolean(maskedFlag));
-                  setDailyNwOpen(true);
+                  setZenLocked(false);
+                  setActiveTab("networth");
                 }}
                 showToast={showToast}
+              />
+            </motion.div>
+          )}
+
+          {activeTab === "networth" && (
+            <motion.div
+              key="networth"
+              initial={{ opacity: 0, y: 6 }}
+              animate={{ opacity: 1, y: 0 }}
+              exit={{ opacity: 0, y: -6 }}
+              transition={{ duration: 0.16 }}
+            >
+              <DailyNetWorthPage
+                dailyData={dailyNetWorthData}
+                theme={theme}
+                demoMode={demoMode}
+                syncing={syncingDailyNw}
+                onSyncDailyBackfill={handleSyncDailyBackfill}
+                onBack={() => setActiveTab(dailyNwReturnTab || "overview")}
+                backLabel={dailyNwReturnTab === "portfolio" ? "Investasi" : "Ringkasan"}
+                isMasked={dailyNwMasked || effectiveZenLocked}
+                mask={(str) => (dailyNwMasked || effectiveZenLocked ? "••••••" : str)}
+                windowDays={dailyNwWindowDays}
+                onChangeWindowDays={setDailyNwWindowDays}
               />
             </motion.div>
           )}
@@ -1707,18 +1733,6 @@ export default function App() {
         onSaveHoldCommitment={handleSaveHoldCommitment}
         onClearHoldCommitment={handleClearHoldCommitment}
         onAnalyzeInDesk={handleAnalyzeInDeskFromGuard}
-      />
-
-      <DailyNetWorthModal
-        open={dailyNwOpen && !effectiveZenLocked && !loginVisible}
-        onClose={() => setDailyNwOpen(false)}
-        dailyData={dailyNetWorthData}
-        demoMode={demoMode}
-        syncing={syncingDailyNw}
-        onSyncDailyBackfill={handleSyncDailyBackfill}
-        windowDays={dailyNwWindowDays}
-        onChangeWindowDays={setDailyNwWindowDays}
-        mask={(str) => (dailyNwMasked || effectiveZenLocked ? "••••••" : str)}
       />
 
       <BackupModal
