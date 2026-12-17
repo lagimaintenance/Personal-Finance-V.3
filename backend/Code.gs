@@ -23,7 +23,8 @@ const SHEET_NAMES = {
   MONTHLY_BUDGET: "MONTHLY_BUDGET",
   SETTINGS: "SETTINGS",
   AI_FEEDBACK: "AI_FEEDBACK",
-  AI_MEMORY: "AI_MEMORY"
+  AI_MEMORY: "AI_MEMORY",
+  NET_WORTH_DAILY: "NET_WORTH_DAILY"
 };
 
 const DEFAULT_CATEGORIES = [
@@ -188,7 +189,8 @@ function doPost(e) {
           budgetConfig: getBudgetConfig_(),
           contextSession: getContextSession_(),
           aiConfig: getAiConfigPublic_(),
-          aiMemory: readAiMemory_(ss)
+          aiMemory: readAiMemory_(ss),
+          netWorthDaily: readNetWorthDaily_(ss)
         }
       });
     }
@@ -369,6 +371,15 @@ function doPost(e) {
       return jsonResponse_(handleAiGetFeedback_(ss));
     }
 
+    if (action === "nw_snapshot_today") {
+      return jsonResponse_(handleNwSnapshotToday_(ss));
+    }
+
+    if (action === "nw_backfill_daily") {
+      const days = Math.max(7, Math.min(90, Number(payload.days) || 35));
+      return jsonResponse_(handleNwBackfillDaily_(ss, days));
+    }
+
     return jsonResponse_({ status: "error", message: "Action tidak dikenali: " + action });
   } catch (err) {
     return jsonResponse_({ status: "error", message: err && err.message ? err.message : String(err) });
@@ -403,6 +414,64 @@ function readSheetObjects_(ss, sheetName) {
     rows.push(obj);
   }
   return rows;
+}
+
+function readNetWorthDaily_(ss) {
+  const rows = readSheetObjects_(ss, SHEET_NAMES.NET_WORTH_DAILY);
+  if (!rows || !rows.length) return [];
+  return rows
+    .map(r => {
+      let ymd = "";
+      if (typeof r.date_ymd === "number" && r.date_ymd > 100000000000) {
+        ymd = Utilities.formatDate(new Date(r.date_ymd), "Asia/Jakarta", "yyyy-MM-dd");
+      } else {
+        const s = String(r.date_ymd || "").trim();
+        const m = s.match(/^(\d{4})-(\d{1,2})-(\d{1,2})/);
+        if (m) ymd = m[1] + "-" + ("0" + m[2]).slice(-2) + "-" + ("0" + m[3]).slice(-2);
+      }
+      if (!ymd) return null;
+      return {
+        date_ymd: ymd,
+        total_aset_bersih: Math.round(Number(r.total_aset_bersih) || 0),
+        cash_bersih: Math.round(Number(r.cash_bersih) || 0),
+        saldo_bca: Math.round(Number(r.saldo_bca) || 0),
+        cash_rdn: Math.round(Number(r.cash_rdn) || 0),
+        tagihan_cc: Math.round(Number(r.tagihan_cc) || 0),
+        stock_aset: Math.round(Number(r.stock_aset) || 0),
+        mf_aset: Math.round(Number(r.mf_aset) || 0),
+        bond_aset: Math.round(Number(r.bond_aset) || 0),
+        source: String(r.source || "SNAPSHOT"),
+        updated_at: String(r.updated_at || "")
+      };
+    })
+    .filter(Boolean)
+    .sort((a, b) => a.date_ymd.localeCompare(b.date_ymd));
+}
+
+function handleNwSnapshotToday_(ss) {
+  if (typeof snapshotDailyNetWorth_ !== "function") {
+    return { status: "error", message: "Fungsi snapshotDailyNetWorth_ belum tersedia." };
+  }
+  const snap = snapshotDailyNetWorth_(ss);
+  return {
+    status: "ok",
+    data: readNetWorthDaily_(ss),
+    snapshot: snap,
+    message: snap ? "Snapshot Aset Bersih hari ini (" + snap.date_ymd + ") tersimpan." : "Snapshot disimpan."
+  };
+}
+
+function handleNwBackfillDaily_(ss, days) {
+  if (typeof backfillNetWorthDaily_ !== "function") {
+    return { status: "error", message: "Fungsi backfillNetWorthDaily_ belum tersedia." };
+  }
+  const res = backfillNetWorthDaily_(ss, days || 35);
+  return {
+    status: "ok",
+    data: readNetWorthDaily_(ss),
+    stats: res,
+    message: "Berhasil menyusun " + (res.totalRows || 0) + " hari histori Aset Bersih (Yahoo IDX)."
+  };
 }
 
 function readCategories_(ss) {

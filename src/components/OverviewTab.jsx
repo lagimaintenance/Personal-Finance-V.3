@@ -220,7 +220,9 @@ export default function OverviewTab({
   onNavigateToBudget,
   onNavigateToTransactions,
   onNavigateToPortfolio,
-  onOpenAi
+  onOpenAi,
+  dailyNetWorthSummary = null,
+  onOpenDailyNetWorth
 }) {
   const [privacyMode, setPrivacyMode] = useState(
     () => localStorage.getItem(PRIVACY_KEY) === "1"
@@ -1056,6 +1058,48 @@ export default function OverviewTab({
                 <i className="sh-4" style={{ width: `${metrics.mfPct + metrics.bondPct}%` }} />
               )}
             </div>
+
+            {!zenLocked && dailyNetWorthSummary?.today && onOpenDailyNetWorth && (
+              <button
+                type="button"
+                className="ov-nw-daily-pill num-cell"
+                onClick={() => {
+                  playSoftClick();
+                  onOpenDailyNetWorth(isMasked);
+                }}
+                title="Lihat kenaikan/penurunan Aset Bersih per hari"
+              >
+                <span className="ov-nw-pill-lbl">Hari Ini</span>
+                <strong
+                  className={
+                    dailyNetWorthSummary.today.pnlRp > 0
+                      ? "text-success"
+                      : dailyNetWorthSummary.today.pnlRp < 0
+                      ? "text-danger"
+                      : ""
+                  }
+                >
+                  {mask(
+                    `${
+                      dailyNetWorthSummary.today.pnlRp > 0
+                        ? "+"
+                        : dailyNetWorthSummary.today.pnlRp < 0
+                        ? "−"
+                        : ""
+                    }${formatCompactRp(Math.abs(dailyNetWorthSummary.today.pnlRp))}`
+                  )}{" "}
+                  ({dailyNetWorthSummary.today.pnlPct >= 0 ? "+" : ""}
+                  {dailyNetWorthSummary.today.pnlPct.toFixed(2)}%)
+                </strong>
+                {dailyNetWorthSummary.sevenDays && (
+                  <span className="muted ov-nw-pill-7d">
+                    · 7H {dailyNetWorthSummary.sevenDays.deltaPct >= 0 ? "+" : ""}
+                    {dailyNetWorthSummary.sevenDays.deltaPct.toFixed(1)}%
+                  </span>
+                )}
+                <ChevronRight size={13} className="muted" />
+              </button>
+            )}
           </div>
 
           <div className="ov-hero-budget">

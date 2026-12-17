@@ -12,7 +12,8 @@ import {
   Scale,
   Award,
   Target,
-  Activity
+  Activity,
+  Calendar
 } from "lucide-react";
 import {
   formatRp,
@@ -66,6 +67,8 @@ export default function PortfolioTab({
   focusDeskRequest = null,
   onOpenMorningGuard,
   morningAlertCount = 0,
+  dailyNetWorthSummary = null,
+  onOpenDailyNetWorth,
   showToast
 }) {
   const periods = useMemo(
@@ -1285,6 +1288,22 @@ export default function PortfolioTab({
             {chartMode === "netwealth" && (
               <>
                 <span className="ed-tool-sep" />
+                {onOpenDailyNetWorth && (
+                  <button
+                    type="button"
+                    className="ed-text-link"
+                    onClick={() => onOpenDailyNetWorth(false)}
+                    title="Lihat tabel kenaikan & penurunan Aset Bersih per hari"
+                  >
+                    <Calendar size={12} />
+                    <span>
+                      Harian
+                      {dailyNetWorthSummary?.today
+                        ? ` (${dailyNetWorthSummary.today.pnlPct >= 0 ? "+" : ""}${dailyNetWorthSummary.today.pnlPct.toFixed(1)}%)`
+                        : ""}
+                    </span>
+                  </button>
+                )}
                 <button
                   type="button"
                   className={`ed-text-link ${simOpen ? "is-active-sim" : ""}`}

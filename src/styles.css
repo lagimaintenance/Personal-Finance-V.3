@@ -9968,3 +9968,317 @@ body,
     animation: none !important;
   }
 }
+
+/* Subtle inline notice strip (e.g. RDN Withdrawal migration banner) */
+.info-banner-subtle {
+  padding: 0.65rem 0.85rem;
+  border-radius: 10px;
+  border: 1px solid var(--border);
+  background: var(--bg-soft, rgba(255, 255, 255, 0.03));
+  font-size: 0.78rem;
+  line-height: 1.45;
+}
+
+/* ==================== DAILY NET WORTH PILL & MODAL ==================== */
+.ov-nw-daily-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.42rem;
+  margin-top: 0.55rem;
+  padding: 0.34rem 0.7rem;
+  border-radius: 999px;
+  border: 1px solid var(--border);
+  background: rgba(255, 255, 255, 0.03);
+  color: var(--text);
+  font-size: 0.74rem;
+  line-height: 1.2;
+  cursor: pointer;
+  transition: border-color 0.16s ease, background 0.16s ease, transform 0.14s ease;
+}
+
+.ov-nw-daily-pill:hover {
+  border-color: var(--border-strong);
+  background: rgba(255, 255, 255, 0.06);
+}
+
+.ov-nw-daily-pill:active {
+  transform: scale(0.98);
+}
+
+.ov-nw-pill-lbl {
+  color: var(--text-muted);
+  font-weight: 500;
+}
+
+.ov-nw-pill-7d {
+  font-size: 0.71rem;
+}
+
+.dnw-modal {
+  width: 100%;
+  max-width: 580px;
+  max-height: min(88dvh, 760px);
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+  padding: 1.1rem 1.15rem;
+  overflow: hidden;
+}
+
+.dnw-header {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 0.75rem;
+  margin-bottom: 0;
+}
+
+.dnw-header h3 {
+  font-size: 1.02rem;
+  font-weight: 700;
+  color: var(--text);
+  margin: 0;
+}
+
+.dnw-sub {
+  display: block;
+  margin-top: 0.18rem;
+  font-size: 0.73rem;
+}
+
+.dnw-header-actions {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+  flex-shrink: 0;
+}
+
+.dnw-kpi-strip {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 0.5rem;
+}
+
+.dnw-kpi-card {
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  padding: 0.52rem 0.62rem;
+  background: rgba(255, 255, 255, 0.02);
+  display: flex;
+  flex-direction: column;
+  gap: 0.18rem;
+}
+
+.dnw-kpi-card span {
+  font-size: 0.69rem;
+}
+
+.dnw-kpi-card strong {
+  font-size: 0.77rem;
+  font-weight: 600;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.dnw-spark-wrap {
+  width: 100%;
+  height: 62px;
+  border-radius: 10px;
+  border: 1px solid var(--border);
+  background: rgba(255, 255, 255, 0.015);
+  overflow: hidden;
+  padding: 4px 2px 0;
+}
+
+.dnw-spark-svg {
+  width: 100%;
+  height: 100%;
+  display: block;
+}
+
+.dnw-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.6rem;
+}
+
+.dnw-table-head {
+  display: grid;
+  grid-template-columns: minmax(92px, 0.85fr) minmax(96px, 0.95fr) minmax(136px, 1.4fr);
+  gap: 0.4rem;
+  padding: 0.35rem 0.55rem 0.35rem;
+  border-bottom: 1px solid var(--border);
+  font-size: 0.71rem;
+  font-weight: 600;
+  color: var(--text-muted);
+}
+
+.dnw-rows-scroll {
+  overflow-y: auto;
+  flex: 1 1 auto;
+  min-height: 160px;
+  display: flex;
+  flex-direction: column;
+}
+
+.dnw-row-wrap {
+  border-bottom: 1px solid rgba(255, 255, 255, 0.05);
+}
+
+.dnw-row-wrap:last-child {
+  border-bottom: none;
+}
+
+.dnw-row {
+  width: 100%;
+  background: transparent;
+  border: none;
+  color: inherit;
+  padding: 0.56rem 0.55rem;
+  display: grid;
+  grid-template-columns: minmax(92px, 0.85fr) minmax(96px, 0.95fr) minmax(136px, 1.4fr);
+  gap: 0.4rem;
+  align-items: center;
+  text-align: left;
+  cursor: pointer;
+  transition: background 0.14s ease;
+}
+
+.dnw-row:hover {
+  background: rgba(255, 255, 255, 0.035);
+}
+
+.dnw-col-date {
+  display: flex;
+  align-items: center;
+  gap: 0.35rem;
+  flex-wrap: wrap;
+}
+
+.dnw-date-main {
+  font-size: 0.8rem;
+  font-weight: 500;
+}
+
+.dnw-src-tag {
+  font-size: 0.62rem;
+  padding: 0.08rem 0.32rem;
+  border-radius: 4px;
+  border: 1px solid var(--border);
+  color: var(--text-muted);
+  text-transform: uppercase;
+  letter-spacing: 0.02em;
+}
+
+.dnw-src-tag.src-live,
+.dnw-src-tag.src-snap {
+  border-color: rgba(16, 185, 129, 0.35);
+  color: var(--accent);
+}
+
+.dnw-col-equity {
+  text-align: right;
+  font-size: 0.82rem;
+}
+
+.dnw-col-pnl {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 0.12rem;
+  text-align: right;
+}
+
+.dnw-pnl-main {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.25rem;
+  font-size: 0.79rem;
+  font-weight: 600;
+}
+
+.dnw-pnl-driver {
+  font-size: 0.67rem;
+  line-height: 1.25;
+}
+
+.dnw-row-detail {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.45rem 0.9rem;
+  padding: 0.42rem 0.65rem 0.58rem;
+  background: rgba(255, 255, 255, 0.025);
+  font-size: 0.72rem;
+  color: var(--text-muted);
+}
+
+.dnw-row-detail strong {
+  color: var(--text);
+}
+
+@media (max-width: 640px) {
+  .dnw-modal {
+    padding: 0.95rem 0.85rem;
+    max-height: 90dvh;
+  }
+
+  .dnw-header {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 0.5rem;
+  }
+
+  .dnw-header-actions {
+    justify-content: space-between;
+  }
+
+  .dnw-kpi-strip {
+    grid-template-columns: 1fr;
+    gap: 0.35rem;
+  }
+
+  .dnw-kpi-card {
+    flex-direction: row;
+    align-items: center;
+    justify-content: space-between;
+    padding: 0.42rem 0.6rem;
+  }
+
+  .dnw-table-head,
+  .dnw-row {
+    grid-template-columns: minmax(76px, 0.8fr) minmax(82px, 0.85fr) minmax(120px, 1.35fr);
+    padding-left: 0.35rem;
+    padding-right: 0.35rem;
+  }
+
+  .dnw-date-main,
+  .dnw-col-equity {
+    font-size: 0.75rem;
+  }
+
+  .dnw-pnl-main {
+    font-size: 0.73rem;
+  }
+}
+
+[data-theme="light"] .ov-nw-daily-pill,
+[data-theme="light"] .dnw-kpi-card,
+[data-theme="light"] .dnw-spark-wrap,
+[data-theme="light"] .info-banner-subtle {
+  background: rgba(15, 23, 42, 0.03);
+}
+
+[data-theme="light"] .ov-nw-daily-pill:hover,
+[data-theme="light"] .dnw-row:hover {
+  background: rgba(15, 23, 42, 0.055);
+}
+
+[data-theme="light"] .dnw-row-wrap {
+  border-bottom-color: rgba(15, 23, 42, 0.08);
+}
+
+[data-theme="light"] .dnw-row-detail {
+  background: rgba(15, 23, 42, 0.03);
+}

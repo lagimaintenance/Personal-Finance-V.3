@@ -117,6 +117,38 @@ export function buildDemoDataset(referenceDate = new Date()) {
     { period_str: pCurr, name: "ABF Indonesia Bond Index", unit: 4000, avg_price: 3650, current_price: 3820, invested: 14600000, market_value: 15280000 }
   ];
 
+  // Deterministic 35-day daily Net Worth series (mode demo simulation)
+  const netWorthDaily = [];
+  const demoBaseDate = new Date(year, monthIdx, todayDay, 12, 0, 0);
+  let runningStock = 125_130_000;
+  const mfVal = 41_180_000;
+  const cashBase = 54_250_000;
+  for (let i = 0; i < 34; i++) {
+    const dt = new Date(demoBaseDate.getTime() - i * 86400000);
+    const ymd = `${dt.getFullYear()}-${String(dt.getMonth() + 1).padStart(2, "0")}-${String(
+      dt.getDate()
+    ).padStart(2, "0")}`;
+    const isWeekend = dt.getDay() === 0 || dt.getDay() === 6;
+    const cashStep = i === 0 ? cashBase : cashBase + ((i * 195_000) % 2_400_000) - 900_000;
+    netWorthDaily.push({
+      date_ymd: ymd,
+      total_aset_bersih: Math.round(cashStep + runningStock + mfVal),
+      cash_bersih: Math.round(cashStep),
+      saldo_bca: Math.round(cashStep - 5_750_000),
+      cash_rdn: 9_200_000,
+      tagihan_cc: 3_450_000,
+      stock_aset: Math.round(runningStock),
+      mf_aset: mfVal,
+      bond_aset: 0,
+      source: i === 0 ? "SNAPSHOT" : "BACKFILL"
+    });
+    if (!isWeekend) {
+      const wave = ((i * 7) % 5) - 2; // subtle realistic -2..+2 step backward
+      runningStock = Math.max(90_000_000, runningStock - wave * 520_000);
+    }
+  }
+  netWorthDaily.reverse();
+
   return {
     categories,
     categoryRules: [],
@@ -137,6 +169,7 @@ export function buildDemoDataset(referenceDate = new Date()) {
     mutualFunds,
     stockTransactions: [],
     stockbitCashflow: [],
+    netWorthDaily,
     aiConfig: {
       configured: false,
       deepseekConfigured: false,

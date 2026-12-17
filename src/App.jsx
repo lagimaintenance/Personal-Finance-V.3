@@ -26,6 +26,7 @@ import {
 import { computeLiveCashState, getMonthEndMsFromYm } from "./utils/liveCashEngine";
 import { computePersonalDna, buildCompactPersonalProfileForDesk } from "./utils/personalDna";
 import { DEFAULT_BUDGET_CONFIG, normalizeBudgetConfig } from "./utils/budgetAnalytics";
+import { computeDailyNetWorthSeries } from "./utils/dailyNetWorth";
 import { buildDemoDataset } from "./utils/demoDataset";
 import { isSoundEnabled, setSoundEnabled, playSoftClick } from "./utils/soundFx";
 import LoginOverlay from "./components/LoginOverlay";
@@ -35,6 +36,7 @@ import TransactionsTab from "./components/TransactionsTab";
 import PortfolioTab from "./components/PortfolioTab";
 import BackupModal from "./components/BackupModal";
 import MorningGuardModal from "./components/MorningGuardModal";
+import DailyNetWorthModal from "./components/DailyNetWorthModal";
 import AiChatWidget from "./components/AiChatWidget";
 import { resetSesiAgen } from "./services/aiAgent";
 import Toast from "./components/Toast";
@@ -57,6 +59,10 @@ export default function App() {
   const [aiOpen, setAiOpen] = useState(false);
   const [backupOpen, setBackupOpen] = useState(false);
   const [morningGuardOpen, setMorningGuardOpen] = useState(false);
+  const [dailyNwOpen, setDailyNwOpen] = useState(false);
+  const [dailyNwWindowDays, setDailyNwWindowDays] = useState(30);
+  const [dailyNwMasked, setDailyNwMasked] = useState(false);
+  const [syncingDailyNw, setSyncingDailyNw] = useState(false);
   const [morningReminderNum, setMorningReminderNum] = useState(1);
   const [morningLossPct, setMorningLossPct] = useState(() => {
     try {
@@ -119,6 +125,7 @@ export default function App() {
   const [mutualFunds, setMutualFunds] = useState([]);
   const [stockTransactions, setStockTransactions] = useState([]);
   const [stockbitCashflow, setStockbitCashflow] = useState([]);
+  const [netWorthDaily, setNetWorthDaily] = useState([]);
   const [selectedOverviewMonth, setSelectedOverviewMonth] = useState("all");
   const [accountSettings, setAccountSettings] = useState(null);
   const [contextSession, setContextSession] = useState(null);
@@ -202,6 +209,7 @@ export default function App() {
     setMutualFunds(d.mutualFunds || []);
     setStockTransactions(d.stockTransactions || []);
     setStockbitCashflow(d.stockbitCashflow || []);
+    setNetWorthDaily(Array.isArray(d.netWorthDaily) ? d.netWorthDaily : []);
 
     if (normalizedTx.length > 0) {
       const latestMonth = getMonthKey(normalizedTx[0].date);
@@ -339,11 +347,13 @@ export default function App() {
         stockPortfolio,
         mutualFunds,
         stockTransactions,
-        stockbitCashflow
+        stockbitCashflow,
+        netWorthDaily
       });
     }, 600);
     return () => clearTimeout(timer);
   }, [
+    demoMode,
     creds.apiUrl,
     loginVisible,
     accountSettings,
@@ -361,7 +371,8 @@ export default function App() {
     stockPortfolio,
     mutualFunds,
     stockTransactions,
-    stockbitCashflow
+    stockbitCashflow,
+    netWorthDaily
   ]);
 
   function clearInMemoryAccountState() {
@@ -385,6 +396,7 @@ export default function App() {
     setMutualFunds([]);
     setStockTransactions([]);
     setStockbitCashflow([]);
+    setNetWorthDaily([]);
     setAccountSettings(null);
     setContextSession(null);
     setAiMemory([]);
@@ -452,6 +464,50 @@ export default function App() {
   );
 
   const effectiveCashPosition = liveCashState.effectiveCashPosition;
+
+  const dailyNetWorthData = useMemo(
+    () =>
+      computeDailyNetWorthSeries({
+        netWorthDaily,
+        transactions,
+        stockPortfolio,
+        mutualFunds,
+        stockTransactions,
+        cashPosition: effectiveCashPosition,
+        accountSettings,
+        days: dailyNwWindowDays
+      }),
+    [
+      netWorthDaily,
+      transactions,
+      stockPortfolio,
+      mutualFunds,
+      stockTransactions,
+      effectiveCashPosition,
+      accountSettings,
+      dailyNwWindowDays
+    ]
+  );
+
+  const handleSyncDailyBackfill = useCallback(
+    async (days = 35) => {
+      if (demoMode) {
+        showToast("Mode Demo: sinkronisasi Yahoo Finance dinonaktifkan.", "info");
+        return;
+      }
+      setSyncingDailyNw(true);
+      try {
+        const res = await post({ action: "nw_backfill_daily", days });
+        if (Array.isArray(res?.data)) setNetWorthDaily(res.data);
+        showToast(res?.message || "Histori Aset Bersih harian diperbarui.", "success");
+      } catch (err) {
+        showToast(err?.message || "Gagal menyinkronkan histori harian.", "error");
+      } finally {
+        setSyncingDailyNw(false);
+      }
+    },
+    [demoMode, post, showToast]
+  );
 
   const personalDna = useMemo(
     () =>
@@ -1536,6 +1592,12 @@ export default function App() {
                   setZenLocked(false);
                   setActiveTab("portfolio");
                 }}
+                dailyNetWorthSummary={dailyNetWorthData}
+                onOpenDailyNetWorth={(maskedFlag = false) => {
+                  playSoftClick();
+                  setDailyNwMasked(Boolean(maskedFlag));
+                  setDailyNwOpen(true);
+                }}
                 onOpenAi={() => {
                   playSoftClick();
                   setAiOpen(true);
@@ -1621,6 +1683,12 @@ export default function App() {
                   setMorningGuardOpen(true);
                 }}
                 morningAlertCount={morningGuard.alerts.length}
+                dailyNetWorthSummary={dailyNetWorthData}
+                onOpenDailyNetWorth={(maskedFlag = false) => {
+                  playSoftClick();
+                  setDailyNwMasked(Boolean(maskedFlag));
+                  setDailyNwOpen(true);
+                }}
                 showToast={showToast}
               />
             </motion.div>
@@ -1639,6 +1707,18 @@ export default function App() {
         onSaveHoldCommitment={handleSaveHoldCommitment}
         onClearHoldCommitment={handleClearHoldCommitment}
         onAnalyzeInDesk={handleAnalyzeInDeskFromGuard}
+      />
+
+      <DailyNetWorthModal
+        open={dailyNwOpen && !effectiveZenLocked && !loginVisible}
+        onClose={() => setDailyNwOpen(false)}
+        dailyData={dailyNetWorthData}
+        demoMode={demoMode}
+        syncing={syncingDailyNw}
+        onSyncDailyBackfill={handleSyncDailyBackfill}
+        windowDays={dailyNwWindowDays}
+        onChangeWindowDays={setDailyNwWindowDays}
+        mask={(str) => (dailyNwMasked || effectiveZenLocked ? "••••••" : str)}
       />
 
       <BackupModal

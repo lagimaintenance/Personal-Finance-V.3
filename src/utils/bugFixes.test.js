@@ -27,6 +27,7 @@ import {
 import { normalizeBudgets } from "./budgetAnalytics.js";
 import { buildMonthlyRecapData, downloadMonthlyRecapPdf } from "./monthlyRecapPdf.js";
 import { buildDemoDataset } from "./demoDataset.js";
+import { computeDailyNetWorthSeries } from "./dailyNetWorth.js";
 import {
   kirimPesanKeAgen,
   parseBcaStatementWithAI,
@@ -699,4 +700,103 @@ TANGGAL   KETERANGAN                                   MUTASI          SALDO
   assert.equal(audit.balanceCheck.inDiff, 0);
   assert.equal(audit.balanceCheck.outDiff, 0);
   assert.equal(audit.balanceCheck.saldoDiff, 0);
+});
+
+test("computeDailyNetWorthSeries tracks daily P&L accurately across stock moves, dividends, RDN withdraw & CC payment", () => {
+  const cats = [
+    { _id: 25, NAME: "Makan", TYPE: 0 },
+    { _id: 6, NAME: "Investasi (Masuk)", TYPE: 1 }
+  ];
+  const stockPortfolio = [
+    {
+      period_str: "Desember 2026 (Live)",
+      symbol: "PBSA",
+      asset_class: "STOCK",
+      qty: 10000,
+      avg_price: 2000,
+      last_price: 6000,
+      buy_value: 20_000_000,
+      market_value: 60_000_000
+    }
+  ];
+  // Yesterday (2026-12-16): Cash 5,000,000 + Stocks 58,000,000 = 63,000,000
+  const netWorthDaily = [
+    {
+      date_ymd: "2026-12-15",
+      total_aset_bersih: 62_500_000,
+      cash_bersih: 5_000_000,
+      stock_aset: 57_500_000,
+      mf_aset: 0,
+      bond_aset: 0,
+      source: "SNAPSHOT"
+    },
+    {
+      date_ymd: "2026-12-16",
+      total_aset_bersih: 63_000_000,
+      cash_bersih: 5_000_000,
+      stock_aset: 58_000_000,
+      mf_aset: 0,
+      bond_aset: 0,
+      source: "SNAPSHOT"
+    }
+  ];
+  // Today (2026-12-17):
+  // - Stocks rose +2,000,000 (58M -> 60M)
+  // - Dividend +500,000 entered RDN
+  // - Spent -100,000 on Makan
+  // - Withdrew 3,000,000 RDN -> BCA & paid CC 3,000,000 (0 net change to Cash Bersih!)
+  // Today Cash Bersih = 5,000,000 + 500,000 - 100,000 = 5,400,000
+  // Today Net Worth = 5,400,000 + 60,000,000 = 65,400,000 => Daily P&L = +2,400,000 (+3.81%)
+  const transactions = [
+    {
+      _id: 1,
+      date: new Date("2026-12-17T10:00:00+07:00").getTime(),
+      type: 1,
+      id_category: 6,
+      desc: "Withdraw RDN Stockbit",
+      amount: 3_000_000,
+      source: "Stockbit Withdrawal",
+      ref_no: "SB_WD_17"
+    },
+    {
+      _id: 2,
+      date: new Date("2026-12-17T13:00:00+07:00").getTime(),
+      type: 0,
+      id_category: 25,
+      desc: "Makan Siang",
+      amount: 100_000,
+      source: "normal"
+    }
+  ];
+  const stockTransactions = [
+    {
+      period_str: "Desember 2026",
+      date_str: "17/12/2026",
+      category: "Dividen",
+      description: "Dividend PBSA — 10,000 lembar @ Rp 50",
+      amount: 500_000
+    }
+  ];
+
+  const res = computeDailyNetWorthSeries({
+    netWorthDaily,
+    transactions,
+    stockPortfolio,
+    stockTransactions,
+    cashPosition: { saldo_bca: 4_900_000, cash_rdn: 500_000, tagihan_cc: 0 },
+    days: 10,
+    todayYmd: "2026-12-17"
+  });
+
+  assert.equal(res.rows[0].dateYmd, "2026-12-17");
+  assert.equal(res.rows[0].totalAsetBersih, 65_400_000);
+  assert.equal(res.rows[0].pnlRp, 2_400_000);
+  assert.equal(res.rows[0].stockMarketDelta, 2_000_000);
+  assert.equal(res.rows[0].passiveDelta, 500_000);
+  assert.equal(res.rows[0].spendDelta, -100_000);
+  assert.match(res.rows[0].driverText, /Saham/);
+  assert.match(res.rows[0].driverText, /Div\/Kupon/);
+  assert.equal(res.rows[1].dateYmd, "2026-12-16");
+  assert.equal(res.rows[1].pnlRp, 500_000);
+  void cats;
 });
