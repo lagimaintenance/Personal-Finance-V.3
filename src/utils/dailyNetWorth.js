@@ -388,6 +388,7 @@ export function computeDailyNetWorthSeries({
 
   const sevenDays = calcWindowChange(7);
   const thirtyDays = calcWindowChange(Math.min(30, rowsChrono.length));
+  const windowChange = calcWindowChange(Math.min(numRows, rowsChrono.length));
 
   const exactStoredPastCount = rowsChrono.filter(
     (r) => r.source === "SNAPSHOT" || r.source === "BACKFILL"
@@ -398,6 +399,8 @@ export function computeDailyNetWorthSeries({
     today: todayRow,
     sevenDays,
     thirtyDays,
+    windowChange,
+    windowDays: numRows,
     sparklinePoints: rowsChrono.map((r) => ({
       dateYmd: r.dateYmd,
       dateLabel: r.dateLabel,

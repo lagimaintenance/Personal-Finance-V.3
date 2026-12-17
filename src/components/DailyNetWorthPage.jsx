@@ -4,6 +4,8 @@ import { ArrowLeft, Calendar, RefreshCw, TrendingDown, TrendingUp } from "lucide
 import { formatCompactRp, formatRpWhole } from "../utils/formatters";
 import { playSoftClick } from "../utils/soundFx";
 
+const ROW_INITIAL_CAP = 35;
+
 function formatSignedRpClean(val) {
   const n = Math.round(Number(val) || 0);
   if (n === 0) return "0";
@@ -11,8 +13,17 @@ function formatSignedRpClean(val) {
   return `${prefix}${formatRpWhole(Math.abs(n)).replace(/^Rp\s*/i, "")}`;
 }
 
+function getSourceTagMeta(source) {
+  if (source === "LIVE") return { text: "Live", cls: "src-live" };
+  if (source === "SNAPSHOT") return { text: "Snap", cls: "src-snap" };
+  if (source === "BACKFILL") return { text: "IDX", cls: "src-idx" };
+  if (source === "SOA") return { text: "SOA", cls: "src-idx" };
+  return { text: "Kas", cls: "src-kas" };
+}
+
 export default function DailyNetWorthPage({
   dailyData,
+  monthlyData = null,
   theme = "dark",
   demoMode = false,
   syncing = false,
@@ -24,9 +35,11 @@ export default function DailyNetWorthPage({
   windowDays = 30,
   onChangeWindowDays
 }) {
+  const [viewMode, setViewMode] = useState("daily"); // "daily" | "monthly"
   const [onlyChanged, setOnlyChanged] = useState(false);
   const [showInvestLine, setShowInvestLine] = useState(true);
-  const [expandedDate, setExpandedDate] = useState(null);
+  const [expandedKey, setExpandedKey] = useState(null);
+  const [showAllRows, setShowAllRows] = useState(false);
   const [autoRequested, setAutoRequested] = useState(false);
   const canvasRef = useRef(null);
   const chartRef = useRef(null);
@@ -43,26 +56,71 @@ export default function DailyNetWorthPage({
     }
   }, [demoMode, syncing, autoRequested, dailyData?.needsBackfill, onSyncDailyBackfill]);
 
-  const rows = dailyData?.rows || [];
+  const isMonthly = viewMode === "monthly";
+  const dailyRows = dailyData?.rows || [];
+  const monthlyRows = monthlyData?.monthlyRows || [];
   const today = dailyData?.today || {};
   const sevenDays = dailyData?.sevenDays || { deltaRp: 0, deltaPct: 0 };
-  const thirtyDays = dailyData?.thirtyDays || { deltaRp: 0, deltaPct: 0 };
   const exactStoredPastCount = dailyData?.exactStoredPastCount || 0;
 
-  const chronoRows = useMemo(() => [...rows].reverse(), [rows]);
+  const dailyPeriodLabel =
+    windowDays === 90
+      ? `${Math.min(90, dailyRows.length || 90)} Hari`
+      : `${Math.min(30, dailyRows.length || 30)} Hari`;
+  const dailyPeriodDelta =
+    windowDays === 90
+      ? dailyData?.windowChange || dailyData?.thirtyDays || { deltaRp: 0, deltaPct: 0 }
+      : dailyData?.thirtyDays || { deltaRp: 0, deltaPct: 0 };
+
+  const kpiCards = useMemo(() => {
+    if (isMonthly) {
+      const mLatest = monthlyData?.latestMonth || { label: "Bulan Ini", deltaRp: 0, deltaPct: 0 };
+      const mMid = monthlyData?.midWindow || { label: "12 Bulan", deltaRp: 0, deltaPct: 0 };
+      const mStart = monthlyData?.sinceStart || { label: "Sejak Awal", deltaRp: 0, deltaPct: 0 };
+      return [
+        { label: mLatest.label, deltaRp: mLatest.deltaRp, deltaPct: mLatest.deltaPct },
+        { label: mMid.label, deltaRp: mMid.deltaRp, deltaPct: mMid.deltaPct },
+        { label: mStart.label, deltaRp: mStart.deltaRp, deltaPct: mStart.deltaPct }
+      ];
+    }
+    return [
+      { label: "Hari Ini", deltaRp: today.pnlRp, deltaPct: today.pnlPct },
+      { label: "7 Hari", deltaRp: sevenDays.deltaRp, deltaPct: sevenDays.deltaPct },
+      {
+        label: dailyPeriodLabel,
+        deltaRp: dailyPeriodDelta.deltaRp,
+        deltaPct: dailyPeriodDelta.deltaPct
+      }
+    ];
+  }, [
+    isMonthly,
+    monthlyData,
+    today.pnlRp,
+    today.pnlPct,
+    sevenDays.deltaRp,
+    sevenDays.deltaPct,
+    dailyPeriodLabel,
+    dailyPeriodDelta.deltaRp,
+    dailyPeriodDelta.deltaPct
+  ]);
+
+  const chronoPoints = useMemo(() => {
+    if (isMonthly) return monthlyData?.monthlyChrono || [];
+    return [...dailyRows].reverse();
+  }, [isMonthly, monthlyData?.monthlyChrono, dailyRows]);
 
   useEffect(() => {
-    if (!canvasRef.current || !chronoRows.length) return;
     if (chartRef.current) {
       chartRef.current.destroy();
       chartRef.current = null;
     }
+    if (!canvasRef.current || !chronoPoints.length) return;
 
     const isDark = theme !== "light";
     const textColor = isDark ? "#a1a1aa" : "#52525b";
     const gridColor = isDark ? "rgba(255, 255, 255, 0.06)" : "rgba(15, 23, 42, 0.08)";
-    const netVals = chronoRows.map((r) => r.totalAsetBersih);
-    const invVals = chronoRows.map((r) => r.investAset);
+    const netVals = chronoPoints.map((r) => r.totalAsetBersih);
+    const invVals = chronoPoints.map((r) => r.investAset);
     const isOverallUp = netVals.length < 2 || netVals[netVals.length - 1] >= netVals[0];
     const lineColor = isOverallUp ? "#10b981" : "#ef4444";
     const fillColor = isOverallUp
@@ -90,7 +148,7 @@ export default function DailyNetWorthPage({
         borderColor: lineColor,
         backgroundColor: fillColor,
         borderWidth: 2.2,
-        pointRadius: chronoRows.length <= 20 ? 3 : 1.5,
+        pointRadius: chronoPoints.length <= 24 ? 3 : 1.5,
         pointHoverRadius: 5,
         fill: true,
         tension: 0.22
@@ -114,7 +172,7 @@ export default function DailyNetWorthPage({
     chartRef.current = new Chart(canvasRef.current, {
       type: "line",
       data: {
-        labels: chronoRows.map((r) => r.dateLabel),
+        labels: chronoPoints.map((r) => r.dateLabel),
         datasets
       },
       options: {
@@ -138,19 +196,29 @@ export default function DailyNetWorthPage({
             borderWidth: 1,
             padding: 10,
             callbacks: {
+              title: (items) => {
+                const idx = items?.[0]?.dataIndex;
+                const row = idx !== undefined ? chronoPoints[idx] : null;
+                return isMonthly && row?.label ? row.label : items?.[0]?.label || "";
+              },
               label: (ctx) => {
                 if (isMasked) return `${ctx.dataset.label}: ••••••`;
                 return `${ctx.dataset.label}: ${formatRpWhole(ctx.parsed.y)}`;
               },
               afterBody: (items) => {
                 const idx = items?.[0]?.dataIndex;
-                const row = idx !== undefined ? chronoRows[idx] : null;
+                const row = idx !== undefined ? chronoPoints[idx] : null;
                 if (!row) return [];
-                if (isMasked) return ["P&L Hari: ••••••"];
-                const lines = [
-                  `Kas Bersih: ${formatCompactRp(row.cashBersih)}`,
-                  `Perubahan: ${formatSignedRpClean(row.pnlRp)} (${row.pnlPct >= 0 ? "+" : ""}${row.pnlPct.toFixed(2)}%)`
-                ];
+                if (isMasked) return [`Perubahan: ••••••`];
+                const lines = [`Kas Bersih: ${formatCompactRp(row.cashBersih)}`];
+                if (isMonthly && row.totalModal > 0) {
+                  lines.push(`Modal Disetor: ${formatCompactRp(row.totalModal)}`);
+                }
+                lines.push(
+                  `${isMonthly ? "Perubahan MoM" : "Perubahan"}: ${formatSignedRpClean(
+                    row.pnlRp
+                  )} (${row.pnlPct >= 0 ? "+" : ""}${row.pnlPct.toFixed(2)}%)`
+                );
                 if (row.driverText) lines.push(row.driverText);
                 return lines;
               }
@@ -162,7 +230,7 @@ export default function DailyNetWorthPage({
             ticks: {
               color: textColor,
               font: { size: 10 },
-              maxTicksLimit: 8
+              maxTicksLimit: isMonthly ? 9 : 8
             },
             grid: { display: false }
           },
@@ -186,12 +254,23 @@ export default function DailyNetWorthPage({
         chartRef.current = null;
       }
     };
-  }, [chronoRows, theme, isMasked, showInvestLine]);
+  }, [chronoPoints, isMonthly, theme, isMasked, showInvestLine]);
 
-  const visibleRows = onlyChanged ? rows.filter((r) => r.hasActivity) : rows;
+  const filteredRows = isMonthly
+    ? monthlyRows
+    : onlyChanged
+    ? dailyRows.filter((r) => r.hasActivity)
+    : dailyRows;
+
+  const displayedRows =
+    showAllRows || filteredRows.length <= ROW_INITIAL_CAP
+      ? filteredRows
+      : filteredRows.slice(0, ROW_INITIAL_CAP);
+
+  const hasMoreRows = filteredRows.length > displayedRows.length;
 
   return (
-    <section className="dnw-page" aria-label="Halaman Kinerja Aset Bersih Harian">
+    <section className="dnw-page" aria-label="Halaman Kinerja Aset Bersih">
       <div className="dnw-page-top">
         <div className="dnw-top-left">
           <button
@@ -206,28 +285,33 @@ export default function DailyNetWorthPage({
             <span>{backLabel}</span>
           </button>
           <div>
-            <h2 className="dnw-page-title">Kinerja Aset Bersih Harian</h2>
+            <h2 className="dnw-page-title">Kinerja Aset Bersih</h2>
             <p className="dnw-sub muted">
-              Kas Bersih (BCA + RDN − CC) + Saham + Reksa Dana + Obligasi ·{" "}
-              {demoMode
-                ? "Simulasi Demo"
-                : exactStoredPastCount > 0
-                ? `${exactStoredPastCount} hari harga IDX`
-                : "Basis arus kas"}
+              {isMonthly
+                ? `Kas Bersih + Investasi · Rekap bulanan sejak ${
+                    monthlyData?.firstYear || "awal"
+                  } (${monthlyRows.length} bulan)`
+                : `Kas Bersih (BCA + RDN − CC) + Saham + RD + Obligasi · Harian maks 3 bln · ${
+                    demoMode
+                      ? "Simulasi Demo"
+                      : exactStoredPastCount > 0
+                      ? `${exactStoredPastCount} hari harga IDX`
+                      : "Basis arus kas"
+                  }`}
             </p>
           </div>
         </div>
 
-        {!demoMode && onSyncDailyBackfill && (
+        {!isMonthly && !demoMode && onSyncDailyBackfill && (
           <button
             type="button"
             className="btn btn-ghost btn-sm"
             disabled={syncing}
             onClick={() => {
               playSoftClick();
-              onSyncDailyBackfill(Math.max(35, windowDays));
+              onSyncDailyBackfill(Math.min(90, Math.max(35, windowDays)));
             }}
-            title="Ambil penutupan harga saham Yahoo Finance & simpan snapshot harian"
+            title="Sinkronkan hingga 90 hari (3 bulan) penutupan harga saham Yahoo Finance IDX"
           >
             <RefreshCw size={13} className={syncing ? "spin" : ""} />
             <span>{syncing ? "Menyinkronkan..." : "Sinkron Harga IDX"}</span>
@@ -237,46 +321,53 @@ export default function DailyNetWorthPage({
 
       {/* 3 Compact Summary KPI Pills */}
       <div className="dnw-kpi-strip num-cell">
-        <div className="dnw-kpi-card">
-          <span className="muted">Hari Ini</span>
-          <strong className={today.pnlRp > 0 ? "text-success" : today.pnlRp < 0 ? "text-danger" : ""}>
-            {mask(formatSignedRpClean(today.pnlRp))} ({today.pnlPct >= 0 ? "+" : ""}
-            {(Number(today.pnlPct) || 0).toFixed(2)}%)
-          </strong>
-        </div>
-        <div className="dnw-kpi-card">
-          <span className="muted">7 Hari</span>
-          <strong className={sevenDays.deltaRp > 0 ? "text-success" : sevenDays.deltaRp < 0 ? "text-danger" : ""}>
-            {mask(formatSignedRpClean(sevenDays.deltaRp))} ({sevenDays.deltaPct >= 0 ? "+" : ""}
-            {(Number(sevenDays.deltaPct) || 0).toFixed(2)}%)
-          </strong>
-        </div>
-        <div className="dnw-kpi-card">
-          <span className="muted">{Math.min(30, rows.length || 30)} Hari</span>
-          <strong className={thirtyDays.deltaRp > 0 ? "text-success" : thirtyDays.deltaRp < 0 ? "text-danger" : ""}>
-            {mask(formatSignedRpClean(thirtyDays.deltaRp))} ({thirtyDays.deltaPct >= 0 ? "+" : ""}
-            {(Number(thirtyDays.deltaPct) || 0).toFixed(2)}%)
-          </strong>
-        </div>
+        {kpiCards.map((kpi) => {
+          const val = Number(kpi.deltaRp) || 0;
+          const pct = Number(kpi.deltaPct) || 0;
+          return (
+            <div key={kpi.label} className="dnw-kpi-card">
+              <span className="muted">{kpi.label}</span>
+              <strong className={val > 0 ? "text-success" : val < 0 ? "text-danger" : ""}>
+                {mask(formatSignedRpClean(val))} ({pct >= 0 ? "+" : ""}
+                {pct.toFixed(2)}%)
+              </strong>
+            </div>
+          );
+        })}
       </div>
 
       {/* Full Interactive Chart */}
       <div className="dnw-chart-card">
         <div className="dnw-toolbar">
           <div className="segmented-mini">
-            {[14, 30, 60].map((d) => (
+            {[14, 30, 90].map((d) => (
               <button
                 key={d}
                 type="button"
-                className={`seg-btn ${windowDays === d ? "active" : ""}`}
+                className={`seg-btn ${!isMonthly && windowDays === d ? "active" : ""}`}
                 onClick={() => {
                   playSoftClick();
+                  setViewMode("daily");
+                  setExpandedKey(null);
+                  setShowAllRows(false);
                   if (onChangeWindowDays) onChangeWindowDays(d);
                 }}
               >
                 {d}H
               </button>
             ))}
+            <button
+              type="button"
+              className={`seg-btn ${isMonthly ? "active" : ""}`}
+              onClick={() => {
+                playSoftClick();
+                setViewMode("monthly");
+                setExpandedKey(null);
+                setShowAllRows(false);
+              }}
+            >
+              Bulanan
+            </button>
           </div>
 
           <div className="dnw-tool-right">
@@ -291,62 +382,66 @@ export default function DailyNetWorthPage({
             >
               <span>Vs Investasi</span>
             </button>
-            <button
-              type="button"
-              className={`ed-scope-btn ${onlyChanged ? "active" : ""}`}
-              onClick={() => {
-                playSoftClick();
-                setOnlyChanged((v) => !v);
-              }}
-              title="Sembunyikan hari tanpa perubahan saldo"
-            >
-              <Calendar size={12} />
-              <span>{onlyChanged ? "Hari Berubah" : "Semua Hari"}</span>
-            </button>
+            {!isMonthly && (
+              <button
+                type="button"
+                className={`ed-scope-btn ${onlyChanged ? "active" : ""}`}
+                onClick={() => {
+                  playSoftClick();
+                  setOnlyChanged((v) => !v);
+                }}
+                title="Sembunyikan hari tanpa perubahan saldo"
+              >
+                <Calendar size={12} />
+                <span>{onlyChanged ? "Hari Berubah" : "Semua Hari"}</span>
+              </button>
+            )}
           </div>
         </div>
 
         <div className="dnw-chart-box">
-          <canvas ref={canvasRef} />
+          {chronoPoints.length > 0 ? (
+            <canvas ref={canvasRef} />
+          ) : (
+            <div className="ed-empty">Belum ada data pada rentang waktu ini.</div>
+          )}
         </div>
       </div>
 
-      {/* Stockbit-Style Clean Daily Breakdown List */}
+      {/* Stockbit-Style Clean Breakdown List */}
       <div className="dnw-list-card">
         <div className="dnw-table-head num-cell">
-          <span>Tanggal</span>
+          <span>{isMonthly ? "Bulan" : "Tanggal"}</span>
           <span className="text-right">Aset Bersih</span>
-          <span className="text-right">Perubahan (P&amp;L)</span>
+          <span className="text-right">{isMonthly ? "Perubahan (MoM)" : "Perubahan (P&L)"}</span>
         </div>
 
         <div className="dnw-rows-list">
-          {!visibleRows.length ? (
-            <div className="ed-empty">Belum ada pergerakan harian pada rentang ini.</div>
+          {!displayedRows.length ? (
+            <div className="ed-empty">
+              {isMonthly
+                ? "Belum ada rekap portofolio bulanan yang tersimpan."
+                : "Belum ada pergerakan harian pada rentang ini."}
+            </div>
           ) : (
-            visibleRows.map((row) => {
+            displayedRows.map((row) => {
+              const rowKey = isMonthly ? row.periodKey : row.dateYmd;
               const isPos = row.pnlRp > 0;
               const isNeg = row.pnlRp < 0;
-              const isExpanded = expandedDate === row.dateYmd;
+              const isExpanded = expandedKey === rowKey;
               const toneCls = isPos ? "text-success" : isNeg ? "text-danger" : "muted";
-              const srcTag =
-                row.source === "LIVE"
-                  ? "Live"
-                  : row.source === "SNAPSHOT"
-                  ? "Snap"
-                  : row.source === "BACKFILL"
-                  ? "IDX"
-                  : "Kas";
+              const tag = getSourceTagMeta(row.source);
 
               return (
-                <div key={row.dateYmd} className={`dnw-row-wrap ${isExpanded ? "is-open" : ""}`}>
+                <div key={rowKey} className={`dnw-row-wrap ${isExpanded ? "is-open" : ""}`}>
                   <button
                     type="button"
                     className="dnw-row num-cell"
-                    onClick={() => setExpandedDate(isExpanded ? null : row.dateYmd)}
+                    onClick={() => setExpandedKey(isExpanded ? null : rowKey)}
                   >
                     <div className="dnw-col-date">
                       <span className="dnw-date-main">{row.dateLabel}</span>
-                      <span className={`dnw-src-tag src-${srcTag.toLowerCase()}`}>{srcTag}</span>
+                      <span className={`dnw-src-tag ${tag.cls}`}>{tag.text}</span>
                     </div>
 
                     <div className="dnw-col-equity">
@@ -382,11 +477,29 @@ export default function DailyNetWorthPage({
                           <strong>{mask(formatCompactRp(row.mfAset + row.bondAset))}</strong>
                         </span>
                       )}
+                      {isMonthly && row.totalModal > 0 && (
+                        <span>
+                          Modal Disetor: <strong>{mask(formatCompactRp(row.totalModal))}</strong>
+                        </span>
+                      )}
                     </div>
                   )}
                 </div>
               );
             })
+          )}
+
+          {hasMoreRows && (
+            <button
+              type="button"
+              className="dnw-showmore-btn"
+              onClick={() => {
+                playSoftClick();
+                setShowAllRows(true);
+              }}
+            >
+              Tampilkan semua ({filteredRows.length} {isMonthly ? "bulan" : "hari"})
+            </button>
           )}
         </div>
       </div>

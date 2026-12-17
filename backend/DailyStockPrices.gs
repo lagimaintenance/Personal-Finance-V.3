@@ -700,7 +700,8 @@ function backfillNetWorthDaily_(ss, days) {
   Object.keys(livePf.stockHoldings).forEach(s => { tickerSet[s] = true; });
   Object.values(tradesByYmd).forEach(list => list.forEach(tr => { tickerSet[tr.sym] = true; }));
   const allTickers = Object.keys(tickerSet);
-  const priceSeries = fetchYahooDailySeriesBatch_(allTickers, "3mo");
+  const yahooRange = lookbackDays > 45 ? "6mo" : "3mo";
+  const priceSeries = fetchYahooDailySeriesBatch_(allTickers, yahooRange);
 
   const qtyBySym = {};
   const fallbackPx = {};

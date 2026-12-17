@@ -57,6 +57,7 @@ export default function PortfolioTab({
   mutualFunds,
   transactions = [],
   cashPosition = {},
+  accountSettings = null,
   budgetConfig = null,
   theme,
   onUpsertStockPeriod,
@@ -221,9 +222,20 @@ export default function PortfolioTab({
       transactions,
       cashPosition,
       stockTransactions,
-      behaviorAudit: behavior
+      behaviorAudit: behavior,
+      accountSettings
     });
-  }, [chartMode, periods, stockPortfolio, mutualFunds, transactions, cashPosition, stockTransactions, behavior]);
+  }, [
+    chartMode,
+    periods,
+    stockPortfolio,
+    mutualFunds,
+    transactions,
+    cashPosition,
+    stockTransactions,
+    behavior,
+    accountSettings
+  ]);
 
   // LAZY: hanya scan budget bulanan saat Simulator Aset Bersih benar-benar dibuka
   const budgetDefaults = useMemo(() => {
@@ -1292,7 +1304,7 @@ export default function PortfolioTab({
                     type="button"
                     className="ed-text-link"
                     onClick={() => onOpenDailyNetWorth(false)}
-                    title="Lihat tabel kenaikan & penurunan Aset Bersih per hari"
+                    title="Buka halaman kinerja Aset Bersih (Harian 3 bln & Bulanan)"
                   >
                     <Calendar size={12} />
                     <span>Harian</span>

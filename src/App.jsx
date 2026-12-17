@@ -27,6 +27,11 @@ import { computeLiveCashState, getMonthEndMsFromYm } from "./utils/liveCashEngin
 import { computePersonalDna, buildCompactPersonalProfileForDesk } from "./utils/personalDna";
 import { DEFAULT_BUDGET_CONFIG, normalizeBudgetConfig } from "./utils/budgetAnalytics";
 import { computeDailyNetWorthSeries } from "./utils/dailyNetWorth";
+import {
+  normalizeStockTransactions,
+  buildBehavioralAndAttributionAudit,
+  computeNetWealthHistorySeries
+} from "./utils/portfolioAnalytics";
 import { buildDemoDataset } from "./utils/demoDataset";
 import { isSoundEnabled, setSoundEnabled, playSoftClick } from "./utils/soundFx";
 import LoginOverlay from "./components/LoginOverlay";
@@ -488,6 +493,33 @@ export default function App() {
       dailyNwWindowDays
     ]
   );
+
+  const monthlyNetWorthData = useMemo(() => {
+    if (activeTab !== "networth") return null;
+    const normalizedEvents = normalizeStockTransactions(stockTransactions);
+    const behaviorAudit = buildBehavioralAndAttributionAudit({
+      stockPortfolio,
+      mutualFunds,
+      normalizedEvents
+    });
+    return computeNetWealthHistorySeries({
+      stockPortfolio,
+      mutualFunds,
+      transactions,
+      cashPosition: effectiveCashPosition,
+      stockTransactions,
+      behaviorAudit,
+      accountSettings
+    });
+  }, [
+    activeTab,
+    stockPortfolio,
+    mutualFunds,
+    transactions,
+    effectiveCashPosition,
+    stockTransactions,
+    accountSettings
+  ]);
 
   const handleSyncDailyBackfill = useCallback(
     async (days = 35) => {
@@ -1663,6 +1695,7 @@ export default function App() {
                 mutualFunds={mutualFunds}
                 transactions={transactions}
                 cashPosition={effectiveCashPosition}
+                accountSettings={accountSettings}
                 budgetConfig={budgetConfig}
                 theme={theme}
                 onUpsertStockPeriod={handleUpsertStockPeriod}
@@ -1706,6 +1739,7 @@ export default function App() {
             >
               <DailyNetWorthPage
                 dailyData={dailyNetWorthData}
+                monthlyData={monthlyNetWorthData}
                 theme={theme}
                 demoMode={demoMode}
                 syncing={syncingDailyNw}
@@ -1715,7 +1749,9 @@ export default function App() {
                 isMasked={dailyNwMasked || effectiveZenLocked}
                 mask={(str) => (dailyNwMasked || effectiveZenLocked ? "••••••" : str)}
                 windowDays={dailyNwWindowDays}
-                onChangeWindowDays={setDailyNwWindowDays}
+                onChangeWindowDays={(d) =>
+                  setDailyNwWindowDays(Math.min(90, Math.max(7, Number(d) || 30)))
+                }
               />
             </motion.div>
           )}

@@ -8,8 +8,14 @@ import {
   getUniqueStockPeriods,
   computePeriodPortfolioSummary,
   getCanonicalPeriodKey,
-  formatRp
+  formatRp,
+  formatCompactRp
 } from "./formatters.js";
+import {
+  isRdnOnlyTx,
+  isInternalRdnWithdrawTx,
+  isDepositRdnTx
+} from "./liveCashEngine.js";
 
 export const TRADING_RULES = {
   TIER1_CORE: new Set([
@@ -1120,15 +1126,42 @@ function formatShortYmId(ym) {
   return `${M[m - 1] || m} ${y}`;
 }
 
+function formatShortYmCompactId(ym) {
+  const [y, m] = String(ym || "").split("-").map((n) => parseInt(n, 10));
+  const M = ["Jan", "Feb", "Mar", "Apr", "Mei", "Jun", "Jul", "Agu", "Sep", "Okt", "Nov", "Des"];
+  if (!y || !m) return ym || "-";
+  return `${M[m - 1] || m} ${String(y).slice(-2)}`;
+}
+
+function buildMonthlyDriverSummary(investDelta, cashDelta, rdnNet) {
+  const fmt = (lbl, val) => {
+    const r = Math.round(Number(val) || 0);
+    if (Math.abs(r) < 1000) return "";
+    const sign = r > 0 ? "+" : "−";
+    return `${lbl} ${sign}${formatCompactRp(Math.abs(r)).replace(/^Rp\s*/i, "")}`;
+  };
+  const parts = [];
+  if (Math.abs(investDelta) >= 1000) parts.push(fmt("Investasi", investDelta));
+  if (Math.abs(rdnNet) >= 1000) parts.push(fmt("Realized/Div", rdnNet));
+  if (Math.abs(cashDelta) >= 1000 && parts.length < 2) parts.push(fmt("Kas", cashDelta));
+  return parts.filter(Boolean).slice(0, 2).join(" · ");
+}
+
 export function computeNetWealthHistorySeries({
-  periods = [],
+  periods: rawPeriods = null,
   stockPortfolio = [],
   mutualFunds = [],
   transactions = [],
   cashPosition = {},
   stockTransactions = [],
-  behaviorAudit = null
+  behaviorAudit = null,
+  accountSettings = null
 }) {
+  const periods =
+    Array.isArray(rawPeriods) && rawPeriods.length > 0
+      ? rawPeriods
+      : getUniqueStockPeriods(stockPortfolio, mutualFunds);
+
   if (!periods.length) {
     return {
       labels: [],
@@ -1136,6 +1169,12 @@ export function computeNetWealthHistorySeries({
       netWealthSeries: [],
       investSeries: [],
       cashSeries: [],
+      monthlyRows: [],
+      monthlyChrono: [],
+      firstYear: "",
+      latestMonth: { label: "Bulan Ini", deltaRp: 0, deltaPct: 0 },
+      midWindow: { label: "12 Bulan", deltaRp: 0, deltaPct: 0 },
+      sinceStart: { label: "Sejak Awal", deltaRp: 0, deltaPct: 0 },
       currentNetWealth: 0,
       currentCashBersih: 0,
       currentInvest: 0
@@ -1151,17 +1190,23 @@ export function computeNetWealthHistorySeries({
   (transactions || []).forEach((tx) => {
     const ym = getTxMonthKeyWib(tx.date);
     if (!ym) return;
+    if (isRdnOnlyTx(tx)) return;
+    const amt = Number(tx.amount) || 0;
+    const cid = Number(tx.id_category);
+    if (Number(tx.type) === 1 && cid === 1) return;
     if (!flowByYm[ym]) {
       flowByYm[ym] = { income: 0, expense: 0, investOut: 0, investIn: 0 };
     }
-    const amt = Number(tx.amount) || 0;
-    const cid = Number(tx.id_category);
     if (Number(tx.type) === 1) {
       flowByYm[ym].income += amt;
-      if (cid === 6) flowByYm[ym].investIn += amt;
+      if (cid === 6 || isInternalRdnWithdrawTx(tx, accountSettings)) {
+        flowByYm[ym].investIn += amt;
+      }
     } else {
       flowByYm[ym].expense += amt;
-      if (cid === 42) flowByYm[ym].investOut += amt;
+      if (cid === 42 || isDepositRdnTx(tx, accountSettings)) {
+        flowByYm[ym].investOut += amt;
+      }
     }
   });
 
@@ -1190,7 +1235,11 @@ export function computeNetWealthHistorySeries({
       key: p.key,
       label: p.label,
       invest: Math.round(sum.totalAset),
-      modal: Math.round(sum.totalModal)
+      stockAset: Math.round(sum.stockAset || 0),
+      mfAset: Math.round(sum.mfAset || 0),
+      bondAset: Math.round(sum.bondAset || 0),
+      modal: Math.round(sum.totalModal),
+      isLivePeriod: Boolean(sum.isLivePeriod)
     };
   });
 
@@ -1213,12 +1262,72 @@ export function computeNetWealthHistorySeries({
   const investSeries = periodSnapshots.map((s) => s.invest);
   const netWealthSeries = periodSnapshots.map((s, i) => Math.round(s.invest + cashSeries[i]));
 
+  const monthlyChrono = periodSnapshots.map((s, i) => {
+    const total = netWealthSeries[i];
+    const prevTotal = i > 0 ? netWealthSeries[i - 1] : total;
+    const pnlRp = i > 0 ? Math.round(total - prevTotal) : 0;
+    const prevAbs = Math.abs(prevTotal);
+    const pnlPct = i > 0 && prevAbs > 0 ? Number(((pnlRp / prevAbs) * 100).toFixed(2)) : 0;
+    const investDeltaRp = i > 0 ? Math.round(s.invest - periodSnapshots[i - 1].invest) : 0;
+    const cashDeltaRp = i > 0 ? Math.round(cashSeries[i] - cashSeries[i - 1]) : 0;
+    const rdnNet = Math.round(rdnInternalByYm[s.key] || 0);
+    return {
+      periodKey: s.key,
+      dateLabel: formatShortYmCompactId(s.key),
+      label: s.label,
+      totalAsetBersih: total,
+      cashBersih: cashSeries[i],
+      investAset: s.invest,
+      stockAset: s.stockAset,
+      mfAset: s.mfAset,
+      bondAset: s.bondAset,
+      totalModal: s.modal,
+      pnlRp,
+      pnlPct,
+      investDeltaRp,
+      cashDeltaRp,
+      rdnPassiveRp: rdnNet,
+      driverText: i > 0 ? buildMonthlyDriverSummary(investDeltaRp, cashDeltaRp, rdnNet) : "Periode awal data",
+      source: s.isLivePeriod || i === n - 1 ? "LIVE" : "SOA"
+    };
+  });
+
+  const calcDeltaRange = (fromIdx, toIdx) => {
+    if (toIdx <= fromIdx || !monthlyChrono[toIdx] || !monthlyChrono[fromIdx]) {
+      return { deltaRp: 0, deltaPct: 0 };
+    }
+    const deltaRp = Math.round(monthlyChrono[toIdx].totalAsetBersih - monthlyChrono[fromIdx].totalAsetBersih);
+    const base = Math.abs(monthlyChrono[fromIdx].totalAsetBersih);
+    const deltaPct = base > 0 ? Number(((deltaRp / base) * 100).toFixed(2)) : 0;
+    return { deltaRp, deltaPct };
+  };
+
+  const firstYear = keys[0] ? String(keys[0]).slice(0, 4) : "";
+  const lastIdx = n - 1;
+  const midSpan = Math.min(12, Math.max(1, lastIdx));
+  const midStartIdx = Math.max(0, lastIdx - midSpan);
+
   return {
     labels,
     keys,
     netWealthSeries,
     investSeries,
     cashSeries,
+    monthlyChrono,
+    monthlyRows: [...monthlyChrono].reverse(),
+    firstYear,
+    latestMonth: {
+      label: monthlyChrono[lastIdx]?.dateLabel ? `Bulan Ini (${monthlyChrono[lastIdx].dateLabel})` : "Bulan Ini",
+      ...calcDeltaRange(Math.max(0, lastIdx - 1), lastIdx)
+    },
+    midWindow: {
+      label: `${midSpan} Bulan`,
+      ...calcDeltaRange(midStartIdx, lastIdx)
+    },
+    sinceStart: {
+      label: firstYear ? `Sejak ${firstYear}` : "Sejak Awal",
+      ...calcDeltaRange(0, lastIdx)
+    },
     currentNetWealth: netWealthSeries[n - 1] || 0,
     currentCashBersih: liveCashBersih,
     currentInvest: investSeries[n - 1] || 0

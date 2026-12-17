@@ -800,3 +800,68 @@ test("computeDailyNetWorthSeries tracks daily P&L accurately across stock moves,
   assert.equal(res.rows[1].pnlRp, 500_000);
   void cats;
 });
+
+test("computeNetWealthHistorySeries builds monthly breakdown from 2024 without double-counting RDN dividends and caps daily view at 90 days", () => {
+  const stockPortfolio = [
+    { period_str: "Januari 2024", symbol: "BBCA", asset_class: "STOCK", qty: 1000, avg_price: 9000, last_price: 9500, buy_value: 9_000_000, market_value: 9_500_000 },
+    { period_str: "Januari 2025", symbol: "BBCA", asset_class: "STOCK", qty: 1000, avg_price: 9000, last_price: 10000, buy_value: 9_000_000, market_value: 10_000_000 },
+    { period_str: "Desember 2026 (Live)", symbol: "BBCA", asset_class: "STOCK", qty: 1000, avg_price: 9000, last_price: 11000, buy_value: 9_000_000, market_value: 11_000_000 }
+  ];
+  const stockTransactions = [
+    {
+      period_str: "Januari 2025",
+      date_str: "15/01/2025",
+      category: "Dividen",
+      description: "Dividend BBCA — Ref: DIV-1",
+      amount: 300_000
+    }
+  ];
+  // Mirrored RDN-only dividend row in TRANSACT + initial Saldo Awal should not distort cashSeries backwards walk
+  const transactions = [
+    {
+      _id: 1,
+      date: new Date("2025-01-15T12:00:00+07:00").getTime(),
+      type: 1,
+      id_category: 5,
+      desc: "Dividen BBCA",
+      amount: 300_000,
+      source: "Stockbit RDN",
+      ref_no: "DIV_20250115"
+    },
+    {
+      _id: 2,
+      date: new Date("2025-01-20T12:00:00+07:00").getTime(),
+      type: 1,
+      id_category: 1,
+      desc: "Saldo Awal Penyesuaian",
+      amount: 5_000_000,
+      source: "normal"
+    }
+  ];
+
+  const monthly = computeNetWealthHistorySeries({
+    stockPortfolio,
+    transactions,
+    cashPosition: { saldo_bca: 1_000_000, cash_rdn: 300_000, tagihan_cc: 0 },
+    stockTransactions
+  });
+
+  assert.equal(monthly.firstYear, "2024");
+  assert.equal(monthly.monthlyRows.length, 3);
+  assert.equal(monthly.monthlyRows[0].periodKey, "2026-12");
+  assert.equal(monthly.monthlyRows[0].totalAsetBersih, 12_300_000);
+  // 2025-01 added 300k RDN dividend once -> cash before 2025-01 was 1.0M
+  assert.equal(monthly.cashSeries[1], 1_300_000);
+  assert.equal(monthly.cashSeries[0], 1_000_000);
+  assert.equal(monthly.sinceStart.label, "Sejak 2024");
+  assert.equal(monthly.sinceStart.deltaRp, 1_800_000);
+
+  const dailyCapped = computeDailyNetWorthSeries({
+    stockPortfolio,
+    cashPosition: { saldo_bca: 1_000_000, cash_rdn: 300_000, tagihan_cc: 0 },
+    days: 365,
+    todayYmd: "2026-12-17"
+  });
+  assert.equal(dailyCapped.windowDays, 90);
+  assert.equal(dailyCapped.rows.length, 90);
+});
