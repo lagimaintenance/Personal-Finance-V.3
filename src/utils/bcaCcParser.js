@@ -66,16 +66,20 @@ const FULL_MONTH_MAP = {
 };
 
 const CARD_HEADER_RE =
-  /^(?:VISA|MASTERCARD|MASTER\s+CARD|JCB|AMEX|AMERICAN\s+EXPRESS|BCA|KRISFLYER|BATIK\s+AIR|SINGAPORE\s+AIRLINES)\s+[A-Z0-9\s\-/]{2,}$/i;
+  /^(?:VISA|MASTERCARD|MASTER\s+CARD|JCB|AMEX|AMERICAN\s+EXPRESS|BCA|KRISFLYER|BATIK\s+AIR|SINGAPORE\s+AIRLINES)\s+[A-Z0-9\s.\-/]{2,}$/i;
+
+const NON_CARD_HEADER_RE =
+  /^(?:TANGGAL|KETERANGAN|SALDO|SUBTOTAL|TOTAL|REKENING|PEMBAYARAN|TAGIHAN|KREDIT|BATAS|TARIK|GABUNGAN|BIAYA|BUNGA|%|NOMOR|KUALITAS|BEA|\d{4}-)|^BCA\s+(?:KARTU\s+KREDIT|CARD\s+CENTER|CENTER|CALL|HALO|VIRTUAL|CABANG|FINANCE|SEKURITAS|TBK|INDONESIA|STATEMENT|BILLING|RINGKASAN|INFORMASI|BANKING|ONLINE|MOBILE|SYARIAH)\b/i;
 
 const TX_ROW_RE =
-  /^(?:\d{1,2}\s+)?(\d{2})-([A-Z]{3})\s+(\d{2})-([A-Z]{3})\s+(.+?)\s+([\d.]+)(?:\s+(CR))?$/i;
+  /^(?:\d{1,2}\s+)?(\d{2})-([A-Z]{3})\s+(\d{2})-([A-Z]{3})\s+(.+?)\s+([\d.]+(?:,00)?)(?:\s+(CR))?$/i;
 
 const FOREX_LINE_RE =
   /^(?:\d{1,2}\s+)?(?:(HKD|USD|SGD|JPY|EUR|MYR|THB|AUD|GBP|CNY|KRW|TWD|VND|PHP)\s+[\d.,]+|KURS\s*[:=]?\s*[\d.,]+)/i;
 
 function parseIdInt(str) {
-  const cleaned = String(str || "").replace(/[^\d]/g, "");
+  const normalized = String(str || "").trim().replace(/,00$/, "");
+  const cleaned = normalized.replace(/[^\d]/g, "");
   const num = parseInt(cleaned, 10);
   return Number.isFinite(num) ? num : 0;
 }
@@ -104,7 +108,8 @@ function detectBillingPeriod(fullText) {
   );
   if (m) {
     const day = parseInt(m[1], 10);
-    const mon = FULL_MONTH_MAP[m[2].toUpperCase()];
+    const monKey = m[2].toUpperCase();
+    const mon = FULL_MONTH_MAP[monKey] ?? SHORT_MONTH_MAP[monKey];
     const year = parseInt(m[3], 10);
     if (mon !== undefined && year) {
       const ym = `${year}-${String(mon + 1).padStart(2, "0")}`;
@@ -193,9 +198,10 @@ function classifyCcLine(rawDesc, isCr) {
     }
 
     if (
-      /\b(?:REVERSAL\s+CICILAN|REV\.?\s*CICILAN|KONVERSI\s+CICILAN|UBAH\s+CICILAN|INSTALLMENT\s+REV(?:ERSAL)?)\b/.test(
+      /\b(?:REVERSAL\s+CICILAN|REV\.?\s*CICILAN|KONVERSI\s+CICILAN|UBAH\s+CICILAN|INSTALLMENT\s+REV(?:ERSAL)?|(?:PEMBATALAN|PERCEPATAN|KOREKSI)\s+CICILAN)\b/.test(
         upper
-      )
+      ) ||
+      (/\bREVERSAL\b/.test(upper) && /\bCICILAN\b/.test(upper))
     ) {
       return {
         kind: "EXCLUDED_REVERSAL_CICILAN",
@@ -274,19 +280,26 @@ function parseSummaryNumbers(fullText) {
   };
 
   const mSum = String(fullText || "").match(
-    /TAGIHAN\s+SEBELUMNYA[\s\S]{0,120}?TAGIHAN\s+BARU[\s\S]{0,80}?\n([\d.]+)\s+([\d.]+)\s+([\d.]+)\s+([\d.]+)\s+([\d.]+)/i
+    /TAGIHAN\s+SEBELUMNYA[\s\S]{0,120}?TAGIHAN\s+BARU[\s\S]{0,80}?\n([\d.]+)(?:\s+(CR))?\s+([\d.]+)(?:\s+CR)?\s+([\d.]+)\s+([\d.]+)\s+([\d.]+)(?:\s+(CR))?/i
   );
   if (mSum) {
-    expected.tagihanSebelumnya = parseIdInt(mSum[1]);
-    expected.pembayaranCr = parseIdInt(mSum[2]);
-    expected.pembelanjaan = parseIdInt(mSum[3]);
-    expected.biayaAdmBunga = parseIdInt(mSum[4]);
-    expected.tagihanBaru = parseIdInt(mSum[5]);
+    const prevVal = parseIdInt(mSum[1]);
+    const newVal = parseIdInt(mSum[6]);
+    expected.tagihanSebelumnya = mSum[2] ? -prevVal : prevVal;
+    expected.pembayaranCr = parseIdInt(mSum[3]);
+    expected.pembelanjaan = parseIdInt(mSum[4]);
+    expected.biayaAdmBunga = parseIdInt(mSum[5]);
+    expected.tagihanBaru = mSum[7] ? -newVal : newVal;
   }
 
   if (expected.tagihanBaru === null) {
-    const mNew = String(fullText || "").match(/TAGIHAN\s+BARU\s*[:|\s]+RP\.?\s*([\d.]+)/i);
-    if (mNew) expected.tagihanBaru = parseIdInt(mNew[1]);
+    const mNew = String(fullText || "").match(
+      /TAGIHAN\s+BARU\s*[:|\s]+(?:RP\.?\s*)?([\d.]+)(?:\s+(CR))?/i
+    );
+    if (mNew) {
+      const val = parseIdInt(mNew[1]);
+      expected.tagihanBaru = mNew[2] ? -val : val;
+    }
   }
 
   const mLim = String(fullText || "").match(
@@ -340,9 +353,9 @@ export function parseBcaCreditCardDetailed(text) {
     const strippedForHdr = line.replace(/^\d\s+/, "").trim();
     if (
       !TX_ROW_RE.test(line) &&
-      !/^(?:BCA\b|TANGGAL|KETERANGAN|SALDO|SUBTOTAL|TOTAL|REKENING|PEMBAYARAN|TAGIHAN|KREDIT|BATAS|TARIK|GABUNGAN|BIAYA|BUNGA|%|NOMOR|KUALITAS|BEA|\d{4}-)/i.test(
-        strippedForHdr
-      ) &&
+      !FOREX_LINE_RE.test(line) &&
+      !NON_CARD_HEADER_RE.test(strippedForHdr) &&
+      !/[:%]|\b(?:RP|IDR)\b|(?:\d{1,3}(?:\.\d{3})+|\d{5,})$/i.test(strippedForHdr) &&
       CARD_HEADER_RE.test(strippedForHdr)
     ) {
       currentCard = strippedForHdr.toUpperCase();
@@ -351,11 +364,12 @@ export function parseBcaCreditCardDetailed(text) {
       continue;
     }
 
-    const mSub = line.match(/^(?:\d\s+)?SUBTOTAL\s+TRANSAKSI\s+([\d.]+)$/i);
+    const mSub = line.match(/^(?:\d\s+)?SUBTOTAL\s+TRANSAKSI\s+([\d.]+)(?:\s+(CR))?$/i);
     if (mSub) {
+      const rawSubtotal = parseIdInt(mSub[1]);
       cardSubtotals.push({
         card: currentCard,
-        expected: parseIdInt(mSub[1])
+        expected: mSub[2] ? -rawSubtotal : rawSubtotal
       });
       lastRow = null;
       continue;
