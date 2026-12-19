@@ -392,17 +392,117 @@ function tdFetchBarsCached_(baseSymbol, rangeStr) {
  * Snapshot Fundamental & Quality Score (porting piotroski-f-score.md & quality-profitability.md).
  * Fault-tolerant: jika Yahoo membatasi quoteSummary tanpa crumb, mengembalikan available: false tanpa error.
  */
-function tdFetchFundamentals_(jkTicker) {
+function tdParseFundamentalsResponse_(res, key, empty) {
   const cache = CacheService.getScriptCache();
-  const key = "TD_FUND_V1_" + jkTicker;
-  const cached = cache.get(key);
-  if (cached) {
+  if (!res || res.getResponseCode() !== 200) {
     try {
-      return JSON.parse(cached);
+      cache.put(key, JSON.stringify(empty), 1800);
     } catch (_) {}
+    return empty;
   }
 
-  const empty = {
+  const json = JSON.parse(res.getContentText());
+  const result = json && json.quoteSummary && json.quoteSummary.result && json.quoteSummary.result[0];
+  if (!result) return empty;
+
+  const rawVal = function (obj, field) {
+    if (!obj || !obj[field]) return null;
+    const v = typeof obj[field] === "object" ? obj[field].raw : obj[field];
+    return isFinite(Number(v)) ? Number(v) : null;
+  };
+
+  const sd = result.summaryDetail || {};
+  const ks = result.defaultKeyStatistics || {};
+  const fd = result.financialData || {};
+
+  const per = rawVal(sd, "trailingPE") || rawVal(ks, "forwardPE");
+  const pbv = rawVal(ks, "priceToBook");
+  const roeRaw = rawVal(fd, "returnOnEquity");
+  const roePct = roeRaw !== null ? Number((roeRaw * 100).toFixed(1)) : null;
+  const marginRaw = rawVal(fd, "profitMargins");
+  const marginPct = marginRaw !== null ? Number((marginRaw * 100).toFixed(1)) : null;
+  const derRaw = rawVal(fd, "debtToEquity");
+  const der = derRaw !== null ? Number((derRaw / 100).toFixed(2)) : null;
+  const divRaw = rawVal(sd, "dividendYield");
+  const divPct = divRaw !== null ? Number((divRaw * 100).toFixed(2)) : null;
+  const mcap = rawVal(sd, "marketCap");
+
+  const hasAny = per !== null || pbv !== null || roePct !== null || marginPct !== null;
+  if (!hasAny) return empty;
+
+  let score = 0;
+  let checks = 0;
+  const notes = [];
+  if (roePct !== null) {
+    checks++;
+    if (roePct >= 12) {
+      score++;
+      notes.push("ROE solid (" + roePct + "%)");
+    } else if (roePct < 5) {
+      notes.push("ROE lemah (" + roePct + "%)");
+    }
+  }
+  if (marginPct !== null) {
+    checks++;
+    if (marginPct >= 8) {
+      score++;
+      notes.push("Net margin sehat (" + marginPct + "%)");
+    }
+  }
+  if (per !== null) {
+    checks++;
+    if (per > 0 && per <= 20) {
+      score++;
+      notes.push("Valuasi PER wajar (" + per.toFixed(1) + "x)");
+    } else if (per > 35 || per < 0) {
+      notes.push("PER mahal/negatif (" + per.toFixed(1) + "x)");
+    }
+  }
+  if (der !== null) {
+    checks++;
+    if (der <= 1.5) {
+      score++;
+      notes.push("Utang terkendali (DER " + der + "x)");
+    } else {
+      notes.push("Leverage tinggi (DER " + der + "x)");
+    }
+  }
+  if (divPct !== null) {
+    checks++;
+    if (divPct >= 2) {
+      score++;
+      notes.push("Dividen rutin (" + divPct + "%)");
+    }
+  }
+
+  const scaled = checks > 0 ? Math.round((score / checks) * 5) : null;
+  const label =
+    scaled === null ? "N/A" : scaled >= 4 ? "Tinggi" : scaled >= 2 ? "Cukup" : "Lemah";
+
+  const out = {
+    available: true,
+    source: "Yahoo Finance",
+    fetched_at_wib: Utilities.formatDate(new Date(), "Asia/Jakarta", "dd/MM/yyyy HH:mm") + " WIB",
+    per: per !== null ? Number(per.toFixed(2)) : null,
+    pbv: pbv !== null ? Number(pbv.toFixed(2)) : null,
+    roe_pct: roePct,
+    profit_margin_pct: marginPct,
+    debt_to_equity: der,
+    div_yield_pct: divPct,
+    market_cap_rp: mcap !== null ? Math.round(mcap) : null,
+    quality_score: scaled,
+    quality_label: label,
+    notes: notes
+  };
+
+  try {
+    cache.put(key, JSON.stringify(out), TD_FUND_CACHE_TTL_SEC);
+  } catch (_) {}
+  return out;
+}
+
+function tdEmptyFundamentals_() {
+  return {
     available: false,
     per: null,
     pbv: null,
@@ -415,6 +515,19 @@ function tdFetchFundamentals_(jkTicker) {
     quality_label: "N/A",
     notes: []
   };
+}
+
+function tdFetchFundamentals_(jkTicker) {
+  const cache = CacheService.getScriptCache();
+  const key = "TD_FUND_V1_" + jkTicker;
+  const cached = cache.get(key);
+  if (cached) {
+    try {
+      return JSON.parse(cached);
+    } catch (_) {}
+  }
+
+  const empty = tdEmptyFundamentals_();
 
   try {
     const url =
@@ -427,139 +540,16 @@ function tdFetchFundamentals_(jkTicker) {
         "User-Agent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36"
       }
     });
-    if (res.getResponseCode() !== 200) {
-      try {
-        cache.put(key, JSON.stringify(empty), 1800);
-      } catch (_) {}
-      return empty;
-    }
-
-    const json = JSON.parse(res.getContentText());
-    const result = json && json.quoteSummary && json.quoteSummary.result && json.quoteSummary.result[0];
-    if (!result) return empty;
-
-    const rawVal = function (obj, field) {
-      if (!obj || !obj[field]) return null;
-      const v = typeof obj[field] === "object" ? obj[field].raw : obj[field];
-      return isFinite(Number(v)) ? Number(v) : null;
-    };
-
-    const sd = result.summaryDetail || {};
-    const ks = result.defaultKeyStatistics || {};
-    const fd = result.financialData || {};
-
-    const per = rawVal(sd, "trailingPE") || rawVal(ks, "forwardPE");
-    const pbv = rawVal(ks, "priceToBook");
-    const roeRaw = rawVal(fd, "returnOnEquity");
-    const roePct = roeRaw !== null ? Number((roeRaw * 100).toFixed(1)) : null;
-    const marginRaw = rawVal(fd, "profitMargins");
-    const marginPct = marginRaw !== null ? Number((marginRaw * 100).toFixed(1)) : null;
-    const derRaw = rawVal(fd, "debtToEquity");
-    const der = derRaw !== null ? Number((derRaw / 100).toFixed(2)) : null;
-    const divRaw = rawVal(sd, "dividendYield");
-    const divPct = divRaw !== null ? Number((divRaw * 100).toFixed(2)) : null;
-    const mcap = rawVal(sd, "marketCap");
-
-    const hasAny = per !== null || pbv !== null || roePct !== null || marginPct !== null;
-    if (!hasAny) return empty;
-
-    let score = 0;
-    let checks = 0;
-    const notes = [];
-    if (roePct !== null) {
-      checks++;
-      if (roePct >= 12) {
-        score++;
-        notes.push("ROE solid (" + roePct + "%)");
-      } else if (roePct < 5) {
-        notes.push("ROE lemah (" + roePct + "%)");
-      }
-    }
-    if (marginPct !== null) {
-      checks++;
-      if (marginPct >= 8) {
-        score++;
-        notes.push("Net margin sehat (" + marginPct + "%)");
-      }
-    }
-    if (per !== null) {
-      checks++;
-      if (per > 0 && per <= 20) {
-        score++;
-        notes.push("Valuasi PER wajar (" + per.toFixed(1) + "x)");
-      } else if (per > 35 || per < 0) {
-        notes.push("PER mahal/negatif (" + per.toFixed(1) + "x)");
-      }
-    }
-    if (der !== null) {
-      checks++;
-      if (der <= 1.5) {
-        score++;
-        notes.push("Utang terkendali (DER " + der + "x)");
-      } else {
-        notes.push("Leverage tinggi (DER " + der + "x)");
-      }
-    }
-    if (divPct !== null) {
-      checks++;
-      if (divPct >= 2) {
-        score++;
-        notes.push("Dividen rutin (" + divPct + "%)");
-      }
-    }
-
-    const scaled = checks > 0 ? Math.round((score / checks) * 5) : null;
-    const label =
-      scaled === null ? "N/A" : scaled >= 4 ? "Tinggi" : scaled >= 2 ? "Cukup" : "Lemah";
-
-    const out = {
-      available: true,
-      source: "Yahoo Finance",
-      fetched_at_wib: Utilities.formatDate(new Date(), "Asia/Jakarta", "dd/MM/yyyy HH:mm") + " WIB",
-      per: per !== null ? Number(per.toFixed(2)) : null,
-      pbv: pbv !== null ? Number(pbv.toFixed(2)) : null,
-      roe_pct: roePct,
-      profit_margin_pct: marginPct,
-      debt_to_equity: der,
-      div_yield_pct: divPct,
-      market_cap_rp: mcap !== null ? Math.round(mcap) : null,
-      quality_score: scaled,
-      quality_label: label,
-      notes: notes
-    };
-
-    try {
-      cache.put(key, JSON.stringify(out), TD_FUND_CACHE_TTL_SEC);
-    } catch (_) {}
-    return out;
+    return tdParseFundamentalsResponse_(res, key, empty);
   } catch (_) {
     return empty;
   }
 }
 
-function tdFetchIdxNews_(baseSymbol) {
-  const sym = tdNormalizeSymbol_(baseSymbol).base;
-  const cache = CacheService.getScriptCache();
-  const key = "TD_NEWS_V1_" + sym;
-  const cached = cache.get(key);
-  if (cached) {
-    try {
-      return JSON.parse(cached);
-    } catch (_) {}
-  }
-
+function tdParseNewsResponse_(res, key) {
   const items = [];
   try {
-    const query = "saham " + sym + " IDX";
-    const url =
-      "https://news.google.com/rss/search?q=" +
-      encodeURIComponent(query) +
-      "&hl=id&gl=ID&ceid=ID:id";
-    const res = UrlFetchApp.fetch(url, {
-      muteHttpExceptions: true,
-      headers: { "User-Agent": "Mozilla/5.0 (compatible; PersonalFinanceBot/1.0)" }
-    });
-    if (res.getResponseCode() === 200) {
+    if (res && res.getResponseCode() === 200) {
       const xml = XmlService.parse(res.getContentText());
       const rootEl = xml.getRootElement();
       const channel = rootEl ? rootEl.getChild("channel") : null;
@@ -580,9 +570,93 @@ function tdFetchIdxNews_(baseSymbol) {
   } catch (_) {}
 
   try {
-    cache.put(key, JSON.stringify(items), TD_CACHE_TTL_SEC);
+    CacheService.getScriptCache().put(key, JSON.stringify(items), TD_CACHE_TTL_SEC);
   } catch (_) {}
   return items;
+}
+
+function tdFetchIdxNews_(baseSymbol) {
+  const sym = tdNormalizeSymbol_(baseSymbol).base;
+  const cache = CacheService.getScriptCache();
+  const key = "TD_NEWS_V1_" + sym;
+  const cached = cache.get(key);
+  if (cached) {
+    try {
+      return JSON.parse(cached);
+    } catch (_) {}
+  }
+
+  try {
+    const query = "saham " + sym + " IDX";
+    const url =
+      "https://news.google.com/rss/search?q=" +
+      encodeURIComponent(query) +
+      "&hl=id&gl=ID&ceid=ID:id";
+    const res = UrlFetchApp.fetch(url, {
+      muteHttpExceptions: true,
+      headers: { "User-Agent": "Mozilla/5.0 (compatible; PersonalFinanceBot/1.0)" }
+    });
+    return tdParseNewsResponse_(res, key);
+  } catch (_) {
+    return [];
+  }
+}
+
+function tdParseMacroFromCharts_(ihsgChart, fxChart, key) {
+  const out = {
+    source: "Yahoo Finance",
+    fetched_at_wib: Utilities.formatDate(new Date(), "Asia/Jakarta", "dd/MM/yyyy HH:mm") + " WIB",
+    ihsg: null,
+    usdidr: null
+  };
+
+  try {
+    if (ihsgChart && ihsgChart.indicators && ihsgChart.indicators.quote) {
+      const q = ihsgChart.indicators.quote[0] || {};
+      const closes = (q.close || []).filter(function (v) { return isFinite(Number(v)) && Number(v) > 0; });
+      if (closes.length >= 25) {
+        const last = Number(closes[closes.length - 1]);
+        const prev = Number(closes[closes.length - 2]);
+        const c20 = Number(closes[Math.max(0, closes.length - 21)]);
+        const sma200 = tdSma_(closes, Math.min(200, closes.length)) || last;
+        const sma50 = tdSma_(closes, Math.min(50, closes.length)) || last;
+        const vol20 = tdAnnVol_(closes, 20);
+        const above200 = last >= sma200;
+        out.ihsg = {
+          last: Math.round(last * 100) / 100,
+          chg_1d_pct: prev > 0 ? Number((((last - prev) / prev) * 100).toFixed(2)) : 0,
+          chg_20d_pct: c20 > 0 ? Number((((last - c20) / c20) * 100).toFixed(2)) : 0,
+          sma50: Math.round(sma50),
+          sma200: Math.round(sma200),
+          above_sma200: above200,
+          vol20_ann_pct: vol20,
+          regime: above200 ? "RISK_ON" : "DEFENSIVE"
+        };
+      }
+    }
+  } catch (_) {}
+
+  try {
+    if (fxChart && fxChart.indicators && fxChart.indicators.quote) {
+      const qFx = fxChart.indicators.quote[0] || {};
+      const closesFx = (qFx.close || []).filter(function (v) { return isFinite(Number(v)) && Number(v) > 0; });
+      if (closesFx.length >= 2) {
+        const last = Number(closesFx[closesFx.length - 1]);
+        const prev = Number(closesFx[closesFx.length - 2]);
+        const first = Number(closesFx[0]);
+        out.usdidr = {
+          last: Math.round(last * 100) / 100,
+          chg_1d_pct: prev > 0 ? Number((((last - prev) / prev) * 100).toFixed(2)) : 0,
+          chg_20d_pct: first > 0 ? Number((((last - first) / first) * 100).toFixed(2)) : 0
+        };
+      }
+    }
+  } catch (_) {}
+
+  try {
+    CacheService.getScriptCache().put(key, JSON.stringify(out), TD_CACHE_TTL_SEC);
+  } catch (_) {}
+  return out;
 }
 
 /**
@@ -597,60 +671,12 @@ function tdFetchMacroSnapshot_() {
       return JSON.parse(cached);
     } catch (_) {}
   }
-  const out = {
-    source: "Yahoo Finance",
-    fetched_at_wib: Utilities.formatDate(new Date(), "Asia/Jakarta", "dd/MM/yyyy HH:mm") + " WIB",
-    ihsg: null,
-    usdidr: null
-  };
 
-  // 1. IHSG (^JKSE 1y for SMA200 regime filter)
-  try {
-    const ch = tdFetchYahooChart_("^JKSE", "1y");
-    const q = ch.indicators.quote[0] || {};
-    const closes = (q.close || []).filter(function (v) { return isFinite(Number(v)) && Number(v) > 0; });
-    if (closes.length >= 25) {
-      const last = Number(closes[closes.length - 1]);
-      const prev = Number(closes[closes.length - 2]);
-      const c20 = Number(closes[Math.max(0, closes.length - 21)]);
-      const sma200 = tdSma_(closes, Math.min(200, closes.length)) || last;
-      const sma50 = tdSma_(closes, Math.min(50, closes.length)) || last;
-      const vol20 = tdAnnVol_(closes, 20);
-      const above200 = last >= sma200;
-      out.ihsg = {
-        last: Math.round(last * 100) / 100,
-        chg_1d_pct: prev > 0 ? Number((((last - prev) / prev) * 100).toFixed(2)) : 0,
-        chg_20d_pct: c20 > 0 ? Number((((last - c20) / c20) * 100).toFixed(2)) : 0,
-        sma50: Math.round(sma50),
-        sma200: Math.round(sma200),
-        above_sma200: above200,
-        vol20_ann_pct: vol20,
-        regime: above200 ? "RISK_ON" : "DEFENSIVE"
-      };
-    }
-  } catch (_) {}
-
-  // 2. USD/IDR (1mo)
-  try {
-    const chFx = tdFetchYahooChart_("IDR=X", "1mo");
-    const qFx = chFx.indicators.quote[0] || {};
-    const closesFx = (qFx.close || []).filter(function (v) { return isFinite(Number(v)) && Number(v) > 0; });
-    if (closesFx.length >= 2) {
-      const last = Number(closesFx[closesFx.length - 1]);
-      const prev = Number(closesFx[closesFx.length - 2]);
-      const first = Number(closesFx[0]);
-      out.usdidr = {
-        last: Math.round(last * 100) / 100,
-        chg_1d_pct: prev > 0 ? Number((((last - prev) / prev) * 100).toFixed(2)) : 0,
-        chg_20d_pct: first > 0 ? Number((((last - first) / first) * 100).toFixed(2)) : 0
-      };
-    }
-  } catch (_) {}
-
-  try {
-    cache.put(key, JSON.stringify(out), TD_CACHE_TTL_SEC);
-  } catch (_) {}
-  return out;
+  let ihsgChart = null;
+  let fxChart = null;
+  try { ihsgChart = tdFetchYahooChart_("^JKSE", "1y"); } catch (_) {}
+  try { fxChart = tdFetchYahooChart_("IDR=X", "1mo"); } catch (_) {}
+  return tdParseMacroFromCharts_(ihsgChart, fxChart, key);
 }
 
 function tdFetchIdxHistory_(baseSymbol) {
@@ -664,7 +690,126 @@ function tdFetchIdxHistory_(baseSymbol) {
     } catch (_) {}
   }
 
-  const chartRes = tdFetchYahooChart_(symInfo.jkTicker, "2y");
+  const macroKey = "TD_MACRO_V2";
+  const newsKey = "TD_NEWS_V1_" + symInfo.base;
+  const fundKey = "TD_FUND_V1_" + symInfo.jkTicker;
+
+  let macro = null;
+  let news = null;
+  let fundamentals = null;
+  try { const s = cache.get(macroKey); if (s) macro = JSON.parse(s); } catch (_) {}
+  try { const s = cache.get(newsKey); if (s) news = JSON.parse(s); } catch (_) {}
+  try { const s = cache.get(fundKey); if (s) fundamentals = JSON.parse(s); } catch (_) {}
+
+  const yahooHeaders = {
+    "User-Agent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36"
+  };
+  const batchReqs = [];
+  const batchTags = [];
+
+  batchTags.push("chart");
+  batchReqs.push({
+    url:
+      "https://query1.finance.yahoo.com/v8/finance/chart/" +
+      encodeURIComponent(symInfo.jkTicker) +
+      "?range=2y&interval=1d",
+    muteHttpExceptions: true,
+    headers: yahooHeaders
+  });
+
+  if (!macro) {
+    batchTags.push("ihsg");
+    batchReqs.push({
+      url: "https://query1.finance.yahoo.com/v8/finance/chart/%5EJKSE?range=1y&interval=1d",
+      muteHttpExceptions: true,
+      headers: yahooHeaders
+    });
+    batchTags.push("fx");
+    batchReqs.push({
+      url: "https://query1.finance.yahoo.com/v8/finance/chart/IDR%3DX?range=1mo&interval=1d",
+      muteHttpExceptions: true,
+      headers: yahooHeaders
+    });
+  }
+  if (!news) {
+    batchTags.push("news");
+    batchReqs.push({
+      url:
+        "https://news.google.com/rss/search?q=" +
+        encodeURIComponent("saham " + symInfo.base + " IDX") +
+        "&hl=id&gl=ID&ceid=ID:id",
+      muteHttpExceptions: true,
+      headers: { "User-Agent": "Mozilla/5.0 (compatible; PersonalFinanceBot/1.0)" }
+    });
+  }
+  if (!fundamentals) {
+    batchTags.push("fund");
+    batchReqs.push({
+      url:
+        "https://query1.finance.yahoo.com/v10/finance/quoteSummary/" +
+        encodeURIComponent(symInfo.jkTicker) +
+        "?modules=summaryDetail,defaultKeyStatistics,financialData",
+      muteHttpExceptions: true,
+      headers: yahooHeaders
+    });
+  }
+
+  let chartRes = null;
+  let responses = null;
+  try {
+    responses = UrlFetchApp.fetchAll(batchReqs);
+  } catch (_) {
+    responses = null;
+  }
+
+  if (responses && responses.length === batchTags.length) {
+    const resMap = {};
+    for (let i = 0; i < batchTags.length; i++) resMap[batchTags[i]] = responses[i];
+
+    const cRes = resMap.chart;
+    if (!cRes || cRes.getResponseCode() !== 200) {
+      throw new Error("Yahoo Finance HTTP " + (cRes ? cRes.getResponseCode() : 0) + " untuk " + symInfo.jkTicker);
+    }
+    const cJson = JSON.parse(cRes.getContentText());
+    chartRes = cJson && cJson.chart && cJson.chart.result && cJson.chart.result[0];
+    if (!chartRes || !Array.isArray(chartRes.timestamp) || !chartRes.indicators || !chartRes.indicators.quote) {
+      throw new Error("Data chart tidak tersedia untuk " + symInfo.jkTicker);
+    }
+
+    if (!macro) {
+      let ihsgChart = null;
+      let fxChart = null;
+      try {
+        if (resMap.ihsg && resMap.ihsg.getResponseCode() === 200) {
+          const j = JSON.parse(resMap.ihsg.getContentText());
+          ihsgChart = j && j.chart && j.chart.result && j.chart.result[0];
+        }
+      } catch (_) {}
+      try {
+        if (resMap.fx && resMap.fx.getResponseCode() === 200) {
+          const j = JSON.parse(resMap.fx.getContentText());
+          fxChart = j && j.chart && j.chart.result && j.chart.result[0];
+        }
+      } catch (_) {}
+      macro = tdParseMacroFromCharts_(ihsgChart, fxChart, macroKey);
+    }
+    if (!news) {
+      news = tdParseNewsResponse_(resMap.news, newsKey);
+    }
+    if (!fundamentals) {
+      try {
+        fundamentals = tdParseFundamentalsResponse_(resMap.fund, fundKey, tdEmptyFundamentals_());
+      } catch (_) {
+        fundamentals = tdEmptyFundamentals_();
+      }
+    }
+  } else {
+    chartRes = tdFetchYahooChart_(symInfo.jkTicker, "2y");
+    if (!macro) macro = tdFetchMacroSnapshot_();
+    if (!news) news = tdFetchIdxNews_(symInfo.base);
+    if (!fundamentals) fundamentals = tdFetchFundamentals_(symInfo.jkTicker);
+  }
+
   const bars = tdExtractBarsFromChart_(chartRes);
   if (bars.length < 30) {
     throw new Error("Bar historis " + symInfo.jkTicker + " terlalu sedikit (" + bars.length + " hari).");
@@ -672,9 +817,6 @@ function tdFetchIdxHistory_(baseSymbol) {
 
   const metrics = tdComputeMetrics_(bars);
   const backtest = tdRunLocalBacktest_(bars);
-  const macro = tdFetchMacroSnapshot_();
-  const news = tdFetchIdxNews_(symInfo.base);
-  const fundamentals = tdFetchFundamentals_(symInfo.jkTicker);
 
   const payload = {
     symbol: symInfo.base,
@@ -1105,6 +1247,9 @@ function tdExecuteGeminiRequest_(apiKey, cleanModel, promptText, useSearchGround
   const genConfig = {
     temperature: typeof temperature === "number" ? temperature : 0.25
   };
+  if (/^gemini-helium$|^gemini-4-hydrogen$/i.test(String(cleanModel || ""))) {
+    genConfig.thinkingConfig = { thinkingLevel: "medium" };
+  }
 
   let finalPrompt = promptText;
   if (useSearchGrounding) {
@@ -1331,6 +1476,9 @@ function tdBuildGeminiFetchRequest_(apiKey, cleanModel, promptText, responseSche
     temperature: typeof temperature === "number" ? temperature : 0.25,
     responseMimeType: "application/json"
   };
+  if (/^gemini-helium$|^gemini-4-hydrogen$/i.test(String(cleanModel || ""))) {
+    genConfig.thinkingConfig = { thinkingLevel: "medium" };
+  }
   if (responseSchema) {
     genConfig.responseSchema = responseSchema;
   }
@@ -1466,7 +1614,11 @@ function tdExecuteParallelSpecs_(specs) {
   return out;
 }
 
-function tdRunTriplePanel_(cfg, promptText, schema, temperature, skipGeminiReason, promptMap) {
+function tdRunTriplePanel_(cfg, promptText, schema, temperature, skipGeminiReason, promptMap, onlyBrain) {
+  const targetBrain = String(onlyBrain || "").trim().toLowerCase();
+  const wantsBrain = function (id) {
+    return !targetBrain || targetBrain === id;
+  };
   const promptFor = function (brainId) {
     return (promptMap && promptMap[brainId]) ? promptMap[brainId] : promptText;
   };
@@ -1537,7 +1689,7 @@ function tdRunTriplePanel_(cfg, promptText, schema, temperature, skipGeminiReaso
   // Urutkan Gemini (helium -> hydrogen) lebih dulu agar aman bila fetchAll jatuh ke fallback sekuensial
   const specs = [];
   const skippedFromPrev = [];
-  if (cfg.geminiKey && !skipGeminiReason) {
+  if (wantsBrain("gemini") && cfg.geminiKey && (!skipGeminiReason || targetBrain === "gemini")) {
     specs.push(
       tdBuildGeminiFetchRequest_(
         cfg.geminiKey,
@@ -1547,7 +1699,7 @@ function tdRunTriplePanel_(cfg, promptText, schema, temperature, skipGeminiReaso
         temperature
       )
     );
-  } else if (cfg.geminiKey && skipGeminiReason) {
+  } else if (wantsBrain("gemini") && cfg.geminiKey && skipGeminiReason) {
     skippedFromPrev.push({
       brain: "gemini",
       label: "Gemini",
@@ -1557,7 +1709,7 @@ function tdRunTriplePanel_(cfg, promptText, schema, temperature, skipGeminiReaso
       error: skipGeminiReason
     });
   }
-  if (cfg.deepseekKey) {
+  if (wantsBrain("deepseek") && cfg.deepseekKey) {
     specs.push(
       tdBuildOpenAiFetchRequest_(
         "deepseek",
@@ -1570,7 +1722,7 @@ function tdRunTriplePanel_(cfg, promptText, schema, temperature, skipGeminiReaso
       )
     );
   }
-  if (cfg.nvidiaKey) {
+  if (wantsBrain("nvidia") && cfg.nvidiaKey) {
     specs.push(
       tdBuildOpenAiFetchRequest_(
         "nvidia",
@@ -1583,7 +1735,7 @@ function tdRunTriplePanel_(cfg, promptText, schema, temperature, skipGeminiReaso
       )
     );
   }
-  if (cfg.zaiKey) {
+  if (wantsBrain("zai") && cfg.zaiKey) {
     specs.push(
       tdBuildOpenAiFetchRequest_(
         "zai",
@@ -1707,7 +1859,7 @@ function tdRunTriplePanel_(cfg, promptText, schema, temperature, skipGeminiReaso
 
   // Penyelamatan terakhir: jika semua AI lain gagal dan Gemini tadi sempat di-skip karena tahap sebelumnya, coba helium -> hydrogen sekarang
   let okResults = results.filter(function (r) { return r.ok; });
-  if (!okResults.length && cfg.geminiKey && skipGeminiReason && gIdx !== -1) {
+  if (!okResults.length && !targetBrain && cfg.geminiKey && skipGeminiReason && gIdx !== -1) {
     const rescued = runGeminiChain(null, {});
     if (rescued) {
       results[gIdx] = rescued;
@@ -2101,7 +2253,8 @@ function tdActionStrategist_(payload) {
   const activeMode = String((payload && payload.mode) || cfg.mode || TD_DEFAULT_MODE).toLowerCase();
 
   if (tdIsPanelConsensusMode_(activeMode)) {
-    const panelResults = tdRunTriplePanel_(cfg, prompt, schema, 0.3, "");
+    const onlyBrain = String((payload && payload.onlyBrain) || "").trim().toLowerCase();
+    const panelResults = tdRunTriplePanel_(cfg, prompt, schema, 0.3, "", null, onlyBrain);
     const okBrains = panelResults.filter(function (r) { return r.ok && r.data; });
     const skippedBrains = panelResults
       .filter(function (r) { return !r.ok; })
@@ -2535,6 +2688,7 @@ function tdAggregateTripleJudge_(panelResults, isAudit, marketMetrics, claimCata
         label: r.label,
         model: r.model,
         ok: r.ok,
+        latencyMs: r.latencyMs || 0,
         isQuota: Boolean(r.isQuota),
         isBilling: Boolean(r.isBilling),
         error: r.error || "",
@@ -2686,13 +2840,14 @@ function tdActionCommitteeJudge_(payload) {
     };
 
     if (tdIsPanelConsensusMode_(activeMode)) {
+      const onlyBrainAudit = String((payload && payload.onlyBrain) || "").trim().toLowerCase();
       const promptMapAudit = {
         deepseek: buildAuditPromptFor("deepseek"),
         nvidia: buildAuditPromptFor("nvidia"),
         gemini: buildAuditPromptFor("gemini"),
         zai: buildAuditPromptFor("zai")
       };
-      const panelAudit = tdRunTriplePanel_(cfg, auditPrompt, auditSchema, 0.2, skipGeminiReason, promptMapAudit);
+      const panelAudit = tdRunTriplePanel_(cfg, auditPrompt, auditSchema, 0.2, skipGeminiReason, promptMapAudit, onlyBrainAudit);
       const aggAudit = tdAggregateTripleJudge_(panelAudit, true, market.metrics, claimCatalog);
       return {
         status: "ok",
@@ -2785,13 +2940,14 @@ function tdActionCommitteeJudge_(payload) {
   };
 
   if (tdIsPanelConsensusMode_(activeMode)) {
+    const onlyBrainNew = String((payload && payload.onlyBrain) || "").trim().toLowerCase();
     const promptMapNew = {
       deepseek: buildNewTradePromptFor("deepseek"),
       nvidia: buildNewTradePromptFor("nvidia"),
       gemini: buildNewTradePromptFor("gemini"),
       zai: buildNewTradePromptFor("zai")
     };
-    const panelRes = tdRunTriplePanel_(cfg, prompt, schema, 0.2, skipGeminiReason, promptMapNew);
+    const panelRes = tdRunTriplePanel_(cfg, prompt, schema, 0.2, skipGeminiReason, promptMapNew, onlyBrainNew);
     const agg = tdAggregateTripleJudge_(panelRes, false, market.metrics, claimCatalog);
     return {
       status: "ok",
@@ -2818,6 +2974,40 @@ function tdActionCommitteeJudge_(payload) {
       fallbackUsed: resObj.fallbackUsed,
       attemptedErrors: resObj.attemptedErrors || []
     }
+  };
+}
+
+/**
+ * Menggabungkan hasil judgeViews paralel per-agen dari browser memakai logika konsensus & cross-check backend yang persis sama.
+ */
+function tdActionAggregatePanel_(payload) {
+  const p = payload || {};
+  const isAudit = String(p.analysisMode || "new_trade").toLowerCase() === "audit_position";
+  const marketMetrics = p.marketMetrics || {};
+  const strategistViews = Array.isArray(p.strategistViews) ? p.strategistViews : [];
+  const rawJudgeViews = Array.isArray(p.judgeViews) ? p.judgeViews : [];
+  const panelResults = rawJudgeViews.map(function (jv) {
+    return {
+      brain: jv.brain,
+      label: jv.label,
+      model: jv.model || "",
+      ok: Boolean(jv.ok && jv.judge),
+      latencyMs: Number(jv.latencyMs) || 0,
+      isQuota: Boolean(jv.isQuota),
+      isBilling: Boolean(jv.isBilling),
+      error: jv.error || "",
+      data: jv.judge || null
+    };
+  });
+  const okCount = panelResults.filter(function (r) { return r.ok && r.data; }).length;
+  if (!okCount) {
+    throw new Error("Belum ada hasil Komite AI yang berhasil untuk digabungkan.");
+  }
+  const claimCatalog = tdExtractClaimCatalog_(strategistViews);
+  const agg = tdAggregateTripleJudge_(panelResults, isAudit, marketMetrics, claimCatalog);
+  return {
+    status: "ok",
+    data: Object.assign({ analysisMode: isAudit ? "audit_position" : "new_trade" }, agg)
   };
 }
 

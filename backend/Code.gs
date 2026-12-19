@@ -111,6 +111,7 @@ function isWriteAction_(action) {
     td_market_data: 1,
     td_strategist: 1,
     td_committee_judge: 1,
+    td_aggregate_panel: 1,
     td_get_journal: 1,
     td_portfolio_audit: 1,
     td_scan_watchlist: 1,
@@ -325,6 +326,10 @@ function doPost(e) {
 
     if (action === "td_committee_judge") {
       return jsonResponse_(tdActionCommitteeJudge_(payload));
+    }
+
+    if (action === "td_aggregate_panel") {
+      return jsonResponse_(tdActionAggregatePanel_(payload));
     }
 
     if (action === "td_save_journal") {

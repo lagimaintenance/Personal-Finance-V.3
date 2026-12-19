@@ -426,8 +426,8 @@ export default function DeskRoundtable({
               d="M276 172 c0 -12 8 -18 22 -18 l36 0 c14 0 22 6 22 18 l6 58 -92 0z"
               className="rt-chair-back"
             />
-            {/* Upper body group (subtle CSS nod when thinking) */}
-            <g className="rt-person-anim">
+            {/* Head group only (subtle CSS nod when thinking; torso/table stay still) */}
+            <g className="rt-head-anim">
               {/* Flowing dark wavy hair back */}
               <path
                 d="M312 106 c-18 0-30 11-31 28 -1 11-9 18-13 28 -4 11 4 21 15 21 l14 -3 38 -2 c10 -3 12 -14 5 -22 -6 -7 -6 -16 -6 -24 0 -16 -7 -26 -22 -26z"
@@ -447,20 +447,23 @@ export default function DeskRoundtable({
                 d="M300 129 c2 -14 14 -21 27 -17 6 2 10 6 11 11 -8 -5 -19 -5 -26 2 -5 5 -6 11 -7 16 -4 -2 -5 -7 -5 -12z"
                 className="rt-hair"
               />
-              {/* Blazer & white blouse */}
-              <path
-                d="M276 238 c4 -38 14 -59 35 -64 l13 4 12 -4 c22 5 33 26 37 64z"
-                fill="#4c1d95"
-                className="rt-suit"
-              />
-              {/* White blouse V */}
-              <path d="M309 174 l9 32 9 -32z" className="rt-shirt" />
-              {/* Lapels */}
-              <path d="M309 174 l-9 22 18 14 -6 -36z" fill="#5b21b6" />
-              <path d="M327 174 l9 22 -18 14 6 -36z" fill="#5b21b6" />
-              {/* Arms resting neatly on table */}
-              <path d="M276 226 l26 -6 3 18 -26 5z" fill="#4c1d95" />
-              <path d="M366 226 l-28 -6 -3 18 28 5z" fill="#4c1d95" />
+            </g>
+            {/* Blazer & white blouse (static) */}
+            <path
+              d="M276 238 c4 -38 14 -59 35 -64 l13 4 12 -4 c22 5 33 26 37 64z"
+              fill="#4c1d95"
+              className="rt-suit"
+            />
+            {/* White blouse V */}
+            <path d="M309 174 l9 32 9 -32z" className="rt-shirt" />
+            {/* Lapels */}
+            <path d="M309 174 l-9 22 18 14 -6 -36z" fill="#5b21b6" />
+            <path d="M327 174 l9 22 -18 14 6 -36z" fill="#5b21b6" />
+            {/* Arms resting neatly on table (static) */}
+            <path d="M276 226 l26 -6 3 18 -26 5z" fill="#4c1d95" />
+            <path d="M366 226 l-28 -6 -3 18 28 5z" fill="#4c1d95" />
+            {/* Hands only (subtle tapping when thinking) */}
+            <g className="rt-hand-anim">
               <ellipse cx="305" cy="233" rx="7" ry="4" className="rt-skin" />
               <ellipse cx="335" cy="233" rx="7" ry="4" className="rt-skin" />
             </g>
@@ -490,7 +493,7 @@ export default function DeskRoundtable({
               d="M504 170 c0 -12 8 -18 22 -18 l36 0 c14 0 22 6 22 18 l6 60 -92 0z"
               className="rt-chair-back"
             />
-            <g className="rt-person-anim">
+            <g className="rt-head-anim">
               {/* Neck */}
               <path d="M535 154 h15 v20 l-7.5 5 -7.5 -5z" className="rt-skin-shade" />
               {/* Head slightly turned left */}
@@ -505,18 +508,20 @@ export default function DeskRoundtable({
                 d="M523 125 c0 -16 11 -26 26 -24 12 2 19 10 17 24 -3 -4 -6 -8 -10 -10 -11 -5 -24 -4 -33 10z"
                 className="rt-hair-brown"
               />
-              {/* Tailored forest-slate blazer */}
-              <path
-                d="M498 238 c4 -38 16 -61 38 -66 l9 5 9 -5 c22 5 34 28 38 66z"
-                fill="#14532d"
-                className="rt-suit"
-              />
-              {/* Crisp shirt */}
-              <path d="M534 172 l9 32 9 -32z" className="rt-shirt" />
-              {/* Blazer lapels */}
-              <path d="M534 172 l-10 24 19 14 -6 -38z" fill="#166534" />
-              <path d="M552 172 l10 24 -19 14 6 -38z" fill="#166534" />
-              {/* Hands near laptop */}
+            </g>
+            {/* Tailored forest-slate blazer (static) */}
+            <path
+              d="M498 238 c4 -38 16 -61 38 -66 l9 5 9 -5 c22 5 34 28 38 66z"
+              fill="#14532d"
+              className="rt-suit"
+            />
+            {/* Crisp shirt */}
+            <path d="M534 172 l9 32 9 -32z" className="rt-shirt" />
+            {/* Blazer lapels */}
+            <path d="M534 172 l-10 24 19 14 -6 -38z" fill="#166534" />
+            <path d="M552 172 l10 24 -19 14 6 -38z" fill="#166534" />
+            {/* Hands near laptop (subtle typing motion) */}
+            <g className="rt-hand-anim">
               <ellipse cx="520" cy="233" rx="7" ry="4" className="rt-skin" />
               <ellipse cx="560" cy="233" rx="7" ry="4" className="rt-skin" />
             </g>
@@ -587,8 +592,8 @@ export default function DeskRoundtable({
               d="M84 196 c-3 -12 10 -15 18 0 l26 84 c5 13 13 17 28 17 h48 c12 0 12 14 -2 14 h-62 c-18 0 -27 -8 -32 -25z"
               className="rt-chair-shell"
             />
-            {/* Upper body group (subtle nod when thinking) */}
-            <g className="rt-person-anim">
+            {/* Head group only (subtle tilt when thinking; torso/chair/table stay still) */}
+            <g className="rt-head-anim">
               {/* Neck */}
               <path d="M150 158 h16 l3 22 -18 4z" className="rt-skin-shade" />
               {/* Profile head facing right (jaw, chin, nose, forehead) */}
@@ -603,21 +608,23 @@ export default function DeskRoundtable({
                 d="M136 142 c-4 -20 9 -36 30 -34 15 1 24 8 23 18 -6 -2 -10 -4 -18 -3 -10 1 -15 9 -18 19 -2 5 -5 7 -11 7 -3 0 -5 -3 -6 -7z"
                 className="rt-hair"
               />
-              {/* Tailored teal-slate blazer + shoulder + crisp arm resting on table */}
-              <path
-                d="M114 268 c0 -52 14 -88 46 -90 22 -1 38 14 45 40 l16 26 -62 24 c-22 8 -45 6 -45 0z"
-                fill="#0f766e"
-                className="rt-suit"
-              />
-              {/* Shirt collar & dark tie accent */}
-              <path d="M170 176 l14 24 -9 4 -12 -24z" className="rt-shirt" />
-              <path d="M177 184 l7 16 -4 2 -6 -16z" fill="#18181b" />
-              {/* Sleeve angled toward left rim of table */}
-              <path
-                d="M150 202 l18 32 76 6 c8 1 9 14 -2 15 l-84 -3 c-10 -1 -17 -7 -22 -16 l-10 -22z"
-                fill="#115e59"
-              />
-              {/* Resting hand */}
+            </g>
+            {/* Tailored teal-slate blazer + shoulder (static) */}
+            <path
+              d="M114 268 c0 -52 14 -88 46 -90 22 -1 38 14 45 40 l16 26 -62 24 c-22 8 -45 6 -45 0z"
+              fill="#0f766e"
+              className="rt-suit"
+            />
+            {/* Shirt collar & dark tie accent */}
+            <path d="M170 176 l14 24 -9 4 -12 -24z" className="rt-shirt" />
+            <path d="M177 184 l7 16 -4 2 -6 -16z" fill="#18181b" />
+            {/* Sleeve angled toward left rim of table (static) */}
+            <path
+              d="M150 202 l18 32 76 6 c8 1 9 14 -2 15 l-84 -3 c-10 -1 -17 -7 -22 -16 l-10 -22z"
+              fill="#115e59"
+            />
+            {/* Resting hand only (subtle motion when thinking) */}
+            <g className="rt-hand-anim">
               <path d="M242 239 h22 c6 0 7 9 -2 10 h-20z" className="rt-skin" />
             </g>
             <ellipse cx="164" cy="138" rx="31" ry="33" fill="none" stroke="#14b8a6" strokeWidth="1.7" strokeDasharray="4 4" className="rt-speak-ring" />
@@ -662,7 +669,7 @@ export default function DeskRoundtable({
               d="M776 196 c3 -12 -10 -15 -18 0 l-26 84 c-5 13 -13 17 -28 17 h-48 c-12 0 -12 14 2 14 h62 c18 0 27 -8 32 -25z"
               className="rt-chair-shell"
             />
-            <g className="rt-person-anim">
+            <g className="rt-head-anim">
               {/* Neck */}
               <path d="M710 158 h-16 l-3 22 18 4z" className="rt-skin-shade" />
               {/* Profile head facing left */}
@@ -677,19 +684,21 @@ export default function DeskRoundtable({
                 d="M724 142 c4 -20 -9 -36 -30 -34 -15 1 -24 8 -23 18 6 -2 10 -4 18 -3 10 1 15 9 18 19 2 5 5 7 11 7 3 0 5 -3 6 -7z"
                 className="rt-hair-brown"
               />
-              {/* Tailored navy-blue blazer */}
-              <path
-                d="M746 268 c0 -52 -14 -88 -46 -90 -22 -1 -38 14 -45 40 l-16 26 62 24 c22 8 45 6 45 0z"
-                fill="#075985"
-                className="rt-suit"
-              />
-              {/* Shirt collar */}
-              <path d="M690 176 l-14 24 9 4 12 -24z" className="rt-shirt" />
-              {/* Sleeve angled toward right rim of table */}
-              <path
-                d="M710 202 l-18 32 -76 6 c-8 1 -9 14 2 15 l84 -3 c10 -1 17 -7 22 -16 l10 -22z"
-                fill="#0c4a6e"
-              />
+            </g>
+            {/* Tailored navy-blue blazer (static) */}
+            <path
+              d="M746 268 c0 -52 -14 -88 -46 -90 -22 -1 -38 14 -45 40 l-16 26 62 24 c22 8 45 6 45 0z"
+              fill="#075985"
+              className="rt-suit"
+            />
+            {/* Shirt collar */}
+            <path d="M690 176 l-14 24 9 4 12 -24z" className="rt-shirt" />
+            {/* Sleeve angled toward right rim of table (static) */}
+            <path
+              d="M710 202 l-18 32 -76 6 c-8 1 -9 14 2 15 l84 -3 c10 -1 17 -7 22 -16 l10 -22z"
+              fill="#0c4a6e"
+            />
+            <g className="rt-hand-anim">
               <path d="M618 239 h-22 c-6 0 -7 9 2 10 h20z" className="rt-skin" />
             </g>
             <ellipse cx="696" cy="138" rx="31" ry="33" fill="none" stroke="#38bdf8" strokeWidth="1.7" strokeDasharray="4 4" className="rt-speak-ring" />

@@ -1102,4 +1102,55 @@ test("TradingDesk Quad-Brain cross-check excludes self claims, builds SEPAKAT/DI
     ctx.tdExtractJsonObject_('```json\n{"ok":true,"arr":[1,2,],}\n```'),
     { ok: true, arr: [1, 2] }
   );
+
+  // thinkingLevel medium hanya untuk gemini-helium & gemini-4-hydrogen
+  const reqHelium = JSON.parse(
+    ctx.tdBuildGeminiFetchRequest_("KEY", "gemini-helium", "hi", null, 0.2).request.payload
+  );
+  assert.equal(reqHelium.generationConfig.thinkingConfig.thinkingLevel, "medium");
+  const reqHydrogen = JSON.parse(
+    ctx.tdBuildGeminiFetchRequest_("KEY", "gemini-4-hydrogen", "hi", null, 0.2).request.payload
+  );
+  assert.equal(reqHydrogen.generationConfig.thinkingConfig.thinkingLevel, "medium");
+  const reqFlash = JSON.parse(
+    ctx.tdBuildGeminiFetchRequest_("KEY", "gemini-3.8-flash", "hi", null, 0.2).request.payload
+  );
+  assert.equal(reqFlash.generationConfig.thinkingConfig, undefined);
+
+  // tdActionAggregatePanel_ menggabungkan hasil 2 agen cepat walau agen lain dilewati
+  const aggFast = ctx.tdActionAggregatePanel_({
+    analysisMode: "new_trade",
+    marketMetrics: { last_close: 9000 },
+    strategistViews: views,
+    judgeViews: [
+      {
+        brain: "deepseek",
+        label: "DeepSeek",
+        model: "deepseek-chat",
+        ok: true,
+        latencyMs: 3200,
+        judge: {
+          verdict: "GO",
+          decision: "long",
+          p_win: 0.62,
+          entry: 9000,
+          stop: 8600,
+          target: 9800,
+          peer_reviews: [{ target_id: "ZA-T", verdict: "KOREKSI", note: "Momentum kuat" }]
+        }
+      },
+      {
+        brain: "zai",
+        label: "Z.ai",
+        model: "",
+        ok: false,
+        error: "Lambat (> 4.5s setelah agen cepat siap) — dilewati",
+        judge: null
+      }
+    ]
+  });
+  assert.equal(aggFast.status, "ok");
+  assert.equal(aggFast.data.activeBrains.length, 1);
+  assert.equal(aggFast.data.skippedBrains.length, 1);
+  assert.equal(aggFast.data.crossCheck.counts.correctedCount, 1);
 });

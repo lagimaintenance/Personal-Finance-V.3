@@ -11227,18 +11227,33 @@ body,
 .rt-chair-shadow { fill: rgba(0, 0, 0, 0.24); }
 .rt-table-strut { stroke: #475569; }
 
-.rt-person-anim {
+.rt-head-anim {
   transform-box: fill-box;
   transform-origin: center bottom;
 }
 
-.rt-person.is-thinking .rt-person-anim {
-  animation: rtThinkBob 2.2s ease-in-out infinite;
+.rt-hand-anim {
+  transform-box: fill-box;
+  transform-origin: center center;
 }
 
-@keyframes rtThinkBob {
-  0%, 100% { transform: translateY(0) rotate(0deg); }
-  50% { transform: translateY(-2.4px) rotate(0.6deg); }
+.rt-person.is-thinking .rt-head-anim {
+  animation: rtHeadNod 2.4s ease-in-out infinite;
+}
+
+.rt-person.is-thinking .rt-hand-anim {
+  animation: rtHandTap 1.4s ease-in-out infinite;
+}
+
+@keyframes rtHeadNod {
+  0%, 100% { transform: rotate(0deg) translateY(0); }
+  35% { transform: rotate(-1.6deg) translateY(0.5px); }
+  70% { transform: rotate(1.4deg) translateY(-0.6px); }
+}
+
+@keyframes rtHandTap {
+  0%, 100% { transform: translateY(0); }
+  50% { transform: translateY(-1.6px); }
 }
 
 .rt-think-bg {
@@ -11265,7 +11280,8 @@ body,
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .rt-person.is-thinking .rt-person-anim,
+  .rt-person.is-thinking .rt-head-anim,
+  .rt-person.is-thinking .rt-hand-anim,
   .rt-think-dot,
   .rt-svg-pulse-dot,
   .rt-person.is-thinking .rt-speak-ring {

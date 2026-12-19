@@ -560,6 +560,8 @@ export default function IdxTradingDeskPanel({
         existing_holding: existingPosPayload
       };
 
+      const BRAIN_ORDER = ["gemini", "deepseek", "nvidia", "zai"];
+      const BRAIN_LABELS = { gemini: "Gemini", deepseek: "DeepSeek", nvidia: "NVIDIA", zai: "Z.ai" };
       const isTransientDeskErr = (err) => {
         const txt = String(err?.message || "");
         if (/API Key|GEMINI_API_KEY|Belum ada API Key/i.test(txt)) return false;
@@ -576,9 +578,114 @@ export default function IdxTradingDeskPanel({
         }
       };
 
+      // Jalankan semua agen secara paralel dari browser; begitu 2 agen cepat selesai,
+      // beri tenggang 4.5 detik untuk agen lambat lalu langsung lanjut agar tidak tertahan.
+      const runFastQuorumBrains = (brains, makePayload, onBrainUpdate) =>
+        new Promise((resolve) => {
+          const QUORUM_MIN = Math.min(2, brains.length);
+          const GRACE_AFTER_QUORUM_MS = 4500;
+          const SINGLE_WAIT_MS = 22000;
+          const HARD_WAIT_MS = 32000;
+
+          const map = new Map();
+          let okCount = 0;
+          let settledCount = 0;
+          let done = false;
+          let graceTimer = null;
+          let singleTimer = null;
+          let hardTimer = null;
+
+          const clearTimers = () => {
+            if (graceTimer) clearTimeout(graceTimer);
+            if (singleTimer) clearTimeout(singleTimer);
+            if (hardTimer) clearTimeout(hardTimer);
+            graceTimer = null;
+            singleTimer = null;
+            hardTimer = null;
+          };
+
+          const finish = () => {
+            if (done) return;
+            done = true;
+            clearTimers();
+            const entries = brains.map((brain) => {
+              if (map.has(brain)) return map.get(brain);
+              return {
+                brain,
+                label: BRAIN_LABELS[brain] || brain,
+                model: "",
+                ok: false,
+                isTimeout: true,
+                isQuota: false,
+                isBilling: false,
+                error: "Lambat (> 4.5s setelah agen cepat siap) — dilewati"
+              };
+            });
+            resolve(entries);
+          };
+
+          hardTimer = setTimeout(finish, HARD_WAIT_MS);
+
+          brains.forEach((brain) => {
+            const label = BRAIN_LABELS[brain] || brain;
+            Promise.resolve()
+              .then(() => onRunDeskAction(makePayload(brain)))
+              .then((res) => ({ ok: true, res }))
+              .catch((err) => ({ ok: false, err }))
+              .then((outcome) => {
+                if (done) return;
+                settledCount += 1;
+                let entry;
+                if (outcome.ok) {
+                  entry = {
+                    brain,
+                    label,
+                    ok: true,
+                    resData: outcome.res?.data || null
+                  };
+                  okCount += 1;
+                } else {
+                  const errMsg = outcome.err?.message || "Gagal dihubungi.";
+                  entry = {
+                    brain,
+                    label,
+                    model: "",
+                    ok: false,
+                    isQuota: /\b429\b|quota|rate\s*limit/i.test(errMsg),
+                    isBilling: /\b402\b|billing/i.test(errMsg),
+                    error: errMsg
+                  };
+                }
+                map.set(brain, entry);
+                if (onBrainUpdate) onBrainUpdate(Array.from(map.values()));
+
+                if (settledCount >= brains.length) {
+                  finish();
+                  return;
+                }
+                if (okCount >= QUORUM_MIN && !graceTimer) {
+                  graceTimer = setTimeout(finish, GRACE_AFTER_QUORUM_MS);
+                } else if (okCount === 1 && !singleTimer) {
+                  singleTimer = setTimeout(finish, SINGLE_WAIT_MS);
+                }
+              });
+          });
+        });
+
       const isPanelMode = cfgMode === "quad" || cfgMode === "triple";
+      const configuredBrains = BRAIN_ORDER.filter((id) => {
+        if (id === "gemini") return Boolean(cfgState?.geminiConfigured);
+        if (id === "deepseek") return Boolean(cfgState?.deepseekConfigured);
+        if (id === "nvidia") return Boolean(cfgState?.nvidiaConfigured);
+        if (id === "zai") return Boolean(cfgState?.zaiConfigured);
+        return false;
+      });
+      const useFastParallel = isPanelMode && configuredBrains.length >= 2;
+
       setStepLabel(
-        isPanelMode
+        useFastParallel
+          ? `2/3 Menjalankan ${configuredBrains.length} AI paralel (cepat lanjut begitu 2 siap)...`
+          : isPanelMode
           ? activeMode === "audit_position"
             ? "2/3 Dewan Strategist (4 AI) mengaudit posisi..."
             : "2/3 Dewan Strategist (4 AI) menyusun klaim bernomor..."
@@ -591,56 +698,179 @@ export default function IdxTradingDeskPanel({
       let strategistViews = [];
       let strategistErrMsg = "";
       let sRes = null;
-      try {
-        sRes = await runDeskStageWithRetry(
-          {
-            action: "td_strategist",
-            symbol: activeSym.base,
-            marketData: mData,
-            analysisMode: activeMode,
-            existingPosition: activeMode === "audit_position" ? existingPosPayload : null,
-            portfolioContext: portfolioContextPayload,
-            personalProfile,
-            mode: cfgMode
-          },
-          "2/3 Koneksi AI tersendat — mengulang Strategist dengan model yang tersedia..."
+      const billingBlockedBrains = new Set();
+
+      if (useFastParallel) {
+        const stratBasePayload = {
+          action: "td_strategist",
+          symbol: activeSym.base,
+          marketData: mData,
+          analysisMode: activeMode,
+          existingPosition: activeMode === "audit_position" ? existingPosPayload : null,
+          portfolioContext: portfolioContextPayload,
+          personalProfile,
+          mode: cfgMode
+        };
+        const toStratView = (entry) => {
+          if (entry.ok && entry.resData?.strategistViews?.[0]) {
+            return entry.resData.strategistViews[0];
+          }
+          return {
+            brain: entry.brain,
+            label: entry.label,
+            model: entry.model || "",
+            ok: false,
+            isQuota: Boolean(entry.isQuota),
+            isBilling: Boolean(entry.isBilling),
+            error: entry.error || "Gagal dihubungi.",
+            plan: null,
+            claims: []
+          };
+        };
+
+        const rawStratEntries = await runFastQuorumBrains(
+          configuredBrains,
+          (brain) => ({ ...stratBasePayload, onlyBrain: brain }),
+          (partial) => {
+            const views = partial.map(toStratView);
+            const okLabels = views.filter((v) => v.ok).map((v) => v.label);
+            if (okLabels.length) {
+              setStepLabel(
+                okLabels.length >= 2
+                  ? `2/3 ${okLabels.join(" & ")} siap — menunggu sebentar agen lain lalu lanjut cross-check...`
+                  : `2/3 ${okLabels.join(" & ")} selesai — menunggu agen cepat berikutnya...`
+              );
+            }
+            setPlanMeta({
+              provider: views.filter((v) => v.ok).map((v) => v.brain).join("+"),
+              model: views.filter((v) => v.ok).map((v) => `${v.label}: ${v.model}`).join(" | "),
+              usedSearch: false,
+              fallbackUsed: views.some((v) => !v.ok),
+              activeBrains: views.filter((v) => v.ok).map((v) => ({ brain: v.brain, label: v.label, model: v.model })),
+              skippedBrains: views.filter((v) => !v.ok),
+              strategistViews: views,
+              geminiQuotaExhausted: false,
+              geminiSkipReason: "",
+              attemptedErrors: views.filter((v) => !v.ok).map((v) => `${v.label}: ${v.error}`)
+            });
+          }
         );
-        planObj = sRes?.data?.plan || null;
-        strategistViews = Array.isArray(sRes?.data?.strategistViews)
-          ? sRes.data.strategistViews
-          : [];
-        setPlan(planObj);
-        setPlanMeta({
-          provider: sRes?.data?.provider || "",
-          model: sRes?.data?.model || "",
-          usedSearch: Boolean(sRes?.data?.usedSearch),
-          fallbackUsed: Boolean(sRes?.data?.fallbackUsed),
-          activeBrains: Array.isArray(sRes?.data?.activeBrains) ? sRes.data.activeBrains : [],
-          skippedBrains: Array.isArray(sRes?.data?.skippedBrains) ? sRes.data.skippedBrains : [],
-          strategistViews,
-          geminiQuotaExhausted: Boolean(sRes?.data?.geminiQuotaExhausted),
-          geminiSkipReason: sRes?.data?.geminiSkipReason || "",
-          attemptedErrors: Array.isArray(sRes?.data?.attemptedErrors) ? sRes.data.attemptedErrors : []
+
+        strategistViews = rawStratEntries.map(toStratView);
+        strategistViews.forEach((sv) => {
+          if (sv.isBilling) billingBlockedBrains.add(sv.brain);
         });
-      } catch (stratErr) {
-        if (!isTransientDeskErr(stratErr)) throw stratErr;
-        strategistErrMsg = stratErr?.message || "Strategist gagal dihubungi.";
-        setPlanMeta({
-          provider: "",
-          model: "",
-          usedSearch: false,
-          fallbackUsed: true,
-          activeBrains: [],
-          skippedBrains: [],
-          strategistViews: [],
-          geminiQuotaExhausted: false,
-          geminiSkipReason: "",
-          attemptedErrors: [`Strategist dilewati: ${strategistErrMsg}`]
-        });
+        const okStratViews = strategistViews.filter((sv) => sv.ok && sv.plan);
+        const skippedStratViews = strategistViews.filter((sv) => !sv.ok);
+
+        if (okStratViews.length > 0) {
+          const longVotes = okStratViews.filter(
+            (sv) => String(sv.plan.direction || "").toLowerCase() === "long"
+          ).length;
+          const mergedRisks = [];
+          const seenRisk = new Set();
+          okStratViews.forEach((sv) => {
+            (Array.isArray(sv.plan.key_risks) ? sv.plan.key_risks : []).forEach((k) => {
+              const t = String(k || "").trim();
+              if (t && !seenRisk.has(t.toLowerCase()) && mergedRisks.length < 5) {
+                seenRisk.add(t.toLowerCase());
+                mergedRisks.push(t);
+              }
+            });
+          });
+          planObj = {
+            ...okStratViews[0].plan,
+            direction: longVotes >= Math.ceil(okStratViews.length / 2) ? "long" : "neutral",
+            key_risks: mergedRisks
+          };
+          setPlan(planObj);
+          setPlanMeta({
+            provider: okStratViews.map((v) => v.brain).join("+"),
+            model: okStratViews.map((v) => `${v.label}: ${v.model}`).join(" | "),
+            usedSearch: false,
+            fallbackUsed: skippedStratViews.length > 0,
+            activeBrains: okStratViews.map((v) => ({ brain: v.brain, label: v.label, model: v.model })),
+            skippedBrains: skippedStratViews,
+            strategistViews,
+            geminiQuotaExhausted: false,
+            geminiSkipReason: "",
+            attemptedErrors: skippedStratViews.map((s) =>
+              `${s.label}${s.model ? ` (${s.model})` : ""}: ${s.error}`
+            )
+          });
+        } else {
+          strategistErrMsg = "Semua agen lambat/gagal di Ronde 1.";
+          setPlanMeta({
+            provider: "",
+            model: "",
+            usedSearch: false,
+            fallbackUsed: true,
+            activeBrains: [],
+            skippedBrains: skippedStratViews,
+            strategistViews,
+            geminiQuotaExhausted: false,
+            geminiSkipReason: "",
+            attemptedErrors: skippedStratViews.map((s) => `${s.label}: ${s.error}`)
+          });
+        }
+      } else {
+        try {
+          sRes = await runDeskStageWithRetry(
+            {
+              action: "td_strategist",
+              symbol: activeSym.base,
+              marketData: mData,
+              analysisMode: activeMode,
+              existingPosition: activeMode === "audit_position" ? existingPosPayload : null,
+              portfolioContext: portfolioContextPayload,
+              personalProfile,
+              mode: cfgMode
+            },
+            "2/3 Koneksi AI tersendat — mengulang Strategist dengan model yang tersedia..."
+          );
+          planObj = sRes?.data?.plan || null;
+          strategistViews = Array.isArray(sRes?.data?.strategistViews)
+            ? sRes.data.strategistViews
+            : [];
+          setPlan(planObj);
+          setPlanMeta({
+            provider: sRes?.data?.provider || "",
+            model: sRes?.data?.model || "",
+            usedSearch: Boolean(sRes?.data?.usedSearch),
+            fallbackUsed: Boolean(sRes?.data?.fallbackUsed),
+            activeBrains: Array.isArray(sRes?.data?.activeBrains) ? sRes.data.activeBrains : [],
+            skippedBrains: Array.isArray(sRes?.data?.skippedBrains) ? sRes.data.skippedBrains : [],
+            strategistViews,
+            geminiQuotaExhausted: Boolean(sRes?.data?.geminiQuotaExhausted),
+            geminiSkipReason: sRes?.data?.geminiSkipReason || "",
+            attemptedErrors: Array.isArray(sRes?.data?.attemptedErrors) ? sRes.data.attemptedErrors : []
+          });
+        } catch (stratErr) {
+          if (!isTransientDeskErr(stratErr)) throw stratErr;
+          strategistErrMsg = stratErr?.message || "Strategist gagal dihubungi.";
+          setPlanMeta({
+            provider: "",
+            model: "",
+            usedSearch: false,
+            fallbackUsed: true,
+            activeBrains: [],
+            skippedBrains: [],
+            strategistViews: [],
+            geminiQuotaExhausted: false,
+            geminiSkipReason: "",
+            attemptedErrors: [`Strategist dilewati: ${strategistErrMsg}`]
+          });
+        }
       }
 
+      const judgeBrains = useFastParallel
+        ? configuredBrains.filter((b) => !billingBlockedBrains.has(b))
+        : [];
+
       setStepLabel(
-        strategistErrMsg
+        useFastParallel
+          ? `3/3 Cross-Check paralel (${judgeBrains.map((b) => BRAIN_LABELS[b]).join(", ")}) — lanjut begitu 2 siap...`
+          : strategistErrMsg
           ? "3/3 Strategist dilewati, melanjutkan Komite dengan model yang tersedia..."
           : isPanelMode
           ? activeMode === "audit_position"
@@ -660,10 +890,12 @@ export default function IdxTradingDeskPanel({
           marketData: mData,
           plan: planObj,
           strategistViews,
-          geminiQuotaExhausted: strategistErrMsg
-            ? false
-            : Boolean(sRes?.data?.geminiQuotaExhausted),
-          geminiSkipReason: strategistErrMsg ? "" : sRes?.data?.geminiSkipReason || "",
+          geminiQuotaExhausted:
+            useFastParallel || strategistErrMsg
+              ? false
+              : Boolean(sRes?.data?.geminiQuotaExhausted),
+          geminiSkipReason:
+            useFastParallel || strategistErrMsg ? "" : sRes?.data?.geminiSkipReason || "",
           capital: activeCap,
           analysisMode: activeMode,
           existingPosition: activeMode === "audit_position" ? existingPosPayload : null,
@@ -671,16 +903,78 @@ export default function IdxTradingDeskPanel({
           personalProfile,
           mode: cfgMode
         };
-        try {
-          jRes = await onRunDeskAction(judgePayload);
-        } catch (firstJudgeErr) {
-          if (!isTransientDeskErr(firstJudgeErr)) throw firstJudgeErr;
-          setStepLabel("3/3 Mengulang Komite dengan model yang tersedia (helium → hydrogen)...");
-          jRes = await onRunDeskAction({
-            ...judgePayload,
-            geminiQuotaExhausted: false,
-            geminiSkipReason: ""
-          });
+
+        if (useFastParallel && judgeBrains.length >= 2) {
+          const toJudgeView = (entry) => {
+            if (entry.ok && entry.resData?.judgeViews?.[0]) {
+              return entry.resData.judgeViews[0];
+            }
+            return {
+              brain: entry.brain,
+              label: entry.label,
+              model: entry.model || "",
+              ok: false,
+              latencyMs: 0,
+              isQuota: Boolean(entry.isQuota),
+              isBilling: Boolean(entry.isBilling),
+              error: entry.error || "Gagal dihubungi.",
+              judge: null
+            };
+          };
+
+          const rawJudgeEntries = await runFastQuorumBrains(
+            judgeBrains,
+            (brain) => ({ ...judgePayload, onlyBrain: brain }),
+            (partial) => {
+              const views = partial.map(toJudgeView);
+              const okLabels = views.filter((v) => v.ok).map((v) => v.label);
+              if (okLabels.length) {
+                setStepLabel(
+                  okLabels.length >= 2
+                    ? `3/3 ${okLabels.join(" & ")} selesai cross-check — merangkum konsensus...`
+                    : `3/3 ${okLabels.join(" & ")} selesai cross-check — menunggu 1 agen cepat lagi...`
+                );
+              }
+              setJudgeMeta({
+                provider: views.filter((v) => v.ok).map((v) => v.brain).join("+"),
+                model: views.filter((v) => v.ok).map((v) => `${v.label}: ${v.model}`).join(" | "),
+                fallbackUsed: views.some((v) => !v.ok),
+                activeBrains: views.filter((v) => v.ok).map((v) => ({ brain: v.brain, label: v.label, model: v.model })),
+                skippedBrains: views.filter((v) => !v.ok),
+                judgeViews: views,
+                crossCheck: null,
+                attemptedErrors: views.filter((v) => !v.ok).map((v) => `${v.label}: ${v.error}`)
+              });
+            }
+          );
+
+          const collectedJudgeViews = rawJudgeEntries.map(toJudgeView);
+          const okCount = collectedJudgeViews.filter((v) => v.ok && v.judge).length;
+          if (okCount === 0) {
+            throw new Error("Semua agen Komite AI gagal atau terlalu lambat.");
+          }
+          jRes = await runDeskStageWithRetry(
+            {
+              action: "td_aggregate_panel",
+              analysisMode: activeMode,
+              marketMetrics: mData.metrics,
+              strategistViews,
+              judgeViews: collectedJudgeViews
+            },
+            "3/3 Menggabungkan hasil cross-check..."
+          );
+        } else {
+          try {
+            jRes = await onRunDeskAction(judgePayload);
+          } catch (firstJudgeErr) {
+            if (!isTransientDeskErr(firstJudgeErr)) throw firstJudgeErr;
+            setStepLabel("3/3 Mengulang Komite dengan model yang tersedia (helium → hydrogen)...");
+            jRes = await onRunDeskAction({
+              ...judgePayload,
+              geminiQuotaExhausted: false,
+              geminiSkipReason: ""
+            });
+          }
         }
         setJudge(jRes?.data?.judge || null);
         setJudgeMeta({
