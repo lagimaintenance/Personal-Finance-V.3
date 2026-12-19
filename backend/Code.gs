@@ -2397,9 +2397,32 @@ function callTriBrainDebateChat_(cfg, payload, systemPrompt, messagesIn, tempera
   const zaiUrl = cfg.zaiApiUrl || "https://openrouter.ai/api/v1/chat/completions";
   const zaiModel = cfg.zaiModel || "z-ai/glm-5.3:free";
 
-  const round1Sys =
-    systemPrompt +
-    "\n\nFORMAT PANEL ROUND 1: Jawab ringkas dengan poin bernomor (1., 2., 3.) agar mudah di-crosscheck poin-per-poin oleh AI lain. Sertakan nominal/angka asli dari konteks.";
+  const brainRoles = {
+    deepseek: "Quant & Audit Angka",
+    nvidia: "Devil's Advocate & Risiko",
+    gemini: "Konteks & Pola Historis",
+    zai: "Coach & Redaktur Bahasa"
+  };
+  const roleDirectivesR1 = {
+    deepseek: "PERAN KHUSUS (QUANT & AUDIT ANGKA): Fokus pada ketepatan nominal Rp, persentase, _id transaksi, saldo kas, rasio tabungan/risiko, serta potensi duplikasi atau salah hitung.",
+    nvidia: "PERAN KHUSUS (DEVIL'S ADVOCATE & RISIKO): Cari celah keputusan, bias perilaku (impulsif/sayang cut loss), risiko makro/likuiditas, dan skenario terburuk.",
+    gemini: "PERAN KHUSUS (KONTEKS & POLA HISTORIS): Hubungkan pertanyaan dengan pola riwayat transaksi, alokasi portofolio, konsistensi tabungan, dan aturan/DNA pribadi pengguna.",
+    zai: "PERAN KHUSUS (COACH PRAKTIS & BAHASA): Jawab dari sudut pandang praktis yang paling mudah dipahami investor ritel early-career dalam Bahasa Indonesia jernih dan actionable."
+  };
+  const roleDirectivesR2 = {
+    deepseek: "Fokus auditmu di Round 2: verifikasi ulang semua angka Rp, persentase, _id, dan hitungan matematis dari klaim AI lain.",
+    nvidia: "Fokus auditmu di Round 2: tantang asumsi terlalu optimistis dan cari risiko atau skenario gagal yang luput dari AI lain.",
+    gemini: "Fokus auditmu di Round 2: cek keselarasan klaim AI lain dengan riwayat transaksi, alokasi aset, dan aturan pribadi pengguna.",
+    zai: "Fokus auditmu di Round 2: cek apakah saran AI lain cukup realistis, jelas, dan mudah dieksekusi tanpa jargon membingungkan."
+  };
+  const round1SysFor = function (brainId) {
+    return (
+      systemPrompt +
+      "\n\n" +
+      (roleDirectivesR1[brainId] || "") +
+      "\nFORMAT PANEL ROUND 1: Jawab ringkas dengan poin bernomor (1., 2., 3.) agar mudah di-crosscheck poin-per-poin oleh AI lain. Sertakan nominal/angka asli dari konteks."
+    );
+  };
 
   if (cfg.deepseekKey) {
     specs.push(
@@ -2409,13 +2432,13 @@ function callTriBrainDebateChat_(cfg, payload, systemPrompt, messagesIn, tempera
         cfg.deepseekKey,
         cfg.deepseekApiUrl,
         cfg.deepseekModel || "deepseek-chat",
-        round1Sys,
+        round1SysFor("deepseek"),
         messagesIn,
         temperature
       )
     );
   } else {
-    statuses.push({ brain: "deepseek", label: "DeepSeek", model: cfg.deepseekModel, ok: false, skipped: true, error: "API Key belum diisi." });
+    statuses.push({ brain: "deepseek", label: "DeepSeek", role: brainRoles.deepseek, model: cfg.deepseekModel, ok: false, skipped: true, error: "API Key belum diisi." });
   }
 
   if (nvKey) {
@@ -2426,22 +2449,22 @@ function callTriBrainDebateChat_(cfg, payload, systemPrompt, messagesIn, tempera
         nvKey,
         nvUrl,
         nvModel,
-        round1Sys,
+        round1SysFor("nvidia"),
         messagesIn,
         temperature
       )
     );
   } else {
-    statuses.push({ brain: "nvidia", label: "NVIDIA", model: nvModel, ok: false, skipped: true, error: "API Key belum diisi." });
+    statuses.push({ brain: "nvidia", label: "NVIDIA", role: brainRoles.nvidia, model: nvModel, ok: false, skipped: true, error: "API Key belum diisi." });
   }
 
   if (cfg.geminiKey) {
     const cleanGemini = String(cfg.geminiModel || "gemini-4-hydrogen").trim().replace(/^models\//i, "");
     specs.push(
-      buildGeminiChatSpec_(cfg.geminiKey, cleanGemini, round1Sys, messagesIn, temperature)
+      buildGeminiChatSpec_(cfg.geminiKey, cleanGemini, round1SysFor("gemini"), messagesIn, temperature)
     );
   } else {
-    statuses.push({ brain: "gemini", label: "Gemini", model: cfg.geminiModel, ok: false, skipped: true, error: "API Key belum diisi." });
+    statuses.push({ brain: "gemini", label: "Gemini", role: brainRoles.gemini, model: cfg.geminiModel, ok: false, skipped: true, error: "API Key belum diisi." });
   }
 
   if (zaiKey) {
@@ -2452,13 +2475,13 @@ function callTriBrainDebateChat_(cfg, payload, systemPrompt, messagesIn, tempera
         zaiKey,
         zaiUrl,
         zaiModel,
-        round1Sys,
+        round1SysFor("zai"),
         messagesIn,
         temperature
       )
     );
   } else {
-    statuses.push({ brain: "zai", label: "Z.ai", model: zaiModel, ok: false, skipped: true, error: "API Key belum diisi." });
+    statuses.push({ brain: "zai", label: "Z.ai", role: brainRoles.zai, model: zaiModel, ok: false, skipped: true, error: "API Key belum diisi." });
   }
 
   if (!specs.length) {
@@ -2492,7 +2515,7 @@ function callTriBrainDebateChat_(cfg, payload, systemPrompt, messagesIn, tempera
           : [specs[i].model, "gemini-3.8-flash", "gemini-3.5-flash-lite"];
       for (let g = 1; g < gList.length; g++) {
         if (gList[g] === specs[i].model) continue;
-        const fbSpec = buildGeminiChatSpec_(cfg.geminiKey, gList[g], round1Sys, messagesIn, temperature);
+        const fbSpec = buildGeminiChatSpec_(cfg.geminiKey, gList[g], round1SysFor("gemini"), messagesIn, temperature);
         const fbT0 = Date.now();
         const fbRes = UrlFetchApp.fetch(fbSpec.request.url, fbSpec.request);
         const fbOut = parseChatSpecResponse_(fbSpec, fbRes, fbT0);
@@ -2514,7 +2537,7 @@ function callTriBrainDebateChat_(cfg, payload, systemPrompt, messagesIn, tempera
       (parsedOut.isQuota || parsedOut.httpCode === 404 || parsedOut.httpCode === 503) &&
       Date.now() - tStart < 14000
     ) {
-      const zFbSpec = buildOpenAiChatSpec_("zai", "Z.ai", zaiKey, zaiUrl, "openrouter/free", round1Sys, messagesIn, temperature);
+      const zFbSpec = buildOpenAiChatSpec_("zai", "Z.ai", zaiKey, zaiUrl, "openrouter/free", round1SysFor("zai"), messagesIn, temperature);
       const zFbT0 = Date.now();
       const zFbRes = UrlFetchApp.fetch(zFbSpec.request.url, zFbSpec.request);
       const zFbOut = parseChatSpecResponse_(zFbSpec, zFbRes, zFbT0);
@@ -2526,6 +2549,7 @@ function callTriBrainDebateChat_(cfg, payload, systemPrompt, messagesIn, tempera
     statuses.push({
       brain: parsedOut.brain,
       label: parsedOut.label,
+      role: brainRoles[parsedOut.brain] || "",
       model: parsedOut.model,
       ok: parsedOut.ok,
       skipped: false,
@@ -2587,15 +2611,17 @@ function callTriBrainDebateChat_(cfg, payload, systemPrompt, messagesIn, tempera
         "- Akhiri dengan: `Sikap Akhir: TETAP` atau `Sikap Akhir: BERUBAH (<alasan singkat>)`.\n" +
         "- JANGAN sertakan blok ```action``` di Round 2.";
 
+      const r2SysForBrain =
+        r2Sys + (roleDirectivesR2[ag.brain] ? "\n" + roleDirectivesR2[ag.brain] : "");
       const r2Msgs = [{ role: "user", content: r2UserMsg }];
       if (ag.brain === "deepseek") {
-        r2Specs.push(buildOpenAiChatSpec_("deepseek", "DeepSeek", cfg.deepseekKey, cfg.deepseekApiUrl, cfg.deepseekModel || "deepseek-chat", r2Sys, r2Msgs, 0.2));
+        r2Specs.push(buildOpenAiChatSpec_("deepseek", "DeepSeek", cfg.deepseekKey, cfg.deepseekApiUrl, cfg.deepseekModel || "deepseek-chat", r2SysForBrain, r2Msgs, 0.2));
       } else if (ag.brain === "nvidia") {
-        r2Specs.push(buildOpenAiChatSpec_("nvidia", "NVIDIA", nvKey, nvUrl, nvModel, r2Sys, r2Msgs, 0.2));
+        r2Specs.push(buildOpenAiChatSpec_("nvidia", "NVIDIA", nvKey, nvUrl, nvModel, r2SysForBrain, r2Msgs, 0.2));
       } else if (ag.brain === "zai") {
-        r2Specs.push(buildOpenAiChatSpec_("zai", "Z.ai", zaiKey, zaiUrl, ag.model || zaiModel, r2Sys, r2Msgs, 0.2));
+        r2Specs.push(buildOpenAiChatSpec_("zai", "Z.ai", zaiKey, zaiUrl, ag.model || zaiModel, r2SysForBrain, r2Msgs, 0.2));
       } else {
-        r2Specs.push(buildGeminiChatSpec_(cfg.geminiKey, ag.model || cfg.geminiModel, r2Sys, r2Msgs, 0.2));
+        r2Specs.push(buildGeminiChatSpec_(cfg.geminiKey, ag.model || cfg.geminiModel, r2SysForBrain, r2Msgs, 0.2));
       }
     });
 
@@ -2608,6 +2634,7 @@ function callTriBrainDebateChat_(cfg, payload, systemPrompt, messagesIn, tempera
           peerCrossChecks.push({
             brain: r2Out.brain,
             label: r2Out.label,
+            role: brainRoles[r2Out.brain] || "",
             model: r2Out.model,
             ok: r2Out.ok,
             latencyMs: r2Out.latencyMs,
@@ -2658,13 +2685,13 @@ function callTriBrainDebateChat_(cfg, payload, systemPrompt, messagesIn, tempera
 
     const judgeSys =
       systemPrompt +
-      "\n\nPERAN MODERATOR FINAL ROUND 3: Sintesis debat silang antar AI. Utamakan kebenaran angka nyata dibanding suara terbanyak.";
+      "\n\nPERAN MODERATOR & REDAKTUR FINAL ROUND 3: Rangkum hasil debat 4 AI (Quant DeepSeek, Devil's Advocate NVIDIA, Konteks Gemini, Coach Z.ai) dalam Bahasa Indonesia yang jernih, alami, dan langsung ke inti. WAJIB pertahankan angka terverifikasi (Rp, %, _id) dari data live/audit DeepSeek tanpa mengubah satu angka pun.";
 
-    // Prefer DeepSeek -> Z.ai -> NVIDIA -> Gemini from active succeeded brains
+    // Prefer Z.ai (strongest Indonesian phrasing) -> DeepSeek -> Gemini -> NVIDIA
     const judgeBrain =
-      succeeded.find(function (a) { return a.brain === "deepseek"; }) ||
       succeeded.find(function (a) { return a.brain === "zai"; }) ||
-      succeeded.find(function (a) { return a.brain === "nvidia"; }) ||
+      succeeded.find(function (a) { return a.brain === "deepseek"; }) ||
+      succeeded.find(function (a) { return a.brain === "gemini"; }) ||
       succeeded[0];
 
     const judgeMsgs = [{ role: "user", content: debateUserPrompt }];

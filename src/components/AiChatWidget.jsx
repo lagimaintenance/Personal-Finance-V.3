@@ -424,7 +424,10 @@ function CouncilBreakdown({ council }) {
           {council.agents.map((ag) => (
             <div key={`r1-${ag.brain}`} className="ai-council-item">
               <div className="ai-council-item-head">
-                <strong>{ag.label}</strong>
+                <strong>
+                  {ag.label}
+                  {ag.role ? <span className="ai-council-role"> · {ag.role}</span> : null}
+                </strong>
                 <span className="muted">
                   {ag.model || ""}
                   {ag.latencyMs ? ` · ${(ag.latencyMs / 1000).toFixed(1)}d` : ""}
@@ -448,7 +451,10 @@ function CouncilBreakdown({ council }) {
               {peerCrossChecks.map((cc) => (
                 <div key={`r2-${cc.brain}`} className="ai-council-item is-r2">
                   <div className="ai-council-item-head">
-                    <strong>{cc.label} mengaudit lainnya</strong>
+                    <strong>
+                      {cc.label} mengaudit lainnya
+                      {cc.role ? <span className="ai-council-role"> · {cc.role}</span> : null}
+                    </strong>
                     <span className="muted">
                       {cc.latencyMs ? `${(cc.latencyMs / 1000).toFixed(1)}d` : ""}
                     </span>
@@ -1016,7 +1022,7 @@ export default function AiChatWidget({
                 type="button"
                 className={`ai-eng-btn ${engine === "council" ? "active" : ""}`}
                 onClick={() => handleSelectEngine("council")}
-                title="Semua AI menjawab paralel lalu saling crosscheck poin-per-poin (3 ronde)"
+                title="4 AI berperan sesuai kelebihannya (DeepSeek Quant, NVIDIA Risiko, Gemini Konteks, Z.ai Bahasa) lalu saling crosscheck 3 ronde"
               >
                 <Users size={11} />
                 4 AI Debat

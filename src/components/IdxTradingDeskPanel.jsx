@@ -2417,39 +2417,18 @@ export default function IdxTradingDeskPanel({
             <div className="td-result-shell">
               {/* 1. ALWAYS-VISIBLE EXECUTIVE DECISION CARD */}
               <div className={"td-verdict-banner " + getVerdictToneClass(finalVerdict)}>
-                <div className="td-verdict-copy">
+                <div className="td-verdict-top">
                   <div className="title-with-badge">
                     <span className={"td-verdict-badge " + getVerdictToneClass(finalVerdict)}>
                       {finalVerdict}
                     </span>
-                    <strong>
+                    <strong className="td-verdict-title">
                       {symInfo.tvSymbol} ·{" "}
                       {runAnalysisMode === "audit_position"
-                        ? "AUDIT POSISI"
+                        ? "Audit Posisi"
                         : String(judge.decision || "no trade").toUpperCase()}
                     </strong>
-                    <span className="muted num-cell" style={{ fontSize: "0.75rem" }}>
-                      Data Close {marketData?.metrics?.date || "-"} ({marketData?.source || "Yahoo Finance"}) · Kas RDN{" "}
-                      {formatRpWhole(cashRdnValue)}
-                    </span>
                   </div>
-                  <div className="muted mt-1">
-                    <span className="mono-badge" style={{ marginRight: 6 }}>Kesimpulan AI</span>
-                    {judge.thesis}
-                  </div>
-                  {(judge.action_trigger || plan?.horizon) && (
-                    <div className="muted mt-1" style={{ fontSize: "0.78rem" }}>
-                      {judge.action_trigger && (
-                        <span>
-                          <strong>Rencana Aksi:</strong> {judge.action_trigger}
-                        </span>
-                      )}
-                      {plan?.horizon && <span> · Horizon: {plan.horizon}</span>}
-                    </div>
-                  )}
-                </div>
-
-                <div className="btn-row">
                   <button
                     type="button"
                     className="btn btn-primary btn-sm"
@@ -2459,6 +2438,21 @@ export default function IdxTradingDeskPanel({
                     <BookmarkCheck size={13} />
                     <span>{savingJournal ? "Menyimpan..." : "Simpan Jurnal"}</span>
                   </button>
+                </div>
+
+                <p className="td-verdict-thesis">{judge.thesis}</p>
+
+                <div className="td-verdict-footer">
+                  {judge.action_trigger && (
+                    <span className="td-verdict-action">
+                      <strong>Langkah berikutnya:</strong> {judge.action_trigger}
+                    </span>
+                  )}
+                  <span className="td-verdict-meta num-cell">
+                    Close {marketData?.metrics?.date || "-"} ({marketData?.source || "Yahoo Finance"}) · Kas RDN{" "}
+                    {formatRpWhole(cashRdnValue)}
+                    {plan?.horizon ? ` · Horizon ${plan.horizon}` : ""}
+                  </span>
                 </div>
               </div>
 
@@ -2658,76 +2652,122 @@ export default function IdxTradingDeskPanel({
               {/* SUB-TAB 1: EKSEKUSI & DATA PASAR */}
               {resultTab === "exec" && (
                 <div className="td-result-pane">
-                  {/* 5-PART DECISION BRIEFING: FAKTA TERVERIFIKASI VS INTERPRETASI AI */}
-                  <div className="td-subbox" style={{ marginBottom: 12 }}>
-                    <div className="card-header" style={{ marginBottom: 8 }}>
-                      <h3>Ringkasan 5-Bagian (Fakta vs Interpretasi AI)</h3>
-                      <span className="muted num-cell" style={{ fontSize: "0.72rem" }}>
-                        Fakta: {marketData?.metrics?.date || "-"} ({marketData?.fetched_at_wib || marketData?.source || "Yahoo Finance"}) · Asumsi AI terpisah
+                  {/* 5-PART DECISION BRIEFING: CLEAN EDITORIAL LAYOUT */}
+                  <div className="td-brief-card">
+                    <div className="td-brief-head">
+                      <h3>Ringkasan Analisis</h3>
+                      <span className="muted num-cell">
+                        Data {marketData?.metrics?.date || "-"} · {marketData?.source || "Yahoo Finance"}
                       </span>
                     </div>
-                    <div style={{ display: "grid", gap: 8, fontSize: "0.8rem", lineHeight: 1.45 }}>
-                      <div>
-                        <span className="mono-badge" style={{ marginRight: 6 }}>1. Situasi (Fakta)</span>
-                        <span className="muted">
+                    <div className="td-brief-list">
+                      <div className="td-brief-row">
+                        <div className="td-brief-lbl">
+                          <span className="td-brief-num">01</span>
+                          <span>Situasi</span>
+                          <span className="td-src-tag is-fact">Fakta</span>
+                        </div>
+                        <div className="td-brief-body">
                           {plan?.situation_summary ||
                             `${symInfo.tvSymbol} tutup di ${formatRpWhole(marketData?.metrics?.last_close || 0)} (${marketData?.metrics?.date || "-"}), IHSG ${marketData?.macro?.ihsg?.regime || "-"}, bobot Top-3 portofolio ${portfolioConcentration.top3Pct}%, kas RDN ${formatRpWhole(cashRdnValue)}.`}
-                        </span>
+                        </div>
                       </div>
+
                       {((Array.isArray(plan?.key_findings) && plan.key_findings.length > 0) ||
                         (Array.isArray(judge?.reasons) && judge.reasons.length > 0)) && (
-                        <div>
-                          <span className="mono-badge" style={{ marginRight: 6 }}>2. 3 Temuan Utama</span>
-                          <ul style={{ margin: "4px 0 0 18px", padding: 0 }} className="muted">
-                            {(Array.isArray(plan?.key_findings) && plan.key_findings.length > 0
-                              ? plan.key_findings
-                              : judge.reasons
-                            )
-                              .slice(0, 3)
-                              .map((f, idx) => (
-                                <li key={idx}>{f}</li>
-                              ))}
-                          </ul>
+                        <div className="td-brief-row">
+                          <div className="td-brief-lbl">
+                            <span className="td-brief-num">02</span>
+                            <span>Temuan Utama</span>
+                          </div>
+                          <div className="td-brief-body">
+                            <ul className="td-brief-ul">
+                              {(Array.isArray(plan?.key_findings) && plan.key_findings.length > 0
+                                ? plan.key_findings
+                                : judge.reasons
+                              )
+                                .slice(0, 3)
+                                .map((f, idx) => (
+                                  <li key={idx}>{f}</li>
+                                ))}
+                            </ul>
+                          </div>
                         </div>
                       )}
-                      <div>
-                        <span className="mono-badge" style={{ marginRight: 6 }}>3. Evaluasi Risiko (AI)</span>
-                        <span className="muted">
-                          {Array.isArray(judge?.unpaid_risks) && judge.unpaid_risks.length > 0
-                            ? "Risiko tak dibayar: " + judge.unpaid_risks.slice(0, 2).join("; ") + ". "
-                            : ""}
-                          {Array.isArray(judge?.paid_risks) && judge.paid_risks.length > 0
-                            ? "Risiko terkompensasi: " + judge.paid_risks.slice(0, 2).join("; ") + ". "
-                            : ""}
-                          Batal jika: {judge.invalidation || "-"}
-                        </span>
+
+                      <div className="td-brief-row">
+                        <div className="td-brief-lbl">
+                          <span className="td-brief-num">03</span>
+                          <span>Risiko &amp; Batal</span>
+                          <span className="td-src-tag is-ai">AI</span>
+                        </div>
+                        <div className="td-brief-body">
+                          {Array.isArray(judge?.unpaid_risks) && judge.unpaid_risks.length > 0 && (
+                            <p className="td-brief-p">
+                              <strong>Tak terkompensasi:</strong> {judge.unpaid_risks.slice(0, 2).join("; ")}.
+                            </p>
+                          )}
+                          {Array.isArray(judge?.paid_risks) && judge.paid_risks.length > 0 && (
+                            <p className="td-brief-p">
+                              <strong>Terkompensasi:</strong> {judge.paid_risks.slice(0, 2).join("; ")}.
+                            </p>
+                          )}
+                          <p className="td-brief-p muted">
+                            <strong>Batal jika:</strong> {judge.invalidation || "-"}
+                          </p>
+                        </div>
                       </div>
+
                       {judge.edge && (
-                        <div>
-                          <span className="mono-badge" style={{ marginRight: 6 }}>4. Argumen AI &amp; Sisi Lawan</span>
-                          <span className="muted">
-                            {judge.edge} {judge.other_side ? " | Lawan transaksi: " + judge.other_side : ""}
-                          </span>
+                        <div className="td-brief-row">
+                          <div className="td-brief-lbl">
+                            <span className="td-brief-num">04</span>
+                            <span>Argumen AI</span>
+                            <span className="td-src-tag is-ai">AI</span>
+                          </div>
+                          <div className="td-brief-body">
+                            <p className="td-brief-p">{judge.edge}</p>
+                            {judge.other_side && (
+                              <p className="td-brief-p muted">
+                                <strong>Sisi lawan:</strong> {judge.other_side}
+                              </p>
+                            )}
+                          </div>
                         </div>
                       )}
+
                       {Array.isArray(marketData?.fundamentals?.notes) &&
                         marketData.fundamentals.notes.length > 0 && (
-                          <div>
-                            <span className="mono-badge" style={{ marginRight: 6 }}>Fundamental (Fakta)</span>
-                            <span className="muted">{marketData.fundamentals.notes.join(" · ")}</span>
+                          <div className="td-brief-row">
+                            <div className="td-brief-lbl">
+                              <span className="td-brief-num">—</span>
+                              <span>Fundamental</span>
+                              <span className="td-src-tag is-fact">Fakta</span>
+                            </div>
+                            <div className="td-brief-body muted">
+                              {marketData.fundamentals.notes.join(" · ")}
+                            </div>
                           </div>
                         )}
-                      <div>
-                        <span className="mono-badge" style={{ marginRight: 6 }}>5. Rencana Aksi &amp; Batas (ATR)</span>
-                        <span className="muted">
-                          {judge.action_trigger ||
-                            (execPlan?.active
-                              ? `Eksekusi ${finalLots} lot sesuai rencana 2-tranche di bawah; patuhi batas stop loss ${formatRpWhole(execPlan.stop || sizing?.stop || posAudit?.trailingStop || 0)}.`
-                              : "Tahan / tunggu konfirmasi struktur harga sebelum masuk modal baru.")}
+
+                      <div className="td-brief-row">
+                        <div className="td-brief-lbl">
+                          <span className="td-brief-num">05</span>
+                          <span>Rencana Aksi</span>
+                        </div>
+                        <div className="td-brief-body">
+                          <p className="td-brief-p">
+                            {judge.action_trigger ||
+                              (execPlan?.active
+                                ? `Eksekusi ${finalLots} lot sesuai rencana 2-tranche di bawah; patuhi batas stop loss ${formatRpWhole(execPlan.stop || sizing?.stop || posAudit?.trailingStop || 0)}.`
+                                : "Tahan / tunggu konfirmasi struktur harga sebelum masuk modal baru.")}
+                          </p>
                           {Number.isFinite(Number(judge.p_win)) && (
-                            <span> · Catatan: p_win AI {Math.round(Number(judge.p_win) * 100)}% hanya asumsi model, bukan jaminan.</span>
+                            <p className="td-brief-p muted" style={{ fontSize: "0.76rem" }}>
+                              Catatan: p_win AI {Math.round(Number(judge.p_win) * 100)}% hanya asumsi model, bukan jaminan.
+                            </p>
                           )}
-                        </span>
+                        </div>
                       </div>
                     </div>
                   </div>
