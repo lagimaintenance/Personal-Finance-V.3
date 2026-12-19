@@ -587,7 +587,7 @@ test("Demo Mode never invokes external AI APIs (postFn or Firebase Gemini) in ch
     aiMemory: []
   };
 
-  for (const prov of ["gemini", "deepseek", "nvidia", "meta", "council"]) {
+  for (const prov of ["gemini", "deepseek", "nvidia", "zai", "council"]) {
     const res = await kirimPesanKeAgen("cek portofolio & cash gua", liveState, {
       provider: prov,
       postFn: guardedPostFn,
@@ -1013,8 +1013,8 @@ test("TradingDesk Quad-Brain cross-check excludes self claims, builds SEPAKAT/DI
       }
     },
     {
-      brain: "meta",
-      label: "Meta Muse",
+      brain: "zai",
+      label: "Z.ai",
       ok: true,
       plan: {
         direction: "neutral",
@@ -1027,12 +1027,12 @@ test("TradingDesk Quad-Brain cross-check excludes self claims, builds SEPAKAT/DI
 
   const catalog = ctx.tdExtractClaimCatalog_(views);
   assert.ok(catalog.some((c) => c.id === "DS-T"));
-  assert.ok(catalog.some((c) => c.id === "MT-1"));
+  assert.ok(catalog.some((c) => c.id === "ZA-1"));
 
-  const metaPromptBlock = ctx.tdBuildPeerCrossCheckBlock_(catalog, "meta", views, {});
-  assert.match(metaPromptBlock, /\[DS-T\]/);
-  assert.match(metaPromptBlock, /\[DS-1\]/);
-  assert.doesNotMatch(metaPromptBlock, /\[MT-T\]/);
+  const zaiPromptBlock = ctx.tdBuildPeerCrossCheckBlock_(catalog, "zai", views, {});
+  assert.match(zaiPromptBlock, /\[DS-T\]/);
+  assert.match(zaiPromptBlock, /\[DS-1\]/);
+  assert.doesNotMatch(zaiPromptBlock, /\[ZA-T\]/);
 
   const okJudges = [
     {
@@ -1040,7 +1040,7 @@ test("TradingDesk Quad-Brain cross-check excludes self claims, builds SEPAKAT/DI
       label: "DeepSeek",
       data: {
         peer_reviews: [
-          { target_id: "MT-T", verdict: "KOREKSI", note: "Valuasi wajar untuk bank besar" },
+          { target_id: "ZA-T", verdict: "KOREKSI", note: "Valuasi wajar untuk bank besar" },
           { target_id: "DS-T", verdict: "BANTAH", note: "Self review must be ignored" }
         ],
         revised_stance: "TETAP",
@@ -1048,8 +1048,8 @@ test("TradingDesk Quad-Brain cross-check excludes self claims, builds SEPAKAT/DI
       }
     },
     {
-      brain: "meta",
-      label: "Meta Muse",
+      brain: "zai",
+      label: "Z.ai",
       data: {
         peer_reviews: [
           { target_id: "DS-T", verdict: "BANTAH", note: "Volatilitas naik dan IHSG defensif" },
@@ -1066,7 +1066,7 @@ test("TradingDesk Quad-Brain cross-check excludes self claims, builds SEPAKAT/DI
   assert.equal(byId["DS-T"].status, "DIPERDEBATKAN");
   assert.equal(byId["DS-T"].reviews.length, 1); // self review excluded
   assert.equal(byId["DS-1"].status, "SEPAKAT");
-  assert.equal(byId["MT-T"].status, "DIKOREKSI");
+  assert.equal(byId["ZA-T"].status, "DIKOREKSI");
   assert.equal(matrix.counts.agreedCount, 1);
   assert.equal(matrix.counts.correctedCount, 1);
   assert.equal(matrix.counts.disputedCount, 1);

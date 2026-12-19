@@ -21,10 +21,10 @@ export const EXTERNAL_AI_PRESETS = {
     apiUrl: "https://integrate.api.nvidia.com/v1/chat/completions",
     model: "nvidia/nemotron-3-ultra-550b-a55b"
   },
-  meta: {
-    label: "Meta Muse",
-    apiUrl: "https://api.meta.ai/v1/chat/completions",
-    model: "muse-spark-1.3"
+  zai: {
+    label: "Z.ai (OpenRouter)",
+    apiUrl: "https://openrouter.ai/api/v1/chat/completions",
+    model: "z-ai/glm-5.3:free"
   },
   openrouter: {
     label: "OpenRouter",
@@ -55,11 +55,11 @@ export const AI_CHAT_MODEL_OPTIONS = {
     { id: "gemini-3.5-flash-lite", label: "gemini-3.5-flash-lite (Cepat)" },
     { id: "gemini-4-neon", label: "gemini-4-neon (Reasoning)" }
   ],
-  meta: [
-    { id: "muse-spark-1.3", label: "muse-spark-1.3 (Agentic Default)" },
-    { id: "muse-wonder-1.0", label: "muse-wonder-1.0 (Reasoning)" },
-    { id: "muse-ember-1.1", label: "muse-ember-1.1 (Cepat)" },
-    { id: "muse-spark-1.2", label: "muse-spark-1.2" }
+  zai: [
+    { id: "z-ai/glm-5.3:free", label: "z-ai/glm-5.3:free (Default)" },
+    { id: "~z-ai/glm-latest:free", label: "~z-ai/glm-latest:free (Terbaru)" },
+    { id: "google/gemma-4-31b-it:free", label: "Gemma 4 31B (Free)" },
+    { id: "openrouter/free", label: "openrouter/free (Auto Fallback)" }
   ]
 };
 

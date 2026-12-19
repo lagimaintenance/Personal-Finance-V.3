@@ -29,7 +29,7 @@ import {
 const MODE_OPTIONS = [
   {
     value: "quad",
-    label: "Quad-Brain Cross-Check (DeepSeek + NVIDIA + Gemini + Meta Muse)"
+    label: "Quad-Brain Cross-Check (DeepSeek + NVIDIA + Gemini + Z.ai)"
   },
   {
     value: "triple",
@@ -91,11 +91,11 @@ const NVIDIA_MODEL_PRESETS = [
   { id: "nvidia/nemotron-3-ultra-550b-a55b:free", label: "Nemotron 3 Ultra (OpenRouter)" }
 ];
 
-const META_MODEL_PRESETS = [
-  { id: "muse-spark-1.3", label: "muse-spark-1.3 (Agentic Default)" },
-  { id: "muse-wonder-1.0", label: "muse-wonder-1.0 (Reasoning)" },
-  { id: "muse-ember-1.1", label: "muse-ember-1.1 (Cepat)" },
-  { id: "muse-spark-1.2", label: "muse-spark-1.2" }
+const ZAI_MODEL_PRESETS = [
+  { id: "z-ai/glm-5.3:free", label: "z-ai/glm-5.3:free (Default)" },
+  { id: "~z-ai/glm-latest:free", label: "~z-ai/glm-latest:free (Terbaru)" },
+  { id: "google/gemma-4-31b-it:free", label: "Gemma 4 31B (Free)" },
+  { id: "openrouter/free", label: "openrouter/free (Auto Fallback)" }
 ];
 
 function getVerdictToneClass(v) {
@@ -206,7 +206,7 @@ export default function IdxTradingDeskPanel({
   const [runAnalysisMode, setRunAnalysisMode] = useState("new_trade");
   const [savingJournal, setSavingJournal] = useState(false);
 
-  // Quad-Brain API Config Drawer (DeepSeek + NVIDIA + Gemini + Meta Muse)
+  // Quad-Brain API Config Drawer (DeepSeek + NVIDIA + Gemini + Z.ai)
   const [cfgOpen, setCfgOpen] = useState(false);
   const [cfgState, setCfgState] = useState({
     configured: null,
@@ -214,7 +214,7 @@ export default function IdxTradingDeskPanel({
     geminiConfigured: false,
     deepseekConfigured: false,
     nvidiaConfigured: false,
-    metaConfigured: false,
+    zaiConfigured: false,
     externalConfigured: false,
     usingSharedAiKey: false,
     geminiModel: "gemini-4-hydrogen",
@@ -222,8 +222,8 @@ export default function IdxTradingDeskPanel({
     deepseekModel: "deepseek-chat",
     nvidiaApiUrl: "https://integrate.api.nvidia.com/v1/chat/completions",
     nvidiaModel: "nvidia/nemotron-3-ultra-550b-a55b",
-    metaApiUrl: "https://api.meta.ai/v1/chat/completions",
-    metaModel: "muse-spark-1.3",
+    zaiApiUrl: "https://openrouter.ai/api/v1/chat/completions",
+    zaiModel: "z-ai/glm-5.3:free",
     externalApiUrl: "https://openrouter.ai/api/v1/chat/completions",
     externalModel: "nvidia/nemotron-3-ultra-550b-a55b:free",
     externalFallbackModel: "",
@@ -237,9 +237,9 @@ export default function IdxTradingDeskPanel({
   const [cfgNvidiaModel, setCfgNvidiaModel] = useState("nvidia/nemotron-3-ultra-550b-a55b");
   const [cfgGeminiKey, setCfgGeminiKey] = useState("");
   const [cfgGeminiModel, setCfgGeminiModel] = useState("gemini-4-hydrogen");
-  const [cfgMetaKey, setCfgMetaKey] = useState("");
-  const [cfgMetaUrl, setCfgMetaUrl] = useState("https://api.meta.ai/v1/chat/completions");
-  const [cfgMetaModel, setCfgMetaModel] = useState("muse-spark-1.3");
+  const [cfgZaiKey, setCfgZaiKey] = useState("");
+  const [cfgZaiUrl, setCfgZaiUrl] = useState("https://openrouter.ai/api/v1/chat/completions");
+  const [cfgZaiModel, setCfgZaiModel] = useState("z-ai/glm-5.3:free");
   const [cfgMode, setCfgMode] = useState("quad");
   const [savingCfg, setSavingCfg] = useState(false);
   const [testingModels, setTestingModels] = useState(false);
@@ -284,8 +284,8 @@ export default function IdxTradingDeskPanel({
     if (d.deepseekModel) setCfgDeepseekModel(d.deepseekModel);
     if (d.nvidiaApiUrl) setCfgNvidiaUrl(d.nvidiaApiUrl);
     if (d.nvidiaModel) setCfgNvidiaModel(d.nvidiaModel);
-    if (d.metaApiUrl) setCfgMetaUrl(d.metaApiUrl);
-    if (d.metaModel) setCfgMetaModel(d.metaModel);
+    if (d.zaiApiUrl) setCfgZaiUrl(d.zaiApiUrl);
+    if (d.zaiModel) setCfgZaiModel(d.zaiModel);
     if (d.mode) setCfgMode(d.mode);
   }
 
@@ -339,16 +339,16 @@ export default function IdxTradingDeskPanel({
         nvidiaModel: cfgNvidiaModel.trim() || "nvidia/nemotron-3-ultra-550b-a55b",
         geminiKey: cfgGeminiKey.trim(),
         geminiModel: cfgGeminiModel.trim() || "gemini-4-hydrogen",
-        metaKey: cfgMetaKey.trim(),
-        metaApiUrl: cfgMetaUrl.trim(),
-        metaModel: cfgMetaModel.trim() || "muse-spark-1.3",
+        zaiKey: cfgZaiKey.trim(),
+        zaiApiUrl: cfgZaiUrl.trim(),
+        zaiModel: cfgZaiModel.trim() || "z-ai/glm-5.3:free",
         mode: cfgMode
       });
       if (res?.data) hydrateConfigFields(res.data);
       setCfgDeepseekKey("");
       setCfgNvidiaKey("");
       setCfgGeminiKey("");
-      setCfgMetaKey("");
+      setCfgZaiKey("");
       setCfgOpen(false);
       if (showToast) showToast(res?.message || "Pengaturan Quad-Brain tersimpan.", "success");
     } catch (err) {
@@ -373,9 +373,9 @@ export default function IdxTradingDeskPanel({
         nvidiaModel: cfgNvidiaModel.trim() || "nvidia/nemotron-3-ultra-550b-a55b",
         geminiKey: cfgGeminiKey.trim(),
         geminiModel: cfgGeminiModel.trim() || "gemini-4-hydrogen",
-        metaKey: cfgMetaKey.trim(),
-        metaApiUrl: cfgMetaUrl.trim(),
-        metaModel: cfgMetaModel.trim() || "muse-spark-1.3"
+        zaiKey: cfgZaiKey.trim(),
+        zaiApiUrl: cfgZaiUrl.trim(),
+        zaiModel: cfgZaiModel.trim() || "z-ai/glm-5.3:free"
       });
       if (res?.data) {
         setTestResults(res.data);
@@ -1006,7 +1006,7 @@ export default function IdxTradingDeskPanel({
             type="button"
             className={"btn btn-ghost btn-sm" + (cfgOpen ? " td-btn-active" : "")}
             onClick={() => setCfgOpen((v) => !v)}
-            title="Atur Quad-Brain (DeepSeek + NVIDIA + Gemini + Meta Muse) & Auto-Fallback"
+            title="Atur Quad-Brain (DeepSeek + NVIDIA + Gemini + Z.ai) & Auto-Fallback"
           >
             <Settings size={13} />
             <span>Model &amp; API</span>
@@ -1018,7 +1018,7 @@ export default function IdxTradingDeskPanel({
       {cfgOpen && (
         <form onSubmit={handleSaveConfig} className="td-subbox">
           <div className="card-header">
-            <h3>Pengaturan Quad-Brain (DeepSeek + NVIDIA + Gemini + Meta Muse)</h3>
+            <h3>Pengaturan Quad-Brain (DeepSeek + NVIDIA + Gemini + Z.ai)</h3>
             <div className="btn-row">
               <span
                 className={
@@ -1043,10 +1043,10 @@ export default function IdxTradingDeskPanel({
               </span>
               <span
                 className={
-                  "rule-pill " + (cfgState.metaConfigured ? "rule-profit" : "rule-warn")
+                  "rule-pill " + (cfgState.zaiConfigured ? "rule-profit" : "rule-warn")
                 }
               >
-                Meta Muse: {cfgState.metaConfigured ? "Aktif" : "Kosong"}
+                Z.ai: {cfgState.zaiConfigured ? "Aktif" : "Kosong"}
               </span>
             </div>
           </div>
@@ -1251,47 +1251,47 @@ export default function IdxTradingDeskPanel({
               </div>
               <div className="muted" style={{ fontSize: "0.71rem", lineHeight: 1.45 }}>
                 Jika Gemini out of quota (429), desk &amp; audit otomatis jalan terus dengan{" "}
-                <strong>DeepSeek + NVIDIA + Meta Muse</strong>.
+                <strong>DeepSeek + NVIDIA + Z.ai</strong>.
               </div>
             </div>
 
-            {/* BRAIN 4: META MUSE */}
+            {/* BRAIN 4: Z.AI (OPENROUTER FREE) */}
             <div className="td-brain-card">
               <div className="td-brain-head">
-                <strong>4. Meta Muse (Meta Model API)</strong>
-                <span className={"rule-pill " + (cfgState.metaConfigured ? "rule-profit" : "rule-warn")}>
-                  {cfgState.metaConfigured ? "Tersimpan" : "Belum diisi"}
+                <strong>4. Z.ai GLM (OpenRouter Free)</strong>
+                <span className={"rule-pill " + (cfgState.zaiConfigured ? "rule-profit" : "rule-warn")}>
+                  {cfgState.zaiConfigured ? "Tersimpan" : "Belum diisi"}
                 </span>
               </div>
               <label className="td-field">
-                <span>TD_META_API_KEY</span>
+                <span>TD_ZAI_API_KEY (OpenRouter)</span>
                 <input
                   type="password"
-                  value={cfgMetaKey}
-                  onChange={(e) => setCfgMetaKey(e.target.value)}
+                  value={cfgZaiKey}
+                  onChange={(e) => setCfgZaiKey(e.target.value)}
                   placeholder={
-                    cfgState.metaConfigured
+                    cfgState.zaiConfigured
                       ? "Tersimpan aman (kosongkan jika tidak ganti)"
-                      : "Tempel LLM_..."
+                      : "Tempel sk-or-v1-..."
                   }
                   autoComplete="off"
                 />
               </label>
               <div className="td-field">
-                <span>Model Meta Muse</span>
+                <span>Model Z.ai / OpenRouter Free</span>
                 <input
                   type="text"
-                  value={cfgMetaModel}
-                  onChange={(e) => setCfgMetaModel(e.target.value)}
-                  placeholder="muse-spark-1.3"
+                  value={cfgZaiModel}
+                  onChange={(e) => setCfgZaiModel(e.target.value)}
+                  placeholder="z-ai/glm-5.3:free"
                 />
                 <div className="td-quick-row mt-1">
-                  {META_MODEL_PRESETS.map((pm) => (
+                  {ZAI_MODEL_PRESETS.map((pm) => (
                     <button
                       key={pm.id}
                       type="button"
-                      className={"td-ticker-chip" + (cfgMetaModel === pm.id ? " is-active" : "")}
-                      onClick={() => setCfgMetaModel(pm.id)}
+                      className={"td-ticker-chip" + (cfgZaiModel === pm.id ? " is-active" : "")}
+                      onClick={() => setCfgZaiModel(pm.id)}
                       title={pm.label}
                     >
                       {pm.id}
@@ -1303,11 +1303,14 @@ export default function IdxTradingDeskPanel({
                 <span>Endpoint URL</span>
                 <input
                   type="url"
-                  value={cfgMetaUrl}
-                  onChange={(e) => setCfgMetaUrl(e.target.value)}
-                  placeholder="https://api.meta.ai/v1/chat/completions"
+                  value={cfgZaiUrl}
+                  onChange={(e) => setCfgZaiUrl(e.target.value)}
+                  placeholder="https://openrouter.ai/api/v1/chat/completions"
                 />
               </label>
+              <div className="muted" style={{ fontSize: "0.71rem", lineHeight: 1.45 }}>
+                Otomatis fallback ke <strong>openrouter/free</strong> bila pool gratis Z.ai sedang rate-limit (429).
+              </div>
             </div>
           </div>
 
@@ -1321,7 +1324,7 @@ export default function IdxTradingDeskPanel({
               className="btn btn-ghost btn-sm"
               onClick={handleTestModels}
               disabled={testingModels}
-              title="Uji koneksi DeepSeek, NVIDIA, Gemini, dan Meta Muse sekaligus"
+              title="Uji koneksi DeepSeek, NVIDIA, Gemini, dan Z.ai sekaligus"
             >
               <RefreshCw size={13} className={testingModels ? "spin" : ""} />
               <span>{testingModels ? "Menguji 4 AI..." : "Tes Koneksi 4 AI"}</span>

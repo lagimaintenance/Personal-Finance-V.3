@@ -1957,16 +1957,16 @@ function getAiConfigInternal_() {
         .trim()
         .replace(/^models\//i, "") || "gemini-4-hydrogen";
 
-  const metaKey = tdCfg
-    ? tdCfg.metaKey
-    : String(props.getProperty("TD_META_API_KEY") || "").trim();
-  const metaApiUrl = tdCfg
-    ? tdCfg.metaApiUrl
-    : String(props.getProperty("TD_META_API_URL") || "https://api.meta.ai/v1/chat/completions").trim() ||
-      "https://api.meta.ai/v1/chat/completions";
-  const metaModel = tdCfg
-    ? tdCfg.metaModel
-    : String(props.getProperty("TD_META_MODEL") || "muse-spark-1.3").trim() || "muse-spark-1.3";
+  const zaiKey = tdCfg
+    ? tdCfg.zaiKey
+    : String(props.getProperty("TD_ZAI_API_KEY") || props.getProperty("TD_META_API_KEY") || "").trim();
+  const zaiApiUrl = tdCfg
+    ? tdCfg.zaiApiUrl
+    : String(props.getProperty("TD_ZAI_API_URL") || "https://openrouter.ai/api/v1/chat/completions").trim() ||
+      "https://openrouter.ai/api/v1/chat/completions";
+  const zaiModel = tdCfg
+    ? tdCfg.zaiModel
+    : String(props.getProperty("TD_ZAI_MODEL") || "z-ai/glm-5.3:free").trim() || "z-ai/glm-5.3:free";
 
   const activeProvider = deepseekKey
     ? "deepseek"
@@ -1974,8 +1974,8 @@ function getAiConfigInternal_() {
       ? (sharedProvider === "openrouter" || sharedProvider === "groq" ? sharedProvider : "nvidia")
       : geminiKey
         ? "gemini"
-        : metaKey
-          ? "meta"
+        : zaiKey
+          ? "zai"
           : sharedProvider || "deepseek";
 
   return {
@@ -1983,15 +1983,15 @@ function getAiConfigInternal_() {
     provider: activeProvider,
     apiUrl:
       sharedApiUrl ||
-      (activeProvider === "deepseek" ? deepseekApiUrl : activeProvider === "meta" ? metaApiUrl : nvidiaApiUrl),
+      (activeProvider === "deepseek" ? deepseekApiUrl : activeProvider === "zai" ? zaiApiUrl : nvidiaApiUrl),
     model:
       sharedModel ||
       (activeProvider === "deepseek"
         ? deepseekModel
         : activeProvider === "gemini"
           ? geminiModel
-          : activeProvider === "meta"
-            ? metaModel
+          : activeProvider === "zai"
+            ? zaiModel
             : nvidiaModel),
     deepseekKey,
     deepseekApiUrl,
@@ -2001,27 +2001,27 @@ function getAiConfigInternal_() {
     nvidiaModel,
     geminiKey,
     geminiModel,
-    metaKey,
-    metaApiUrl,
-    metaModel
+    zaiKey,
+    zaiApiUrl,
+    zaiModel
   };
 }
 
 function getAiConfigPublic_() {
   const cfg = getAiConfigInternal_();
   return {
-    configured: Boolean(cfg.deepseekKey || cfg.nvidiaKey || cfg.geminiKey || cfg.metaKey || cfg.apiKey),
+    configured: Boolean(cfg.deepseekKey || cfg.nvidiaKey || cfg.geminiKey || cfg.zaiKey || cfg.apiKey),
     deepseekConfigured: Boolean(cfg.deepseekKey),
     nvidiaConfigured: Boolean(cfg.nvidiaKey),
     geminiConfigured: Boolean(cfg.geminiKey),
-    metaConfigured: Boolean(cfg.metaKey),
+    zaiConfigured: Boolean(cfg.zaiKey),
     deepseekApiUrl: cfg.deepseekApiUrl,
     deepseekModel: cfg.deepseekModel,
     nvidiaApiUrl: cfg.nvidiaApiUrl,
     nvidiaModel: cfg.nvidiaModel,
     geminiModel: cfg.geminiModel,
-    metaApiUrl: cfg.metaApiUrl,
-    metaModel: cfg.metaModel,
+    zaiApiUrl: cfg.zaiApiUrl,
+    zaiModel: cfg.zaiModel,
     provider: cfg.provider,
     apiUrl: cfg.apiUrl,
     model: cfg.model
@@ -2071,16 +2071,17 @@ function saveAiConfig_(payload) {
     );
   }
 
-  if (p.clearMetaKey === true) {
+  if (p.clearZaiKey === true || p.clearMetaKey === true) {
+    props.deleteProperty("TD_ZAI_API_KEY");
     props.deleteProperty("TD_META_API_KEY");
-  } else if (String(p.metaKey || "").trim()) {
-    props.setProperty("TD_META_API_KEY", String(p.metaKey).trim());
+  } else if (String(p.zaiKey || p.metaKey || "").trim()) {
+    props.setProperty("TD_ZAI_API_KEY", String(p.zaiKey || p.metaKey).trim());
   }
-  if (String(p.metaApiUrl || "").trim()) {
-    props.setProperty("TD_META_API_URL", String(p.metaApiUrl).trim());
+  if (String(p.zaiApiUrl || p.metaApiUrl || "").trim()) {
+    props.setProperty("TD_ZAI_API_URL", String(p.zaiApiUrl || p.metaApiUrl).trim());
   }
-  if (String(p.metaModel || "").trim()) {
-    props.setProperty("TD_META_MODEL", String(p.metaModel).trim());
+  if (String(p.zaiModel || p.metaModel || "").trim()) {
+    props.setProperty("TD_ZAI_MODEL", String(p.zaiModel || p.metaModel).trim());
   }
 
   // Legacy single-provider compatibility
@@ -2110,13 +2111,13 @@ function saveAiConfig_(payload) {
     (pub.deepseekConfigured ? 1 : 0) +
     (pub.nvidiaConfigured ? 1 : 0) +
     (pub.geminiConfigured ? 1 : 0) +
-    (pub.metaConfigured ? 1 : 0);
+    (pub.zaiConfigured ? 1 : 0);
 
   return {
     status: "ok",
     data: pub,
     message:
-      p.clearKey || p.clearDeepseekKey || p.clearNvidiaKey || p.clearGeminiKey || p.clearMetaKey
+      p.clearKey || p.clearDeepseekKey || p.clearNvidiaKey || p.clearGeminiKey || p.clearZaiKey || p.clearMetaKey
         ? "Konfigurasi AI Chat diperbarui (" + activeCount + "/4 aktif)."
         : "Pengaturan AI Chat (" + activeCount + "/4 engine aktif, sinkron dengan IDX Desk) tersimpan aman di server."
   };
@@ -2392,9 +2393,9 @@ function callTriBrainDebateChat_(cfg, payload, systemPrompt, messagesIn, tempera
   const nvKey = cfg.nvidiaKey || cfg.apiKey;
   const nvUrl = cfg.nvidiaApiUrl || cfg.apiUrl || "https://integrate.api.nvidia.com/v1/chat/completions";
   const nvModel = cfg.nvidiaModel || cfg.model || "nvidia/nemotron-3-ultra-550b-a55b";
-  const mtKey = cfg.metaKey;
-  const mtUrl = cfg.metaApiUrl || "https://api.meta.ai/v1/chat/completions";
-  const mtModel = cfg.metaModel || "muse-spark-1.3";
+  const zaiKey = cfg.zaiKey;
+  const zaiUrl = cfg.zaiApiUrl || "https://openrouter.ai/api/v1/chat/completions";
+  const zaiModel = cfg.zaiModel || "z-ai/glm-5.3:free";
 
   const round1Sys =
     systemPrompt +
@@ -2443,28 +2444,28 @@ function callTriBrainDebateChat_(cfg, payload, systemPrompt, messagesIn, tempera
     statuses.push({ brain: "gemini", label: "Gemini", model: cfg.geminiModel, ok: false, skipped: true, error: "API Key belum diisi." });
   }
 
-  if (mtKey) {
+  if (zaiKey) {
     specs.push(
       buildOpenAiChatSpec_(
-        "meta",
-        "Meta Muse",
-        mtKey,
-        mtUrl,
-        mtModel,
+        "zai",
+        "Z.ai",
+        zaiKey,
+        zaiUrl,
+        zaiModel,
         round1Sys,
         messagesIn,
         temperature
       )
     );
   } else {
-    statuses.push({ brain: "meta", label: "Meta Muse", model: mtModel, ok: false, skipped: true, error: "API Key belum diisi." });
+    statuses.push({ brain: "zai", label: "Z.ai", model: zaiModel, ok: false, skipped: true, error: "API Key belum diisi." });
   }
 
   if (!specs.length) {
     return {
       status: "error",
       code: "AI_NOT_CONFIGURED",
-      message: "Minimal 1 API Key (DeepSeek / NVIDIA / Gemini / Meta Muse) harus diatur dulu di ikon gear."
+      message: "Minimal 1 API Key (DeepSeek / NVIDIA / Gemini / Z.ai) harus diatur dulu di ikon gear."
     };
   }
 
@@ -2472,8 +2473,8 @@ function callTriBrainDebateChat_(cfg, payload, systemPrompt, messagesIn, tempera
   const tRound1 = Date.now();
   const responses = UrlFetchApp.fetchAll(specs.map(function (s) { return s.request; }));
   const succeeded = [];
-  const brainOrder = { deepseek: 1, nvidia: 2, gemini: 3, meta: 4 };
-  const brainCode = { deepseek: "DS", nvidia: "NV", gemini: "GM", meta: "MT" };
+  const brainOrder = { deepseek: 1, nvidia: 2, gemini: 3, zai: 4 };
+  const brainCode = { deepseek: "DS", nvidia: "NV", gemini: "GM", zai: "ZA" };
 
   for (let i = 0; i < specs.length; i++) {
     let parsedOut = parseChatSpecResponse_(specs[i], responses[i], tRound1);
@@ -2501,6 +2502,24 @@ function callTriBrainDebateChat_(cfg, payload, systemPrompt, messagesIn, tempera
         }
         parsedOut = fbOut;
         if (!fbOut.isQuota && fbOut.httpCode !== 404 && fbOut.httpCode !== 503) break;
+      }
+    }
+
+    // Quick 1-step OpenRouter :free fallback if Z.ai hit temporary upstream 429/404/503
+    if (
+      !parsedOut.ok &&
+      specs[i].brain === "zai" &&
+      String(zaiUrl).indexOf("openrouter.ai") !== -1 &&
+      specs[i].model !== "openrouter/free" &&
+      (parsedOut.isQuota || parsedOut.httpCode === 404 || parsedOut.httpCode === 503) &&
+      Date.now() - tStart < 14000
+    ) {
+      const zFbSpec = buildOpenAiChatSpec_("zai", "Z.ai", zaiKey, zaiUrl, "openrouter/free", round1Sys, messagesIn, temperature);
+      const zFbT0 = Date.now();
+      const zFbRes = UrlFetchApp.fetch(zFbSpec.request.url, zFbSpec.request);
+      const zFbOut = parseChatSpecResponse_(zFbSpec, zFbRes, zFbT0);
+      if (zFbOut.ok) {
+        parsedOut = zFbOut;
       }
     }
 
@@ -2573,8 +2592,8 @@ function callTriBrainDebateChat_(cfg, payload, systemPrompt, messagesIn, tempera
         r2Specs.push(buildOpenAiChatSpec_("deepseek", "DeepSeek", cfg.deepseekKey, cfg.deepseekApiUrl, cfg.deepseekModel || "deepseek-chat", r2Sys, r2Msgs, 0.2));
       } else if (ag.brain === "nvidia") {
         r2Specs.push(buildOpenAiChatSpec_("nvidia", "NVIDIA", nvKey, nvUrl, nvModel, r2Sys, r2Msgs, 0.2));
-      } else if (ag.brain === "meta") {
-        r2Specs.push(buildOpenAiChatSpec_("meta", "Meta Muse", mtKey, mtUrl, mtModel, r2Sys, r2Msgs, 0.2));
+      } else if (ag.brain === "zai") {
+        r2Specs.push(buildOpenAiChatSpec_("zai", "Z.ai", zaiKey, zaiUrl, ag.model || zaiModel, r2Sys, r2Msgs, 0.2));
       } else {
         r2Specs.push(buildGeminiChatSpec_(cfg.geminiKey, ag.model || cfg.geminiModel, r2Sys, r2Msgs, 0.2));
       }
@@ -2641,10 +2660,10 @@ function callTriBrainDebateChat_(cfg, payload, systemPrompt, messagesIn, tempera
       systemPrompt +
       "\n\nPERAN MODERATOR FINAL ROUND 3: Sintesis debat silang antar AI. Utamakan kebenaran angka nyata dibanding suara terbanyak.";
 
-    // Prefer DeepSeek -> Meta Muse -> NVIDIA -> Gemini from active succeeded brains
+    // Prefer DeepSeek -> Z.ai -> NVIDIA -> Gemini from active succeeded brains
     const judgeBrain =
       succeeded.find(function (a) { return a.brain === "deepseek"; }) ||
-      succeeded.find(function (a) { return a.brain === "meta"; }) ||
+      succeeded.find(function (a) { return a.brain === "zai"; }) ||
       succeeded.find(function (a) { return a.brain === "nvidia"; }) ||
       succeeded[0];
 
@@ -2653,8 +2672,8 @@ function callTriBrainDebateChat_(cfg, payload, systemPrompt, messagesIn, tempera
     try {
       if (judgeBrain.brain === "deepseek") {
         judgeRes = callOpenAiCompatibleChat_("DeepSeek", cfg.deepseekKey, cfg.deepseekApiUrl, cfg.deepseekModel || "deepseek-chat", judgeSys, judgeMsgs, 0.2);
-      } else if (judgeBrain.brain === "meta") {
-        judgeRes = callOpenAiCompatibleChat_("Meta Muse", mtKey, mtUrl, mtModel, judgeSys, judgeMsgs, 0.2);
+      } else if (judgeBrain.brain === "zai") {
+        judgeRes = callOpenAiCompatibleChat_("Z.ai", zaiKey, zaiUrl, judgeBrain.model || zaiModel, judgeSys, judgeMsgs, 0.2);
       } else if (judgeBrain.brain === "nvidia") {
         judgeRes = callOpenAiCompatibleChat_("NVIDIA", nvKey, nvUrl, nvModel, judgeSys, judgeMsgs, 0.2);
       } else {
@@ -2716,23 +2735,41 @@ function callExternalAiChat_(payload) {
       return callTriBrainDebateChat_(cfg, p, systemPrompt, messagesIn, temperature);
     }
 
-    if (reqProvider === "meta") {
-      if (!cfg.metaKey) {
+    if (reqProvider === "zai" || reqProvider === "meta") {
+      if (!cfg.zaiKey) {
         return {
           status: "error",
           code: "AI_NOT_CONFIGURED",
-          message: "API Key Meta Muse belum diatur. Klik ikon gear di header chat AI untuk memasukkan key."
+          message: "API Key OpenRouter (Z.ai) belum diatur. Klik ikon gear di header chat AI untuk memasukkan key."
         };
       }
-      return callOpenAiCompatibleChat_(
-        "Meta Muse",
-        cfg.metaKey,
-        cfg.metaApiUrl || "https://api.meta.ai/v1/chat/completions",
-        p.model || cfg.metaModel || "muse-spark-1.3",
+      const zOut = callOpenAiCompatibleChat_(
+        "Z.ai",
+        cfg.zaiKey,
+        cfg.zaiApiUrl || "https://openrouter.ai/api/v1/chat/completions",
+        p.model || cfg.zaiModel || "z-ai/glm-5.3:free",
         systemPrompt,
         messagesIn,
         temperature
       );
+      if (
+        zOut &&
+        zOut.status === "error" &&
+        zOut.code === "AI_QUOTA_EXCEEDED" &&
+        String(cfg.zaiApiUrl || "https://openrouter.ai/api/v1/chat/completions").indexOf("openrouter.ai") !== -1 &&
+        (p.model || cfg.zaiModel || "z-ai/glm-5.3:free") !== "openrouter/free"
+      ) {
+        return callOpenAiCompatibleChat_(
+          "Z.ai",
+          cfg.zaiKey,
+          cfg.zaiApiUrl || "https://openrouter.ai/api/v1/chat/completions",
+          "openrouter/free",
+          systemPrompt,
+          messagesIn,
+          temperature
+        );
+      }
+      return zOut;
     }
 
     if (reqProvider === "gemini") {

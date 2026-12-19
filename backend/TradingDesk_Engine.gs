@@ -44,8 +44,9 @@ const TD_DEFAULT_DEEPSEEK_URL = "https://api.deepseek.com/chat/completions";
 const TD_DEFAULT_DEEPSEEK_MODEL = "deepseek-chat";
 const TD_DEFAULT_NVIDIA_URL = "https://integrate.api.nvidia.com/v1/chat/completions";
 const TD_DEFAULT_NVIDIA_MODEL = "nvidia/nemotron-3-ultra-550b-a55b";
-const TD_DEFAULT_META_URL = "https://api.meta.ai/v1/chat/completions";
-const TD_DEFAULT_META_MODEL = "muse-spark-1.3";
+const TD_DEFAULT_ZAI_URL = "https://openrouter.ai/api/v1/chat/completions";
+const TD_DEFAULT_ZAI_MODEL = "z-ai/glm-5.3:free";
+const TD_DEFAULT_ZAI_FALLBACK_MODEL = "openrouter/free";
 const TD_DEFAULT_MODE = "quad";
 const TD_DEFAULT_WATCHLIST = [
   "BBCA", "BBRI", "BMRI", "BBNI", "TLKM", "ASII", "UNTR", "ADRO",
@@ -109,21 +110,21 @@ function tdGetConfigInternal_() {
         TD_DEFAULT_NVIDIA_MODEL
     ).trim() || TD_DEFAULT_NVIDIA_MODEL;
 
-  const metaKey = String(props.getProperty("TD_META_API_KEY") || "").trim();
-  const metaApiUrl =
-    String(props.getProperty("TD_META_API_URL") || TD_DEFAULT_META_URL).trim() ||
-    TD_DEFAULT_META_URL;
-  const metaModel =
-    String(props.getProperty("TD_META_MODEL") || TD_DEFAULT_META_MODEL).trim() ||
-    TD_DEFAULT_META_MODEL;
+  const zaiKey = String(props.getProperty("TD_ZAI_API_KEY") || props.getProperty("TD_META_API_KEY") || "").trim();
+  const zaiApiUrl =
+    String(props.getProperty("TD_ZAI_API_URL") || TD_DEFAULT_ZAI_URL).trim() ||
+    TD_DEFAULT_ZAI_URL;
+  const zaiModel =
+    String(props.getProperty("TD_ZAI_MODEL") || TD_DEFAULT_ZAI_MODEL).trim() ||
+    TD_DEFAULT_ZAI_MODEL;
 
-  const externalKey = nvidiaKey || deepseekKey || metaKey || dedicatedExtKey || sharedAiKey;
+  const externalKey = nvidiaKey || deepseekKey || zaiKey || dedicatedExtKey || sharedAiKey;
   const externalApiUrl =
     legacyExtUrl ||
-    (nvidiaKey ? nvidiaApiUrl : deepseekKey ? deepseekApiUrl : metaKey ? metaApiUrl : TD_DEFAULT_EXT_URL);
+    (nvidiaKey ? nvidiaApiUrl : deepseekKey ? deepseekApiUrl : zaiKey ? zaiApiUrl : TD_DEFAULT_EXT_URL);
   const externalModel =
     legacyExtModel ||
-    (nvidiaKey ? nvidiaModel : deepseekKey ? deepseekModel : metaKey ? metaModel : TD_DEFAULT_EXT_MODEL);
+    (nvidiaKey ? nvidiaModel : deepseekKey ? deepseekModel : zaiKey ? zaiModel : TD_DEFAULT_EXT_MODEL);
   const externalFallbackModel = String(
     props.getProperty("TD_EXTERNAL_FALLBACK_MODEL") || ""
   ).trim();
@@ -151,9 +152,9 @@ function tdGetConfigInternal_() {
     nvidiaKey: nvidiaKey,
     nvidiaApiUrl: nvidiaApiUrl,
     nvidiaModel: nvidiaModel,
-    metaKey: metaKey,
-    metaApiUrl: metaApiUrl,
-    metaModel: metaModel,
+    zaiKey: zaiKey,
+    zaiApiUrl: zaiApiUrl,
+    zaiModel: zaiModel,
     externalKey: externalKey,
     usingSharedAiKey: Boolean(!dedicatedExtKey && !dedicatedNvidiaKey && sharedAiKey),
     externalApiUrl: externalApiUrl,
@@ -169,7 +170,7 @@ function tdActionGetConfig_() {
     (cfg.deepseekKey ? 1 : 0) +
     (cfg.nvidiaKey ? 1 : 0) +
     (cfg.geminiKey ? 1 : 0) +
-    (cfg.metaKey ? 1 : 0);
+    (cfg.zaiKey ? 1 : 0);
   return {
     status: "ok",
     data: {
@@ -178,7 +179,7 @@ function tdActionGetConfig_() {
       geminiConfigured: Boolean(cfg.geminiKey),
       deepseekConfigured: Boolean(cfg.deepseekKey),
       nvidiaConfigured: Boolean(cfg.nvidiaKey),
-      metaConfigured: Boolean(cfg.metaKey),
+      zaiConfigured: Boolean(cfg.zaiKey),
       externalConfigured: Boolean(cfg.externalKey),
       usingSharedAiKey: cfg.usingSharedAiKey,
       model: cfg.geminiModel,
@@ -188,8 +189,8 @@ function tdActionGetConfig_() {
       deepseekModel: cfg.deepseekModel,
       nvidiaApiUrl: cfg.nvidiaApiUrl,
       nvidiaModel: cfg.nvidiaModel,
-      metaApiUrl: cfg.metaApiUrl,
-      metaModel: cfg.metaModel,
+      zaiApiUrl: cfg.zaiApiUrl,
+      zaiModel: cfg.zaiModel,
       externalApiUrl: cfg.externalApiUrl,
       externalModel: cfg.externalModel,
       externalFallbackModel: cfg.externalFallbackModel,
@@ -220,10 +221,11 @@ function tdActionSaveConfig_(payload) {
     props.setProperty("TD_NVIDIA_API_KEY", String(p.nvidiaKey).trim());
   }
 
-  if (p.clearMetaKey === true) {
+  if (p.clearZaiKey === true || p.clearMetaKey === true) {
+    props.deleteProperty("TD_ZAI_API_KEY");
     props.deleteProperty("TD_META_API_KEY");
-  } else if (String(p.metaKey || "").trim()) {
-    props.setProperty("TD_META_API_KEY", String(p.metaKey).trim());
+  } else if (String(p.zaiKey || p.metaKey || "").trim()) {
+    props.setProperty("TD_ZAI_API_KEY", String(p.zaiKey || p.metaKey).trim());
   }
 
   if (p.clearExternalKey === true) {
@@ -245,10 +247,10 @@ function tdActionSaveConfig_(payload) {
   const nvModel = String(p.nvidiaModel || "").trim();
   if (nvModel) props.setProperty("TD_NVIDIA_MODEL", nvModel);
 
-  const mtUrl = String(p.metaApiUrl || "").trim();
-  if (mtUrl) props.setProperty("TD_META_API_URL", mtUrl);
-  const mtModel = String(p.metaModel || "").trim();
-  if (mtModel) props.setProperty("TD_META_MODEL", mtModel);
+  const zaiUrl = String(p.zaiApiUrl || p.metaApiUrl || "").trim();
+  if (zaiUrl) props.setProperty("TD_ZAI_API_URL", zaiUrl);
+  const zaiModel = String(p.zaiModel || p.metaModel || "").trim();
+  if (zaiModel) props.setProperty("TD_ZAI_MODEL", zaiModel);
 
   const extUrl = String(p.externalApiUrl || "").trim();
   if (extUrl) props.setProperty("TD_EXTERNAL_API_URL", extUrl);
@@ -278,7 +280,7 @@ function tdActionSaveConfig_(payload) {
   return {
     status: "ok",
     data: pub,
-    message: "Pengaturan Quad-Brain (DeepSeek + NVIDIA + Gemini + Meta Muse) tersimpan aman di Script Properties."
+    message: "Pengaturan Quad-Brain (DeepSeek + NVIDIA + Gemini + Z.ai) tersimpan aman di Script Properties."
   };
 }
 
@@ -1251,7 +1253,7 @@ function tdBrainCode_(brain) {
   if (b === "deepseek") return "DS";
   if (b === "nvidia") return "NV";
   if (b === "gemini") return "GM";
-  if (b === "meta") return "MT";
+  if (b === "zai" || b === "meta") return "ZA";
   return b.slice(0, 2).toUpperCase() || "AI";
 }
 
@@ -1473,15 +1475,15 @@ function tdRunTriplePanel_(cfg, promptText, schema, temperature, skipGeminiReaso
       )
     );
   }
-  if (cfg.metaKey) {
+  if (cfg.zaiKey) {
     specs.push(
       tdBuildOpenAiFetchRequest_(
-        "meta",
-        "Meta Muse",
-        cfg.metaKey,
-        cfg.metaApiUrl || TD_DEFAULT_META_URL,
-        cfg.metaModel || TD_DEFAULT_META_MODEL,
-        promptFor("meta"),
+        "zai",
+        "Z.ai",
+        cfg.zaiKey,
+        cfg.zaiApiUrl || TD_DEFAULT_ZAI_URL,
+        cfg.zaiModel || TD_DEFAULT_ZAI_MODEL,
+        promptFor("zai"),
         temperature
       )
     );
@@ -1511,7 +1513,7 @@ function tdRunTriplePanel_(cfg, promptText, schema, temperature, skipGeminiReaso
 
   if (!specs.length && !skippedFromPrev.length) {
     throw new Error(
-      "Belum ada API Key aktif. Isi API Key DeepSeek, NVIDIA, Gemini, atau Meta Muse di menu Model & API."
+      "Belum ada API Key aktif. Isi API Key DeepSeek, NVIDIA, Gemini, atau Z.ai di menu Model & API."
     );
   }
 
@@ -1542,6 +1544,33 @@ function tdRunTriplePanel_(cfg, promptText, schema, temperature, skipGeminiReaso
           isQuota: Boolean(gErr.isQuota || retryRes.isQuota),
           error: retryRes.isQuota ? "Out of Quota (" + retryRes.error + ")" : retryRes.error
         };
+      }
+    } catch (_) {}
+  }
+
+  // Jika Z.ai (OpenRouter :free) kena rate-limit upstream (429/404/503), coba 1 fallback ke openrouter/free
+  const zIdx = results.findIndex(function (r) { return r.brain === "zai"; });
+  if (
+    zIdx !== -1 &&
+    !results[zIdx].ok &&
+    cfg.zaiKey &&
+    String(cfg.zaiApiUrl || TD_DEFAULT_ZAI_URL).indexOf("openrouter.ai") !== -1 &&
+    String(cfg.zaiModel || TD_DEFAULT_ZAI_MODEL) !== TD_DEFAULT_ZAI_FALLBACK_MODEL &&
+    (results[zIdx].isQuota || results[zIdx].httpCode === 404 || results[zIdx].httpCode === 503)
+  ) {
+    try {
+      const zRetrySpec = tdBuildOpenAiFetchRequest_(
+        "zai",
+        "Z.ai",
+        cfg.zaiKey,
+        cfg.zaiApiUrl || TD_DEFAULT_ZAI_URL,
+        TD_DEFAULT_ZAI_FALLBACK_MODEL,
+        promptFor("zai"),
+        temperature
+      );
+      const zRetryRes = tdExecuteParallelSpecs_([zRetrySpec])[0];
+      if (zRetryRes && zRetryRes.ok) {
+        results[zIdx] = zRetryRes;
       }
     } catch (_) {}
   }
@@ -1708,15 +1737,15 @@ function tdActionTestModels_(payload) {
   const gKey = String(p.geminiKey || "").trim() || cfg.geminiKey;
   const gPrimary = String(p.geminiModel || "").trim().replace(/^models\//i, "") || cfg.geminiModel;
 
-  const mtKey = String(p.metaKey || "").trim() || cfg.metaKey;
-  const mtUrl = String(p.metaApiUrl || "").trim() || cfg.metaApiUrl || TD_DEFAULT_META_URL;
-  const mtModel = String(p.metaModel || "").trim() || cfg.metaModel || TD_DEFAULT_META_MODEL;
+  const zaiKey = String(p.zaiKey || p.metaKey || "").trim() || cfg.zaiKey;
+  const zaiUrl = String(p.zaiApiUrl || p.metaApiUrl || "").trim() || cfg.zaiApiUrl || TD_DEFAULT_ZAI_URL;
+  const zaiModel = String(p.zaiModel || p.metaModel || "").trim() || cfg.zaiModel || TD_DEFAULT_ZAI_MODEL;
 
   const pingPrompt = 'Balas HANYA dengan JSON persis ini: {"ok":true,"status":"ready"}';
   const results = [];
   let recommendedGeminiModel = null;
 
-  // Test DeepSeek + NVIDIA + Gemini + Meta Muse secara paralel
+  // Test DeepSeek + NVIDIA + Gemini + Z.ai secara paralel
   const specs = [];
   if (!dsKey) {
     results.push({
@@ -1757,17 +1786,17 @@ function tdActionTestModels_(payload) {
     specs.push(tdBuildGeminiFetchRequest_(gKey, gPrimary, pingPrompt, null, 0));
   }
 
-  if (!mtKey) {
+  if (!zaiKey) {
     results.push({
-      provider: "meta",
-      label: "Meta Muse",
-      model: mtModel,
+      provider: "zai",
+      label: "Z.ai",
+      model: zaiModel,
       ok: false,
       latencyMs: 0,
-      message: "API Key Meta Muse belum diisi."
+      message: "API Key OpenRouter (Z.ai) belum diisi."
     });
   } else {
-    specs.push(tdBuildOpenAiFetchRequest_("meta", "Meta Muse", mtKey, mtUrl, mtModel, pingPrompt, 0));
+    specs.push(tdBuildOpenAiFetchRequest_("zai", "Z.ai", zaiKey, zaiUrl, zaiModel, pingPrompt, 0));
   }
 
   const parallelRes = tdExecuteParallelSpecs_(specs);
@@ -2515,7 +2544,7 @@ function tdActionCommitteeJudge_(payload) {
         deepseek: buildAuditPromptFor("deepseek"),
         nvidia: buildAuditPromptFor("nvidia"),
         gemini: buildAuditPromptFor("gemini"),
-        meta: buildAuditPromptFor("meta")
+        zai: buildAuditPromptFor("zai")
       };
       const panelAudit = tdRunTriplePanel_(cfg, auditPrompt, auditSchema, 0.2, skipGeminiReason, promptMapAudit);
       const aggAudit = tdAggregateTripleJudge_(panelAudit, true, market.metrics, claimCatalog);
@@ -2614,7 +2643,7 @@ function tdActionCommitteeJudge_(payload) {
       deepseek: buildNewTradePromptFor("deepseek"),
       nvidia: buildNewTradePromptFor("nvidia"),
       gemini: buildNewTradePromptFor("gemini"),
-      meta: buildNewTradePromptFor("meta")
+      zai: buildNewTradePromptFor("zai")
     };
     const panelRes = tdRunTriplePanel_(cfg, prompt, schema, 0.2, skipGeminiReason, promptMapNew);
     const agg = tdAggregateTripleJudge_(panelRes, false, market.metrics, claimCatalog);

@@ -513,11 +513,11 @@ export default function AiChatWidget({
   const [input, setInput] = useState("");
   const [loading, setLoading] = useState(false);
 
-  // Selected engine: "deepseek" | "nvidia" | "gemini" | "meta" | "council"
+  // Selected engine: "deepseek" | "nvidia" | "gemini" | "zai" | "council"
   function resolveDefaultEngine(cfg) {
     if (cfg?.deepseekConfigured) return "deepseek";
     if (cfg?.nvidiaConfigured) return "nvidia";
-    if (cfg?.metaConfigured) return "meta";
+    if (cfg?.zaiConfigured) return "zai";
     return "gemini";
   }
 
@@ -527,24 +527,25 @@ export default function AiChatWidget({
       saved === "deepseek" ||
       saved === "nvidia" ||
       saved === "gemini" ||
-      saved === "meta" ||
+      saved === "zai" ||
       saved === "council"
     ) {
       return saved;
     }
+    if (saved === "meta") return "zai";
     if (saved === "external") {
       return aiConfig?.provider === "deepseek" ? "deepseek" : "nvidia";
     }
     return resolveDefaultEngine(aiConfig);
   });
 
-  // Auto-select DeepSeek / NVIDIA / Meta if configured on backend and user hasn't explicitly chosen yet
+  // Auto-select DeepSeek / NVIDIA / Z.ai if configured on backend and user hasn't explicitly chosen yet
   useEffect(() => {
     const saved = localStorage.getItem(STORAGE_KEYS.AI_PROVIDER);
-    if (!saved && (aiConfig?.deepseekConfigured || aiConfig?.nvidiaConfigured || aiConfig?.metaConfigured)) {
+    if (!saved && (aiConfig?.deepseekConfigured || aiConfig?.nvidiaConfigured || aiConfig?.zaiConfigured)) {
       setEngine(resolveDefaultEngine(aiConfig));
     }
-  }, [aiConfig?.deepseekConfigured, aiConfig?.nvidiaConfigured, aiConfig?.metaConfigured]);
+  }, [aiConfig?.deepseekConfigured, aiConfig?.nvidiaConfigured, aiConfig?.zaiConfigured]);
 
   // 4-Brain Settings drawer state (shared with IDX Trading Desk Script Properties)
   const [cfgTab, setCfgTab] = useState("deepseek");
@@ -569,12 +570,12 @@ export default function AiChatWidget({
     aiConfig?.geminiModel || "gemini-4-hydrogen"
   );
 
-  const [cfgMetaKey, setCfgMetaKey] = useState("");
-  const [cfgMetaUrl, setCfgMetaUrl] = useState(
-    aiConfig?.metaApiUrl || EXTERNAL_AI_PRESETS.meta.apiUrl
+  const [cfgZaiKey, setCfgZaiKey] = useState("");
+  const [cfgZaiUrl, setCfgZaiUrl] = useState(
+    aiConfig?.zaiApiUrl || EXTERNAL_AI_PRESETS.zai.apiUrl
   );
-  const [cfgMetaModel, setCfgMetaModel] = useState(
-    aiConfig?.metaModel || EXTERNAL_AI_PRESETS.meta.model
+  const [cfgZaiModel, setCfgZaiModel] = useState(
+    aiConfig?.zaiModel || EXTERNAL_AI_PRESETS.zai.model
   );
   const [savingCfg, setSavingCfg] = useState(false);
 
@@ -584,23 +585,23 @@ export default function AiChatWidget({
     if (aiConfig?.nvidiaApiUrl) setCfgNvidiaUrl(aiConfig.nvidiaApiUrl);
     if (aiConfig?.nvidiaModel) setCfgNvidiaModel(aiConfig.nvidiaModel);
     if (aiConfig?.geminiModel) setCfgGeminiModel(aiConfig.geminiModel);
-    if (aiConfig?.metaApiUrl) setCfgMetaUrl(aiConfig.metaApiUrl);
-    if (aiConfig?.metaModel) setCfgMetaModel(aiConfig.metaModel);
+    if (aiConfig?.zaiApiUrl) setCfgZaiUrl(aiConfig.zaiApiUrl);
+    if (aiConfig?.zaiModel) setCfgZaiModel(aiConfig.zaiModel);
   }, [
     aiConfig?.deepseekApiUrl,
     aiConfig?.deepseekModel,
     aiConfig?.nvidiaApiUrl,
     aiConfig?.nvidiaModel,
     aiConfig?.geminiModel,
-    aiConfig?.metaApiUrl,
-    aiConfig?.metaModel
+    aiConfig?.zaiApiUrl,
+    aiConfig?.zaiModel
   ]);
 
   const [messages, setMessages] = useState([
     {
       id: "welcome",
       role: "ai",
-      text: "Terhubung ke data live (akses transaksi 1 bulan penuh + cari riwayat lama). Pilih mesin DeepSeek, NVIDIA, Gemini, Meta Muse, atau 4 AI Debat.",
+      text: "Terhubung ke data live (akses transaksi 1 bulan penuh + cari riwayat lama). Pilih mesin DeepSeek, NVIDIA, Gemini, Z.ai, atau 4 AI Debat.",
       action: null,
       actionStatus: null
     }
@@ -646,12 +647,12 @@ export default function AiChatWidget({
         aiConfig?.deepseekConfigured ||
           aiConfig?.nvidiaConfigured ||
           aiConfig?.geminiConfigured ||
-          aiConfig?.metaConfigured
+          aiConfig?.zaiConfigured
       );
     }
     if (eng === "deepseek") return Boolean(aiConfig?.deepseekConfigured);
     if (eng === "nvidia") return Boolean(aiConfig?.nvidiaConfigured);
-    if (eng === "meta") return Boolean(aiConfig?.metaConfigured);
+    if (eng === "zai") return Boolean(aiConfig?.zaiConfigured);
     return true; // Gemini can use server key or Firebase AI fallback
   }
 
@@ -739,14 +740,14 @@ export default function AiChatWidget({
         nvidiaModel: cfgNvidiaModel.trim() || "nvidia/nemotron-3-ultra-550b-a55b",
         geminiKey: cfgGeminiKey.trim(),
         geminiModel: cfgGeminiModel.trim() || "gemini-4-hydrogen",
-        metaKey: cfgMetaKey.trim(),
-        metaApiUrl: cfgMetaUrl.trim(),
-        metaModel: cfgMetaModel.trim() || "muse-spark-1.3"
+        zaiKey: cfgZaiKey.trim(),
+        zaiApiUrl: cfgZaiUrl.trim(),
+        zaiModel: cfgZaiModel.trim() || "z-ai/glm-5.3:free"
       });
       setCfgDeepseekKey("");
       setCfgNvidiaKey("");
       setCfgGeminiKey("");
-      setCfgMetaKey("");
+      setCfgZaiKey("");
       setSettingsOpen(false);
     } finally {
       setSavingCfg(false);
@@ -762,11 +763,11 @@ export default function AiChatWidget({
       setSettingsOpen(true);
       const label =
         engine === "council"
-          ? "Minimal 1 AI (DeepSeek / NVIDIA / Gemini / Meta Muse)"
+          ? "Minimal 1 AI (DeepSeek / NVIDIA / Gemini / Z.ai)"
           : engine === "deepseek"
             ? "DeepSeek"
-            : engine === "meta"
-              ? "Meta Muse"
+            : engine === "zai"
+              ? "Z.ai (OpenRouter)"
               : "NVIDIA";
       setMessages((prev) => [
         ...prev,
@@ -806,8 +807,8 @@ export default function AiChatWidget({
               ? "DeepSeek"
               : usedProvider === "nvidia"
                 ? "NVIDIA"
-                : usedProvider === "meta"
-                  ? "Meta Muse"
+                : usedProvider === "zai" || usedProvider === "meta"
+                  ? "Z.ai"
                   : "Gemini";
       setMessages((prev) => [
         ...prev,
@@ -875,7 +876,7 @@ export default function AiChatWidget({
     (aiConfig?.deepseekConfigured ? 1 : 0) +
     (aiConfig?.nvidiaConfigured ? 1 : 0) +
     (aiConfig?.geminiConfigured ? 1 : 0) +
-    (aiConfig?.metaConfigured ? 1 : 0);
+    (aiConfig?.zaiConfigured ? 1 : 0);
 
   const activeSubtitle = demoMode
     ? "Mode Demo · Simulasi 0 API"
@@ -889,9 +890,9 @@ export default function AiChatWidget({
           ? aiConfig?.nvidiaConfigured
             ? aiConfig.nvidiaModel || "nvidia/nemotron-3-ultra-550b-a55b"
             : "Key belum diisi"
-          : engine === "meta"
-            ? aiConfig?.metaConfigured
-              ? aiConfig.metaModel || "muse-spark-1.3"
+          : engine === "zai"
+            ? aiConfig?.zaiConfigured
+              ? aiConfig.zaiModel || "z-ai/glm-5.3:free"
               : "Key belum diisi"
             : aiConfig?.geminiConfigured
               ? aiConfig.geminiModel || "gemini-4-hydrogen"
@@ -934,7 +935,7 @@ export default function AiChatWidget({
                 type="button"
                 className={`icon-btn ${settingsOpen ? "icon-btn-active" : ""}`}
                 onClick={handleToggleSettings}
-                title="Pengaturan Quad-Brain AI (DeepSeek / NVIDIA / Gemini / Meta Muse)"
+                title="Pengaturan Quad-Brain AI (DeepSeek / NVIDIA / Gemini / Z.ai)"
                 aria-label="Pengaturan Model AI"
               >
                 <Settings size={14} />
@@ -1004,12 +1005,12 @@ export default function AiChatWidget({
               </button>
               <button
                 type="button"
-                className={`ai-eng-btn ${engine === "meta" ? "active" : ""}`}
-                onClick={() => handleSelectEngine("meta")}
-                title={`Pakai Meta Muse (${aiConfig?.metaModel || "muse-spark-1.3"})`}
+                className={`ai-eng-btn ${engine === "zai" ? "active" : ""}`}
+                onClick={() => handleSelectEngine("zai")}
+                title={`Pakai Z.ai via OpenRouter (${aiConfig?.zaiModel || "z-ai/glm-5.3:free"})`}
               >
-                <span className={`ai-eng-dot ${aiConfig?.metaConfigured ? "ready" : ""}`} />
-                Meta
+                <span className={`ai-eng-dot ${aiConfig?.zaiConfigured ? "ready" : ""}`} />
+                Z.ai
               </button>
               <button
                 type="button"
@@ -1033,7 +1034,7 @@ export default function AiChatWidget({
                   { id: "deepseek", label: "DeepSeek", ready: aiConfig?.deepseekConfigured },
                   { id: "nvidia", label: "NVIDIA", ready: aiConfig?.nvidiaConfigured },
                   { id: "gemini", label: "Gemini", ready: aiConfig?.geminiConfigured },
-                  { id: "meta", label: "Meta Muse", ready: aiConfig?.metaConfigured }
+                  { id: "zai", label: "Z.ai", ready: aiConfig?.zaiConfigured }
                 ].map((tab) => (
                   <button
                     key={tab.id}
@@ -1177,26 +1178,26 @@ export default function AiChatWidget({
                 </div>
               )}
 
-              {cfgTab === "meta" && (
+              {cfgTab === "zai" && (
                 <div className="ai-settings-fields">
                   <input
                     type="password"
-                    value={cfgMetaKey}
-                    onChange={(e) => setCfgMetaKey(e.target.value)}
+                    value={cfgZaiKey}
+                    onChange={(e) => setCfgZaiKey(e.target.value)}
                     placeholder={
-                      aiConfig?.metaConfigured
-                        ? "Key Meta Muse tersimpan (kosongkan jika tidak ganti)"
-                        : "Tempel API Key Meta Muse (LLM_...)"
+                      aiConfig?.zaiConfigured
+                        ? "Key OpenRouter (Z.ai) tersimpan (kosongkan jika tidak ganti)"
+                        : "Tempel API Key OpenRouter (sk-or-v1-...)"
                     }
                     autoComplete="off"
                   />
                   <div className="ai-preset-row">
-                    {AI_CHAT_MODEL_OPTIONS.meta.map((m) => (
+                    {AI_CHAT_MODEL_OPTIONS.zai.map((m) => (
                       <button
                         key={m.id}
                         type="button"
-                        className={`ai-mini-chip ${cfgMetaModel === m.id ? "active" : ""}`}
-                        onClick={() => setCfgMetaModel(m.id)}
+                        className={`ai-mini-chip ${cfgZaiModel === m.id ? "active" : ""}`}
+                        onClick={() => setCfgZaiModel(m.id)}
                       >
                         {m.label}
                       </button>
@@ -1205,16 +1206,16 @@ export default function AiChatWidget({
                   <div className="ai-settings-two">
                     <input
                       type="text"
-                      value={cfgMetaModel}
-                      onChange={(e) => setCfgMetaModel(e.target.value)}
-                      placeholder="muse-spark-1.3"
+                      value={cfgZaiModel}
+                      onChange={(e) => setCfgZaiModel(e.target.value)}
+                      placeholder="z-ai/glm-5.3:free"
                       required
                     />
                     <input
                       type="url"
-                      value={cfgMetaUrl}
-                      onChange={(e) => setCfgMetaUrl(e.target.value)}
-                      placeholder="https://api.meta.ai/v1/chat/completions"
+                      value={cfgZaiUrl}
+                      onChange={(e) => setCfgZaiUrl(e.target.value)}
+                      placeholder="https://openrouter.ai/api/v1/chat/completions"
                       required
                     />
                   </div>
@@ -1224,7 +1225,7 @@ export default function AiChatWidget({
               <div className="ai-settings-foot">
                 <span className="muted">
                   {demoMode
-                    ? "Mode Demo aman: API AI (DeepSeek, NVIDIA, Gemini, Meta Muse) dikunci agar kuota & billing Anda terlindungi."
+                    ? "Mode Demo aman: API AI (DeepSeek, NVIDIA, Gemini, Z.ai) dikunci agar kuota & billing Anda terlindungi."
                     : "Sinkron otomatis dengan key IDX Trading Desk di Apps Script."}
                 </span>
                 <button type="submit" disabled={savingCfg || demoMode} className="btn btn-primary btn-sm">

@@ -715,7 +715,7 @@ export function buildDemoChatReply(pesanUser, liveState, provider = "gemini") {
   }
   lines.push(
     "",
-    "_Mode Demo aktif — balasan disimulasikan secara lokal (0 kuota API DeepSeek / NVIDIA / Gemini / Meta Muse terpakai)._"
+    "_Mode Demo aktif — balasan disimulasikan secara lokal (0 kuota API DeepSeek / NVIDIA / Gemini / Z.ai terpakai)._"
   );
   const replyText = lines.join("\n");
 
@@ -750,9 +750,9 @@ export function buildDemoChatReply(pesanUser, liveState, provider = "gemini") {
               text: ""
             },
             {
-              brain: "meta",
-              provider: "meta",
-              label: "Meta Muse (Simulasi Demo)",
+              brain: "zai",
+              provider: "zai",
+              label: "Z.ai (Simulasi Demo)",
               ok: true,
               cleanText: `Verifikasi rasio kas vs tagihan kartu kredit (${fmtIdrDemo(pos.tagihan_cc_info)}) sebelum menambah risiko saham.`,
               text: ""
@@ -760,8 +760,8 @@ export function buildDemoChatReply(pesanUser, liveState, provider = "gemini") {
           ],
           peerCrossChecks: [
             {
-              brain: "meta",
-              label: "Meta Muse (Simulasi Demo)",
+              brain: "zai",
+              label: "Z.ai (Simulasi Demo)",
               ok: true,
               cleanText: "- [DS] SETUJU: Rasio tabungan & kas bersih selaras dengan data demo.\n- [NV] KOREKSI: Periksa juga porsi kas RDN sebelum menambah instrumen defensif.\nSikap Akhir: TETAP"
             }
@@ -814,11 +814,12 @@ export async function kirimPesanKeAgen(pesanUser, liveState, options = {}) {
     { role: "user", content: promptLengkap }
   ];
 
-  // Route DeepSeek, NVIDIA, Meta Muse, 4-AI Debate Council, or server-key Gemini through Apps Script proxy
+  // Route DeepSeek, NVIDIA, Z.ai (OpenRouter), 4-AI Debate Council, or server-key Gemini through Apps Script proxy
   if (
     normalizedProvider === "council" ||
     normalizedProvider === "deepseek" ||
     normalizedProvider === "nvidia" ||
+    normalizedProvider === "zai" ||
     normalizedProvider === "meta" ||
     (normalizedProvider === "gemini" && geminiServerConfigured && typeof postFn === "function")
   ) {
@@ -870,8 +871,8 @@ export async function kirimPesanKeAgen(pesanUser, liveState, options = {}) {
               ? "deepseek-chat"
               : normalizedProvider === "nvidia"
                 ? "nvidia/nemotron-3-ultra-550b-a55b"
-                : normalizedProvider === "meta"
-                  ? "muse-spark-1.3"
+                : normalizedProvider === "zai" || normalizedProvider === "meta"
+                  ? "z-ai/glm-5.3:free"
                   : AI_MODEL_NAME)
       };
     } catch (err) {
