@@ -158,7 +158,7 @@ export default function DeskRoundtable({
     const modelNames = {
       deepseek: cfgState?.deepseekModel || "deepseek-chat",
       nvidia: cfgState?.nvidiaModel || "nemotron-3-ultra",
-      gemini: cfgState?.geminiModel || "gemini-4-hydrogen",
+      gemini: cfgState?.geminiModel || "gemini-helium",
       zai: cfgState?.zaiModel || "z-ai/glm-5.3:free"
     };
 

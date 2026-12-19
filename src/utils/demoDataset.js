@@ -180,7 +180,7 @@ export function buildDemoDataset(referenceDate = new Date()) {
       deepseekModel: "deepseek-chat",
       nvidiaApiUrl: "https://integrate.api.nvidia.com/v1/chat/completions",
       nvidiaModel: "nvidia/nemotron-3-ultra-550b-a55b",
-      geminiModel: "gemini-4-hydrogen",
+      geminiModel: "gemini-helium",
       zaiApiUrl: "https://openrouter.ai/api/v1/chat/completions",
       zaiModel: "z-ai/glm-5.3:free",
       provider: "deepseek",

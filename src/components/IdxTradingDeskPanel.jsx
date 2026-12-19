@@ -74,7 +74,8 @@ function readSavedWatchlist(mode) {
 }
 
 const GEMINI_MODEL_PRESETS = [
-  { id: "gemini-4-hydrogen", label: "gemini-4-hydrogen (Default)" },
+  { id: "gemini-helium", label: "gemini-helium (Prioritas)" },
+  { id: "gemini-4-hydrogen", label: "gemini-4-hydrogen (Cadangan)" },
   { id: "gemini-3.8-flash", label: "gemini-3.8-flash (Free Tier)" },
   { id: "gemini-3.5-flash-lite", label: "gemini-3.5-flash-lite (Free Cepat)" },
   { id: "gemini-4-neon", label: "gemini-4-neon (Reasoning)" }
@@ -218,7 +219,7 @@ export default function IdxTradingDeskPanel({
     zaiConfigured: false,
     externalConfigured: false,
     usingSharedAiKey: false,
-    geminiModel: "gemini-4-hydrogen",
+    geminiModel: "gemini-helium",
     deepseekApiUrl: "https://api.deepseek.com/chat/completions",
     deepseekModel: "deepseek-chat",
     nvidiaApiUrl: "https://integrate.api.nvidia.com/v1/chat/completions",
@@ -237,7 +238,7 @@ export default function IdxTradingDeskPanel({
   const [cfgNvidiaUrl, setCfgNvidiaUrl] = useState("https://integrate.api.nvidia.com/v1/chat/completions");
   const [cfgNvidiaModel, setCfgNvidiaModel] = useState("nvidia/nemotron-3-ultra-550b-a55b");
   const [cfgGeminiKey, setCfgGeminiKey] = useState("");
-  const [cfgGeminiModel, setCfgGeminiModel] = useState("gemini-4-hydrogen");
+  const [cfgGeminiModel, setCfgGeminiModel] = useState("gemini-helium");
   const [cfgZaiKey, setCfgZaiKey] = useState("");
   const [cfgZaiUrl, setCfgZaiUrl] = useState("https://openrouter.ai/api/v1/chat/completions");
   const [cfgZaiModel, setCfgZaiModel] = useState("z-ai/glm-5.3:free");
@@ -339,7 +340,7 @@ export default function IdxTradingDeskPanel({
         nvidiaApiUrl: cfgNvidiaUrl.trim(),
         nvidiaModel: cfgNvidiaModel.trim() || "nvidia/nemotron-3-ultra-550b-a55b",
         geminiKey: cfgGeminiKey.trim(),
-        geminiModel: cfgGeminiModel.trim() || "gemini-4-hydrogen",
+        geminiModel: cfgGeminiModel.trim() || "gemini-helium",
         zaiKey: cfgZaiKey.trim(),
         zaiApiUrl: cfgZaiUrl.trim(),
         zaiModel: cfgZaiModel.trim() || "z-ai/glm-5.3:free",
@@ -373,7 +374,7 @@ export default function IdxTradingDeskPanel({
         nvidiaApiUrl: cfgNvidiaUrl.trim(),
         nvidiaModel: cfgNvidiaModel.trim() || "nvidia/nemotron-3-ultra-550b-a55b",
         geminiKey: cfgGeminiKey.trim(),
-        geminiModel: cfgGeminiModel.trim() || "gemini-4-hydrogen",
+        geminiModel: cfgGeminiModel.trim() || "gemini-helium",
         zaiKey: cfgZaiKey.trim(),
         zaiApiUrl: cfgZaiUrl.trim(),
         zaiModel: cfgZaiModel.trim() || "z-ai/glm-5.3:free"
@@ -1234,7 +1235,7 @@ export default function IdxTradingDeskPanel({
                   type="text"
                   value={cfgGeminiModel}
                   onChange={(e) => setCfgGeminiModel(e.target.value)}
-                  placeholder="gemini-4-hydrogen"
+                  placeholder="gemini-helium"
                 />
                 <div className="td-quick-row mt-1">
                   {GEMINI_MODEL_PRESETS.map((pm) => (

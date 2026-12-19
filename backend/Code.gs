@@ -1953,9 +1953,9 @@ function getAiConfigInternal_() {
     : String(props.getProperty("GEMINI_API_KEY") || "").trim();
   const geminiModel = tdCfg
     ? tdCfg.geminiModel
-    : String(props.getProperty("GEMINI_DESK_MODEL") || "gemini-4-hydrogen")
+    : String(props.getProperty("GEMINI_DESK_MODEL") || "gemini-helium")
         .trim()
-        .replace(/^models\//i, "") || "gemini-4-hydrogen";
+        .replace(/^models\//i, "") || "gemini-helium";
 
   const zaiKey = tdCfg
     ? tdCfg.zaiKey
@@ -2347,7 +2347,9 @@ function callGeminiNativeChat_(geminiKey, primaryModel, systemPrompt, messagesIn
     typeof tdBuildGeminiModelList_ === "function"
       ? tdBuildGeminiModelList_(primaryModel)
       : [
-          String(primaryModel || "gemini-4-hydrogen").trim().replace(/^models\//i, ""),
+          String(primaryModel || "gemini-helium").trim().replace(/^models\//i, ""),
+          "gemini-helium",
+          "gemini-4-hydrogen",
           "gemini-3.8-flash",
           "gemini-3.5-flash-lite"
         ].filter(Boolean);
@@ -2459,7 +2461,7 @@ function callTriBrainDebateChat_(cfg, payload, systemPrompt, messagesIn, tempera
   }
 
   if (cfg.geminiKey) {
-    const cleanGemini = String(cfg.geminiModel || "gemini-4-hydrogen").trim().replace(/^models\//i, "");
+    const cleanGemini = String(cfg.geminiModel || "gemini-helium").trim().replace(/^models\//i, "");
     specs.push(
       buildGeminiChatSpec_(cfg.geminiKey, cleanGemini, round1SysFor("gemini"), messagesIn, temperature)
     );
@@ -2512,7 +2514,7 @@ function callTriBrainDebateChat_(cfg, payload, systemPrompt, messagesIn, tempera
       const gList =
         typeof tdBuildGeminiModelList_ === "function"
           ? tdBuildGeminiModelList_(cfg.geminiModel)
-          : [specs[i].model, "gemini-3.8-flash", "gemini-3.5-flash-lite"];
+          : [specs[i].model, "gemini-helium", "gemini-4-hydrogen", "gemini-3.8-flash", "gemini-3.5-flash-lite"];
       for (let g = 1; g < gList.length; g++) {
         if (gList[g] === specs[i].model) continue;
         const fbSpec = buildGeminiChatSpec_(cfg.geminiKey, gList[g], round1SysFor("gemini"), messagesIn, temperature);

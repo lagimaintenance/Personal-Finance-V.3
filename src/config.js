@@ -7,8 +7,8 @@ export const FIREBASE_CONFIG = {
   appId: "1:866210733100:web:c3e152caecbf9027054589"
 };
 
-export const AI_MODEL_NAME = "gemini-4-hydrogen";
-export const AI_FALLBACK_MODEL_NAME = "gemini-3.8-flash";
+export const AI_MODEL_NAME = "gemini-helium";
+export const AI_FALLBACK_MODEL_NAME = "gemini-4-hydrogen";
 
 export const EXTERNAL_AI_PRESETS = {
   deepseek: {
@@ -50,7 +50,8 @@ export const AI_CHAT_MODEL_OPTIONS = {
     { id: "nvidia/nemotron-3-ultra-550b-a55b:free", label: "Nemotron 3 Ultra (OpenRouter)" }
   ],
   gemini: [
-    { id: "gemini-4-hydrogen", label: "gemini-4-hydrogen (Default)" },
+    { id: "gemini-helium", label: "gemini-helium (Prioritas)" },
+    { id: "gemini-4-hydrogen", label: "gemini-4-hydrogen (Cadangan)" },
     { id: "gemini-3.8-flash", label: "gemini-3.8-flash (Free Tier)" },
     { id: "gemini-3.5-flash-lite", label: "gemini-3.5-flash-lite (Cepat)" },
     { id: "gemini-4-neon", label: "gemini-4-neon (Reasoning)" }

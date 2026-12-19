@@ -124,7 +124,7 @@ export default function App() {
     deepseekModel: "deepseek-chat",
     nvidiaApiUrl: "https://integrate.api.nvidia.com/v1/chat/completions",
     nvidiaModel: "nvidia/nemotron-3-ultra-550b-a55b",
-    geminiModel: "gemini-4-hydrogen",
+    geminiModel: "gemini-helium",
     zaiApiUrl: "https://openrouter.ai/api/v1/chat/completions",
     zaiModel: "z-ai/glm-5.3:free",
     provider: "deepseek",
@@ -416,12 +416,12 @@ export default function App() {
       deepseekConfigured: false,
       nvidiaConfigured: false,
       zaiConfigured: false,
-      geminiModel: "gemini-4-hydrogen",
+      geminiModel: "gemini-helium",
       deepseekModel: "deepseek-chat",
       nvidiaModel: "nvidia/nemotron-3-ultra-550b-a55b",
       zaiModel: "z-ai/glm-5.3:free",
       provider: "gemini",
-      model: "gemini-4-hydrogen"
+      model: "gemini-helium"
     });
   }
 

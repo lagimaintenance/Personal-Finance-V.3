@@ -573,7 +573,7 @@ export default function AiChatWidget({
 
   const [cfgGeminiKey, setCfgGeminiKey] = useState("");
   const [cfgGeminiModel, setCfgGeminiModel] = useState(
-    aiConfig?.geminiModel || "gemini-4-hydrogen"
+    aiConfig?.geminiModel || "gemini-helium"
   );
 
   const [cfgZaiKey, setCfgZaiKey] = useState("");
@@ -745,7 +745,7 @@ export default function AiChatWidget({
         nvidiaApiUrl: cfgNvidiaUrl.trim(),
         nvidiaModel: cfgNvidiaModel.trim() || "nvidia/nemotron-3-ultra-550b-a55b",
         geminiKey: cfgGeminiKey.trim(),
-        geminiModel: cfgGeminiModel.trim() || "gemini-4-hydrogen",
+        geminiModel: cfgGeminiModel.trim() || "gemini-helium",
         zaiKey: cfgZaiKey.trim(),
         zaiApiUrl: cfgZaiUrl.trim(),
         zaiModel: cfgZaiModel.trim() || "z-ai/glm-5.3:free"
@@ -901,7 +901,7 @@ export default function AiChatWidget({
               ? aiConfig.zaiModel || "z-ai/glm-5.3:free"
               : "Key belum diisi"
             : aiConfig?.geminiConfigured
-              ? aiConfig.geminiModel || "gemini-4-hydrogen"
+              ? aiConfig.geminiModel || "gemini-helium"
               : "Gemini (Firebase AI)";
 
   const isOpen = embedded || open;
@@ -1004,7 +1004,7 @@ export default function AiChatWidget({
                 type="button"
                 className={`ai-eng-btn ${engine === "gemini" ? "active" : ""}`}
                 onClick={() => handleSelectEngine("gemini")}
-                title={`Pakai Gemini (${aiConfig?.geminiModel || "gemini-4-hydrogen"})`}
+                title={`Pakai Gemini (${aiConfig?.geminiModel || "gemini-helium"})`}
               >
                 <span className={`ai-eng-dot ${aiConfig?.geminiConfigured ? "ready" : "fallback"}`} />
                 Gemini
@@ -1178,7 +1178,7 @@ export default function AiChatWidget({
                     type="text"
                     value={cfgGeminiModel}
                     onChange={(e) => setCfgGeminiModel(e.target.value)}
-                    placeholder="gemini-4-hydrogen"
+                    placeholder="gemini-helium"
                     required
                   />
                 </div>

@@ -16,8 +16,9 @@
 const TD_CACHE_TTL_SEC = 1800; // 30 menit
 const TD_FUND_CACHE_TTL_SEC = 10800; // 3 jam
 const TD_JOURNAL_SHEET = "TRADING_JOURNAL";
-const TD_DEFAULT_GEMINI_MODEL = "gemini-4-hydrogen";
+const TD_DEFAULT_GEMINI_MODEL = "gemini-helium";
 const TD_GEMINI_FALLBACK_MODELS = [
+  "gemini-helium",
   "gemini-4-hydrogen",
   "gemini-3.8-flash",
   "gemini-3.5-flash-lite"
@@ -1519,33 +1520,76 @@ function tdRunTriplePanel_(cfg, promptText, schema, temperature, skipGeminiReaso
 
   const results = tdExecuteParallelSpecs_(specs).concat(skippedFromPrev);
 
-  // Jika Gemini gagal karena schema (400) atau model pertama quota (429), coba 1 model cadangan cepat (gemini-3.8-flash)
+  // Jika Gemini gagal (400 schema / 404 / 429 / 503), coba rantai fallback prioritas (gemini-helium -> hydrogen -> 3.8-flash -> 3.5-flash-lite)
   const gIdx = results.findIndex(function (r) { return r.brain === "gemini"; });
   if (gIdx !== -1 && !results[gIdx].ok && cfg.geminiKey && !skipGeminiReason) {
     const gErr = results[gIdx];
-    const fbModel = cfg.geminiModel !== "gemini-3.8-flash" ? "gemini-3.8-flash" : "gemini-3.5-flash-lite";
-    try {
-      const retrySpec = tdBuildGeminiFetchRequest_(
-        cfg.geminiKey,
-        gErr.httpCode === 400 ? cfg.geminiModel : fbModel,
-        promptFor("gemini"),
-        gErr.httpCode === 400 ? null : schema,
-        temperature
-      );
-      const retryRes = tdExecuteParallelSpecs_([retrySpec])[0];
-      if (retryRes && retryRes.ok) {
-        results[gIdx] = retryRes;
-      } else if (retryRes) {
-        results[gIdx] = {
-          brain: "gemini",
-          label: "Gemini",
-          model: retryRes.model,
-          ok: false,
-          isQuota: Boolean(gErr.isQuota || retryRes.isQuota),
-          error: retryRes.isQuota ? "Out of Quota (" + retryRes.error + ")" : retryRes.error
-        };
+    const isTransientGemErr =
+      Boolean(gErr.isQuota) ||
+      gErr.httpCode === 404 ||
+      gErr.httpCode === 503 ||
+      gErr.httpCode === 500 ||
+      gErr.httpCode === 504;
+    const retryQueue = [];
+    if (gErr.httpCode === 400) {
+      retryQueue.push({ model: cfg.geminiModel, schema: null });
+    }
+    if (gErr.httpCode === 400 || isTransientGemErr || gErr.httpCode === 0) {
+      const gList = tdBuildGeminiModelList_(cfg.geminiModel);
+      for (let q = 0; q < gList.length; q++) {
+        if (gList[q] === gErr.model) continue;
+        retryQueue.push({ model: gList[q], schema: schema });
       }
-    } catch (_) {}
+    }
+    let lastGemRes = gErr;
+    let sawGemQuota = Boolean(gErr.isQuota);
+    const gemErrTrail = [gErr.model + ": " + gErr.error];
+    const gRetryStart = Date.now();
+    for (let r = 0; r < retryQueue.length; r++) {
+      if (r > 0 && Date.now() - gRetryStart > 22000) break;
+      const attempt = retryQueue[r];
+      try {
+        const retrySpec = tdBuildGeminiFetchRequest_(
+          cfg.geminiKey,
+          attempt.model,
+          promptFor("gemini"),
+          attempt.schema,
+          temperature
+        );
+        const retryRes = tdExecuteParallelSpecs_([retrySpec])[0];
+        if (retryRes && retryRes.ok) {
+          results[gIdx] = retryRes;
+          lastGemRes = retryRes;
+          break;
+        } else if (retryRes) {
+          lastGemRes = retryRes;
+          if (retryRes.isQuota) sawGemQuota = true;
+          gemErrTrail.push(retryRes.model + ": " + retryRes.error);
+          if (
+            !retryRes.isQuota &&
+            retryRes.httpCode !== 404 &&
+            retryRes.httpCode !== 503 &&
+            retryRes.httpCode !== 500 &&
+            retryRes.httpCode !== 504 &&
+            retryRes.httpCode !== 0
+          ) {
+            break;
+          }
+        }
+      } catch (_) {}
+    }
+    if (!results[gIdx].ok && lastGemRes !== gErr) {
+      const trailStr = gemErrTrail.slice(-2).join(" -> ");
+      results[gIdx] = {
+        brain: "gemini",
+        label: "Gemini",
+        model: lastGemRes.model,
+        ok: false,
+        httpCode: lastGemRes.httpCode,
+        isQuota: sawGemQuota,
+        error: sawGemQuota ? "Out of Quota (" + trailStr + ")" : trailStr
+      };
+    }
   }
 
   // Jika Z.ai (OpenRouter :free) kena rate-limit upstream (429/404/503), coba 1 fallback ke openrouter/free
@@ -1720,7 +1764,7 @@ function tdRunWithFallback_(stageRole, promptText, schema, temperature, override
 
 /**
  * Diagnostik Koneksi Model (v3.2.1):
- * Menguji key & model Gemini (plus probing otomatis gemini-3.8-flash & gemini-3.5-flash-lite jika model utama gagal)
+ * Menguji key & model Gemini (plus probing otomatis rantai prioritas gemini-helium, gemini-4-hydrogen, gemini-3.8-flash, gemini-3.5-flash-lite jika model utama gagal)
  * serta endpoint OpenRouter/External agar user langsung melihat kode error asli (400/403/404/429) dan model yang aktif.
  */
 function tdActionTestModels_(payload) {
