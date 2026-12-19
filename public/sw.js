@@ -1,4 +1,4 @@
-const CACHE_NAME = "personal-finance-shell-v350";
+const CACHE_NAME = "personal-finance-shell-v360";
 const SHELL_ASSETS = [
   "/",
   "/index.html",

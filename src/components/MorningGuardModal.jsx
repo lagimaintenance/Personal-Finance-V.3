@@ -139,7 +139,7 @@ export default function MorningGuardModal({
 
         {alerts.length === 0 ? (
           <div className="mg-empty-state">
-            <CheckCircle2 size={22} className="text-success" />
+            <CheckCircle2 size={20} className="text-success" />
             <div>
               <strong>Tidak ada saham di bawah batas -{lossThresholdPct}%</strong>
               <p className="muted">
@@ -212,7 +212,7 @@ export default function MorningGuardModal({
                       onClick={() => onAnalyzeInDesk && onAnalyzeInDesk(item.symbol)}
                     >
                       <span>Buka di Trading Desk</span>
-                      <ArrowUpRight size={13} />
+                      <ArrowUpRight size={14} />
                     </button>
                   </div>
 

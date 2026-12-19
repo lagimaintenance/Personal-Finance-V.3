@@ -318,7 +318,7 @@ export default function MonthlyStoryModal({
         {/* Header */}
         <div className="story-head">
           <div className="story-head-left">
-            <Icon size={15} className="story-head-icon" />
+            <Icon size={16} className="story-head-icon" />
             <span>{active.kicker}</span>
           </div>
           <div className="story-head-actions">

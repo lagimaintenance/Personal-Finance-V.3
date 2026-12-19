@@ -2198,7 +2198,7 @@ function tdActionStrategist_(payload) {
 
   const personalProf = payload && payload.personalProfile ? payload.personalProfile : null;
   const personalProfBlock = personalProf
-    ? "PROFIL DNA TRADING & ATURAN/LARANGAN PRIBADI USER (WAJIB DIPATUHI):\n" + JSON.stringify(personalProf) + "\n\n"
+    ? "KONTEKS DNA TRADING & ATURAN PRIBADI USER (Gunakan DNA historis sebagai kalibrasi proporsional — JANGAN menolak setup bagus hanya karena insiden minor/lama; tegakkan tegas hanya jika melanggar aturan_dan_larangan_pribadi eksplisit):\n" + JSON.stringify(personalProf) + "\n\n"
     : "";
 
   const prompt =
@@ -2216,7 +2216,8 @@ function tdActionStrategist_(payload) {
     "- Pakai HANYA angka nyata di atas. Jangan mengarang harga, rasio fundamental, atau target bombastis.\n" +
     "- Bedakan dengan jelas mana DATA TERVERIFIKASI dan mana ASUMSI / INTERPRETASI AI.\n" +
     "- Jika data fundamental/berita kurang lengkap atau usang, katakan terus terang.\n" +
-    "- Pertimbangkan kas RDN tersedia, bobot Top-3, & posisi eksisting user bila ada.\n\n" +
+    "- Bersikap objektif & seimbang: beri direction 'long' bila tren terjaga (Close >= SMA50 atau pullback sehat ke support), likuiditas memadai (>= Rp 5M/hr), dan fundamental/katalis mendukung; beri 'neutral' bila tren patah, likuiditas tipis, atau risiko tidak sepadan.\n" +
+    "- Pertimbangkan kas RDN tersedia, bobot Top-3, & posisi eksisting user secara proporsional.\n\n" +
     "Kembalikan SATU JSON object valid Bahasa Indonesia yang ringkas dengan key persis:\n" +
     "- direction: 'long' atau 'neutral'\n" +
     "- horizon: string (misal '2-6 minggu')\n" +
@@ -2556,7 +2557,9 @@ function tdAggregateTripleJudge_(panelResults, isAudit, marketMetrics, claimCata
   });
   let consensusVerdict = "GO SMALLER";
   const n = okBrains.length;
-  if (verdictCounts["NO-GO"] >= Math.ceil(n / 2)) {
+  if (verdictCounts["NO-GO"] > n / 2) {
+    consensusVerdict = "NO-GO";
+  } else if (verdictCounts["NO-GO"] >= n / 2 && verdictCounts.GO === 0) {
     consensusVerdict = "NO-GO";
   } else if (verdictCounts["NO-GO"] > 0) {
     consensusVerdict = "GO SMALLER";
@@ -2614,17 +2617,30 @@ function tdAggregateTripleJudge_(panelResults, isAudit, marketMetrics, claimCata
   merged.unpaid_risks = tdDedupeStrings_(allUnpaid, 5);
 
   if (isAudit) {
-    const actionPriority = { EXIT: 5, TRIM: 4, HOLD: 3, ADD_AVG_DOWN: 2, ADD_AVG_UP: 1 };
     const counts = {};
     okBrains.forEach(function (r) {
       const act = String(r.data.position_action || "HOLD").toUpperCase();
       counts[act] = (counts[act] || 0) + 1;
     });
-    const sortedActs = Object.keys(counts).sort(function (a, b) {
-      if (counts[b] !== counts[a]) return counts[b] - counts[a];
-      return (actionPriority[b] || 0) - (actionPriority[a] || 0);
-    });
-    const chosenAct = sortedActs[0] || "HOLD";
+    const uniqueActs = Object.keys(counts);
+    let maxVote = 0;
+    uniqueActs.forEach(function (a) { if (counts[a] > maxVote) maxVote = counts[a]; });
+    const topActs = uniqueActs.filter(function (a) { return counts[a] === maxVote; });
+    let chosenAct = topActs[0] || "HOLD";
+    if (topActs.length > 1) {
+      const hasBull = topActs.some(function (a) { return a === "ADD_AVG_UP" || a === "ADD_AVG_DOWN"; });
+      const hasBear = topActs.some(function (a) { return a === "TRIM" || a === "EXIT"; });
+      if (hasBull && hasBear) {
+        chosenAct = "HOLD";
+      } else if (hasBull && topActs.indexOf("HOLD") !== -1 && merged.p_win >= 0.55) {
+        chosenAct = topActs.indexOf("ADD_AVG_UP") !== -1 ? "ADD_AVG_UP" : "ADD_AVG_DOWN";
+      } else {
+        const balancedPrio = { HOLD: 5, ADD_AVG_UP: 4, ADD_AVG_DOWN: 3, TRIM: 2, EXIT: 1 };
+        chosenAct = topActs.sort(function (a, b) {
+          return (balancedPrio[b] || 0) - (balancedPrio[a] || 0);
+        })[0] || "HOLD";
+      }
+    }
     const matchingActionBrain = okBrains.find(function (r) {
       return String(r.data.position_action || "").toUpperCase() === chosenAct;
     });
@@ -2661,7 +2677,9 @@ function tdAggregateTripleJudge_(panelResults, isAudit, marketMetrics, claimCata
   } else {
     const longVotes = longOkBrains.length;
     merged.decision =
-      consensusVerdict === "NO-GO" || longVotes < Math.ceil(n / 2) ? "no trade" : "long";
+      consensusVerdict === "NO-GO" || longVotes < Math.floor(n / 2) || longVotes === 0
+        ? "no trade"
+        : "long";
 
     const levelPool = merged.decision === "long" ? longOkBrains : okBrains;
     const entryMed = tdMedianNum_(levelPool.map(function (r) { return r.data.entry; }));
@@ -2728,7 +2746,7 @@ function tdActionCommitteeJudge_(payload) {
   const portfolioCtxLine =
     (portfolioCtx ? "\nKONTEKS PORTOFOLIO & KAS RDN USER: " + JSON.stringify(portfolioCtx) + "\n" : "") +
     (personalProf
-      ? "PROFIL DNA TRADING & LARANGAN PRIBADI USER (WAJIB DIPATUHI — JIKA MELANGGAR LARANGAN PRIBADI USER, TEGUR TEGAS DAN PERTIMBANGKAN NO-GO / GO SMALLER): " +
+      ? "KONTEKS DNA TRADING & ATURAN PRIBADI USER (Gunakan DNA historis secara proporsional — JANGAN mem-veto setup bagus hanya karena insiden minor/lama; tegur/turunkan verdict hanya jika melanggar item eksplisit di aturan_dan_larangan_pribadi): " +
         JSON.stringify(personalProf) + "\n"
       : "");
 
@@ -2784,7 +2802,8 @@ function tdActionCommitteeJudge_(payload) {
         tdBuildPeerCrossCheckBlock_(claimCatalog, brainId, strategistViews, plan) + "\n\n" +
         "Aturan ketat Audit Posisi:\n" +
         "- Jawab langsung pertanyaan inti user: HOLD (biarin aja), ADD_AVG_DOWN (average down terukur), ADD_AVG_UP (tambah saat tren kuat), TRIM (ambil profit/kurangi bobot), atau EXIT (cut loss / keluar penuh)?\n" +
-        "- JANGAN anjurkan ADD_AVG_DOWN jika tren masih patah/jatuh tajam, IHSG sedang DEFENSIVE di bawah SMA200 dengan risiko tinggi, kas RDN tidak cukup, atau bobot sudah mendekati/melewati 20% ekuitas.\n" +
+        "- Bersikap seimbang: rekomendasikan ADD_AVG_UP jika tren sehat (Close >= SMA50), bobot masih < 15% ekuitas, kas RDN cukup, dan forward R:R >= 1.5R; atau ADD_AVG_DOWN terukur pada saham fundamental kuat yang pullback sehat ke support (bukan jatuh bebas) dengan bobot < 15%.\n" +
+        "- Hindari ADD_AVG_DOWN jika tren patah/jatuh tajam, kas RDN tidak cukup, atau bobot sudah mendekati/melewati 20% ekuitas. Pilih TRIM/EXIT hanya bila overextended, overweight > 20%, atau tren/tesis rusak.\n" +
         "- Pakai HANYA angka nyata dari data di atas. Last close = " + market.metrics.last_close + " (" + market.metrics.date + "), ATR14 = " + market.metrics.atr14 + ", Avg Price user = " + existingPos.avg_price + ".\n" +
         "- trailing_stop harus di bawah last_close (0.5-1.5 ATR). Target & add_price hanyalah referensi teknikal ATR (bukan ramalan pasti).\n" +
         "- Berikan action_trigger yang jelas: kapan aksi dilakukan dan kondisi batalnya.\n\n" +
@@ -2796,7 +2815,7 @@ function tdActionCommitteeJudge_(payload) {
         "- bull_case, bear_case, risk_officer_note, committee_text (string)\n" +
         "- verdict ('GO' | 'GO SMALLER' | 'NO-GO'), decision ('long' | 'no trade')\n" +
         "- p_win (number 0-1, estimasi kehati-hatian model), thesis, edge (maks 3 kalimat), other_side, invalidation\n" +
-        "- paid_risks (array string), unpaid_risks (array string), reasons (array 3-5 string berbasis angka)\n" +
+        "- paid_risks (array string), unpaid_risks (array string risiko fatal/struktural tanpa kompensasi — KOSONGKAN [] jika tidak ada risiko fatal, jangan mengarang risiko pasar umum), reasons (array 3-5 string berbasis angka)\n" +
         peerReviewJsonHint
       );
     };
@@ -2894,14 +2913,15 @@ function tdActionCommitteeJudge_(payload) {
       "- Hanya boleh 'long' atau 'no trade' (IDX ritel long-only).\n" +
       "- Pakai hanya angka dari data di atas. Last close = " + market.metrics.last_close + " (" + market.metrics.date + "), ATR14 = " + market.metrics.atr14 + ".\n" +
       "- Level entry/stop/target hanyalah batas teknikal ATR terstruktur (bukan ramalan pasti). Pertimbangkan kas RDN & bobot portofolio user.\n" +
-      "- Jika setup buruk / data kurang / risiko tidak sepadan, pilih verdict 'NO-GO' dan decision 'no trade'.\n\n" +
+      "- Bersikap objektif & seimbang: pilih verdict 'GO' atau 'GO SMALLER' dengan decision 'long' bila tren sehat (Close >= SMA50 atau pullback support kuat), likuiditas >= Rp 5M/hr, R:R >= 1.5R, dan kas RDN memadai.\n" +
+      "- Pilih verdict 'NO-GO' dan decision 'no trade' hanya bila tren patah, likuiditas tipis, fundamental/berita kritis bermasalah, atau R:R tidak sepadan.\n\n" +
       "Kembalikan SATU JSON object valid Bahasa Indonesia dengan key persis:\n" +
       "- bull_case, bear_case, risk_officer_note, committee_text (string)\n" +
       "- action_trigger (1-2 kalimat langkah berikutnya & syarat harga/kondisi eksekusi)\n" +
       "- verdict ('GO' | 'GO SMALLER' | 'NO-GO'), decision ('long' | 'no trade')\n" +
       "- entry, stop, target (number Rupiah, atau null jika no trade)\n" +
       "- p_win (number 0-1, estimasi kehati-hatian model), thesis, edge (maks 3 kalimat), other_side, invalidation\n" +
-      "- paid_risks (array string), unpaid_risks (array string), reasons (array 3-5 string berbasis angka)\n" +
+      "- paid_risks (array string), unpaid_risks (array string risiko fatal/struktural tanpa kompensasi — KOSONGKAN [] jika tidak ada risiko fatal, jangan mengarang risiko pasar umum), reasons (array 3-5 string berbasis angka)\n" +
       peerReviewJsonHint
     );
   };

@@ -1038,17 +1038,47 @@ export function buildBehavioralAndAttributionAudit({
       ruleHint: "Aturan: Gabungkan jadi 1–2 eksekusi terencana di level support dengan jarak minimal -10%.",
       transactions: sortNewest(microChopTxs)
     },
-    {
-      id: "t2_discipline",
-      title: "Pelanggaran Disiplin Kas T+2 (Denda Margin)",
-      subtitle: "Pembelian melebihi saldo kas RDN efektif sehingga terkena bunga/denda keterlambatan.",
-      severity: t2PenaltyTxs.length > 0 ? "DANGER" : "OK",
-      badge: "DISIPLIN KAS",
-      impactLabel: "Total Denda",
-      impactRp: t2PenaltyTxs.reduce((a, b) => a + b.amount, 0),
-      ruleHint: "Aturan: Nilai order beli harian wajib ≤ Avail Limit RDN pada pagi hari.",
-      transactions: sortNewest(t2PenaltyTxs)
-    },
+    (() => {
+      const t2TotalRp = t2PenaltyTxs.reduce((a, b) => a + b.amount, 0);
+      const refNowMs = Math.max(
+        Date.now(),
+        trades.reduce((m, t) => Math.max(m, Number(t.ts) || 0), 0),
+        t2PenaltyTxs.reduce((m, t) => Math.max(m, Number(t.ts) || 0), 0)
+      );
+      const recent60Count = t2PenaltyTxs.filter((t) => t.ts > 0 && refNowMs - t.ts <= 60 * 86400000).length;
+      const recent90Count = t2PenaltyTxs.filter((t) => t.ts > 0 && refNowMs - t.ts <= 90 * 86400000).length;
+      const isMaterial = t2TotalRp >= 50_000 || recent90Count >= 2;
+      const isRecent = recent60Count > 0;
+      let t2Sev = "OK";
+      let t2Badge = "TERKENDALI";
+      let t2Sub = "Tidak ada denda keterlambatan settlement T+2.";
+      if (t2PenaltyTxs.length > 0) {
+        if (isRecent && isMaterial) {
+          t2Sev = "DANGER";
+          t2Badge = "DISIPLIN KAS";
+          t2Sub = "Pembelian melebihi saldo kas RDN efektif baru-baru ini sehingga terkena denda T+2 signifikan.";
+        } else if (isRecent || isMaterial) {
+          t2Sev = "WARN";
+          t2Badge = "PERHATIAN";
+          t2Sub = "Tercatat denda keterlambatan T+2 — pastikan order beli harian tetap di dalam saldo kas RDN.";
+        } else {
+          t2Sev = "WATCH";
+          t2Badge = "MINOR / ARSIP";
+          t2Sub = "Insiden trading limit minor/lama (< Rp 50 rb & > 60 hari lalu); dicatat sebagai referensi tanpa memblokir analisis AI.";
+        }
+      }
+      return {
+        id: "t2_discipline",
+        title: "Disiplin Kas T+2 (Denda Margin)",
+        subtitle: t2Sub,
+        severity: t2Sev,
+        badge: t2Badge,
+        impactLabel: "Total Denda",
+        impactRp: t2TotalRp,
+        ruleHint: "Aturan: Nilai order beli harian wajib ≤ Avail Limit RDN pada pagi hari.",
+        transactions: sortNewest(t2PenaltyTxs)
+      };
+    })(),
     {
       id: "winning_discipline",
       title: "Winning Discipline: Scaling Out Profit (≥ +20%)",

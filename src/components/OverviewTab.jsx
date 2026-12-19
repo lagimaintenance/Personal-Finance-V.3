@@ -923,7 +923,7 @@ export default function OverviewTab({
                 }}
                 title={`Buka Monthly Story (${storyData.monthLabel})`}
               >
-                <Sparkles size={13} />
+                <Sparkles size={14} />
                 <span>Story</span>
               </button>
               <button
@@ -933,7 +933,7 @@ export default function OverviewTab({
                 title={privacyMode ? "Dekripsi angka" : "Enkripsi angka"}
                 aria-label="Mode Privasi Kriptografi"
               >
-                {privacyMode ? <EyeOff size={15} /> : <Eye size={15} />}
+                {privacyMode ? <EyeOff size={16} /> : <Eye size={16} />}
               </button>
               {onRelockZen && (
                 <button
@@ -964,7 +964,7 @@ export default function OverviewTab({
                 title={walletMood.sublabel}
                 data-testid="wallet-mood-label"
               >
-                {walletMood.celebrate && <Sparkles size={11} aria-hidden="true" />}
+                {walletMood.celebrate && <Sparkles size={12} aria-hidden="true" />}
                 <span>{walletMood.label}</span>
               </span>
               {liveCashState?.anyAnchored && (
@@ -986,12 +986,12 @@ export default function OverviewTab({
                   title="Buka halaman kinerja Aset Bersih harian"
                   aria-label="Buka halaman kinerja Aset Bersih harian"
                 >
-                  <TrendingUp size={13} />
+                  <TrendingUp size={14} />
                 </button>
               )}
               {isMasked && (
                 <span className="ov-crypto-pill" title="Saldo terenkripsi — klik 2x untuk membuka">
-                  <Lock size={10} />
+                  <Lock size={12} />
                   <span>ENCRYPTED</span>
                 </span>
               )}
@@ -1100,7 +1100,7 @@ export default function OverviewTab({
                   title="Atur Budget di tab Transaksi"
                 >
                   <span>Atur Budget</span>
-                  <ArrowUpRight size={13} />
+                  <ArrowUpRight size={14} />
                 </button>
               )}
             </div>
@@ -1628,7 +1628,7 @@ export default function OverviewTab({
                 )}
               </div>
               <button type="submit" disabled={savingCash} className="ed-save-btn">
-                <Lock size={13} />
+                <Lock size={14} />
                 <span>
                   {savingCash
                     ? "..."
@@ -1662,7 +1662,7 @@ export default function OverviewTab({
                   required
                 />
                 <button type="submit" disabled={savingCcPay} className="btn btn-primary btn-sm">
-                  <Check size={13} />
+                  <Check size={14} />
                   <span>{savingCcPay ? "..." : "Catat"}</span>
                 </button>
               </div>
@@ -1753,7 +1753,7 @@ export default function OverviewTab({
                       : "Aktif";
                   return (
                     <span className={`ov-twin-badge ${streak >= 2 ? "is-positive" : ""}`}>
-                      <Flame size={11} />
+                      <Flame size={12} />
                       <span>{label}</span>
                     </span>
                   );
@@ -1813,7 +1813,7 @@ export default function OverviewTab({
                 title="Buka Budget di tab Transaksi"
               >
                 <span>Budget</span>
-                <ArrowUpRight size={13} />
+                <ArrowUpRight size={14} />
               </button>
             </div>
           </div>
@@ -1906,7 +1906,7 @@ export default function OverviewTab({
                     <span className="ed-row-right num-cell">
                       <strong>{mask(formatRpWhole(cat.total))}</strong>
                       <span className="ed-row-pct">{pct.toFixed(0)}%</span>
-                      <ChevronRight size={13} className="ed-row-chev" />
+                      <ChevronRight size={14} className="ed-row-chev" />
                     </span>
                   </button>
                 );
@@ -1978,7 +1978,7 @@ export default function OverviewTab({
                       onClick={() => handleInsightClick(ins)}
                     >
                       <span>{ins.actionLabel}</span>
-                      <ArrowUpRight size={13} />
+                      <ArrowUpRight size={14} />
                     </button>
                   )}
                 </article>
@@ -2013,7 +2013,7 @@ export default function OverviewTab({
               className="creator-link"
             >
               <span>rifqihasperi-21.web.app</span>
-              <ArrowUpRight size={13} />
+              <ArrowUpRight size={14} />
             </a>
           </div>
 
@@ -2029,7 +2029,7 @@ export default function OverviewTab({
                 className="creator-visit-pill"
               >
                 <span>Kunjungi Web</span>
-                <ArrowUpRight size={13} />
+                <ArrowUpRight size={14} />
               </a>
             </div>
           )}

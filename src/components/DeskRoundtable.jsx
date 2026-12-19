@@ -830,7 +830,7 @@ export default function DeskRoundtable({
             onClick={() => setDialogueOpen((v) => !v)}
           >
             <span>{dialogueOpen ? "Ringkas" : "Buka Diskusi"}</span>
-            {dialogueOpen ? <ChevronUp size={13} /> : <ChevronDown size={13} />}
+            {dialogueOpen ? <ChevronUp size={14} /> : <ChevronDown size={14} />}
           </button>
         </div>
 
@@ -861,7 +861,7 @@ export default function DeskRoundtable({
                 <div className="rt-msg is-user">
                   <div className="rt-msg-head">
                     <span className="rt-avatar is-user">
-                      <User size={11} />
+                      <User size={12} />
                     </span>
                     <strong>Kamu</strong>
                     <span className="rt-msg-tag">

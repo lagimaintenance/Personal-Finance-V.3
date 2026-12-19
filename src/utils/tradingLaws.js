@@ -46,12 +46,12 @@ export function getIdxMandate() {
     maxAdvPct: 1.0,
     feeBps: 40.0, // ~0.40% round-trip IDX (~0.15% beli + ~0.25% jual)
     slippageAtr: 0.1,
-    pMargin: 0.05,
+    pMargin: 0.02,
     kellyFraction: 0.25,
     gapAtr: 2.0,
     maxGapLossPct: 3.0,
     maxDataAgeDays: 5.0,
-    unpaidRiskCut: 0.5,
+    unpaidRiskCut: 0.75,
     maxEdgeSentences: 5,
     halfCut: 0.5,
     decayRatio: 0.5,
@@ -449,7 +449,7 @@ export function evaluateIdxDeskLaws({
   const costR = costRp / sizing.riskPerShare;
   const t1R = Math.max(0.1, (sizing.target1 - sizing.entry) / sizing.riskPerShare);
   const t2R = Math.max(0.1, (sizing.target2 - sizing.entry) / sizing.riskPerShare);
-  const avgWinR = 0.5 * t1R + 0.5 * t2R;
+  const avgWinR = 0.35 * t1R + 0.65 * t2R;
   const evR = pUsed * avgWinR - (1 - pUsed) * 1.0 - costR;
 
   pushLaw(
@@ -469,7 +469,7 @@ export function evaluateIdxDeskLaws({
   );
 
   // 12. Never pay above fair value
-  const avgTarget = 0.5 * sizing.target1 + 0.5 * sizing.target2;
+  const avgTarget = 0.35 * sizing.target1 + 0.65 * sizing.target2;
   const fairValue = pUsed * avgTarget + (1 - pUsed) * sizing.stop;
   if (sizing.entry > fairValue) {
     pushLaw(
@@ -513,7 +513,10 @@ export function evaluateIdxDeskLaws({
 
   // 14. Paid risks only
   const unpaidRisks = Array.isArray(judgeVerdict?.unpaid_risks)
-    ? judgeVerdict.unpaid_risks.filter((x) => String(x || "").trim())
+    ? judgeVerdict.unpaid_risks.filter((x) => {
+        const s = String(x || "").trim();
+        return s.length > 0 && !/^(tidak ada|none|nihil|kosong|-|n\/a)$/i.test(s);
+      })
     : [];
   if (unpaidRisks.length > 0) {
     factor = Math.min(factor, k.unpaidRiskCut);
@@ -521,7 +524,7 @@ export function evaluateIdxDeskLaws({
       "paid_risk",
       "14. Paid Risks Only",
       "cut",
-      unpaidRisks.length + " unpaid risk: " + unpaidRisks.slice(0, 2).join("; ") + " (ukuran x0.50)."
+      unpaidRisks.length + " unpaid risk: " + unpaidRisks.slice(0, 2).join("; ") + " (ukuran x" + k.unpaidRiskCut.toFixed(2) + ")."
     );
   } else {
     pushLaw("paid_risk", "14. Paid Risks Only", "pass", "Tidak ada unpaid risk signifikan.");
@@ -968,7 +971,7 @@ export function evaluatePositionAuditLaws({
   const costR = costRp / riskPerShare;
   const t1R = Math.max(0.1, (posAudit.target1 - posAudit.livePrice) / riskPerShare);
   const t2R = Math.max(0.1, (posAudit.target2 - posAudit.livePrice) / riskPerShare);
-  const evR = pUsed * (0.5 * t1R + 0.5 * t2R) - (1 - pUsed) * 1.0 - costR;
+  const evR = pUsed * (0.35 * t1R + 0.65 * t2R) - (1 - pUsed) * 1.0 - costR;
   if (evR <= 0) {
     if (!blockAddReason) blockAddReason = "Expected Value (EV) ke depan negatif setelah biaya transaksi.";
     pushLaw(
@@ -1043,10 +1046,13 @@ export function evaluatePositionAuditLaws({
 
   // 8. Unpaid Risks
   const unpaidRisks = Array.isArray(judgeVerdict?.unpaid_risks)
-    ? judgeVerdict.unpaid_risks.filter((x) => String(x || "").trim())
+    ? judgeVerdict.unpaid_risks.filter((x) => {
+        const s = String(x || "").trim();
+        return s.length > 0 && !/^(tidak ada|none|nihil|kosong|-|n\/a)$/i.test(s);
+      })
     : [];
   if (unpaidRisks.length > 0) {
-    addFactor = Math.min(addFactor, 0.5);
+    addFactor = Math.min(addFactor, k.unpaidRiskCut);
     pushLaw(
       "unpaid",
       "8. Paid Risks Only",

@@ -797,7 +797,7 @@ export default function PortfolioTab({
               }
               aria-label="Buka Morning Guard"
             >
-              <ShieldCheck size={13} />
+              <ShieldCheck size={14} />
               {morningAlertCount > 0 && <span className="pf-icon-alert-dot" aria-hidden="true" />}
             </button>
           )}
@@ -813,7 +813,7 @@ export default function PortfolioTab({
               }
               aria-label="Buka IDX AI Trading Desk"
             >
-              <Scale size={13} />
+              <Scale size={14} />
             </button>
           )}
           <button
@@ -821,7 +821,7 @@ export default function PortfolioTab({
             className={`ed-action-link ${soaDrawerOpen ? "active" : ""}`}
             onClick={() => setSoaDrawerOpen((o) => !o)}
           >
-            <FileUp size={13} />
+            <FileUp size={14} />
             <span>Upload SOA</span>
           </button>
         </div>
@@ -980,9 +980,9 @@ export default function PortfolioTab({
                 >
                   <div className="cc-top">
                     {singlePreview.crosscheck.status === "MATCH" ? (
-                      <ShieldCheck size={15} className="text-success" />
+                      <ShieldCheck size={16} className="text-success" />
                     ) : (
-                      <AlertTriangle size={15} className="text-warning" />
+                      <AlertTriangle size={16} className="text-warning" />
                     )}
                     <strong>
                       Crosscheck Saham Bibit vs Stockbit (
@@ -1582,7 +1582,7 @@ export default function PortfolioTab({
           aria-expanded={rulesOpen}
         >
           <div className="accordion-left">
-            <Scale size={15} className="muted-icon" />
+            <Scale size={16} className="muted-icon" />
             <span className="accordion-title">Aturan Trading & Rebalancing</span>
             <span className="muted">
               Top-3: {rules.top3Pct.toFixed(1)}% · Defensif: {rules.defensivePct.toFixed(1)}%
@@ -1728,7 +1728,7 @@ export default function PortfolioTab({
           aria-expanded={behOpen}
         >
           <div className="accordion-left">
-            <Activity size={15} className="muted-icon" />
+            <Activity size={16} className="muted-icon" />
             <span className="accordion-title">Kebiasaan &amp; Disiplin Trading</span>
             <span className="muted num-cell">
               {behavior.totalTrades} order · Fee {formatCompactRp(behavior.totalFees)}
@@ -1779,7 +1779,7 @@ export default function PortfolioTab({
           aria-expanded={attrOpen}
         >
           <div className="accordion-left">
-            <Award size={15} className="muted-icon" />
+            <Award size={16} className="muted-icon" />
             <span className="accordion-title">Atribusi Total Return per Emiten</span>
             <span className="muted">Realized + Unrealized + Dividen</span>
           </div>

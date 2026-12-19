@@ -13,7 +13,7 @@ export default function Toast({ toast }) {
 
   return (
     <div className={`toast toast-${toast.type || "success"}`} role="status">
-      <Icon size={15} />
+      <Icon size={16} />
       <span>{toast.message}</span>
     </div>
   );

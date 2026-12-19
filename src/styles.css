@@ -11400,3 +11400,270 @@ body,
 [data-theme="light"] .rt-avatar.is-zai,      [data-theme="light"] .rt-avatar-sm.is-zai      { color: #6d28d9; }
 [data-theme="light"] .rt-avatar.is-user,     [data-theme="light"] .rt-avatar-sm.is-user     { color: #b45309; }
 [data-theme="light"] .rt-pill.is-user { color: #b45309; }
+
+
+/* ==================== v3.6 VISUAL HARMONY, PROPORTIONAL ICONS & SURFACE POLISH ==================== */
+:root {
+  --ease-ui: cubic-bezier(0.22, 1, 0.36, 1);
+  --surface-border-hover: rgba(255, 255, 255, 0.16);
+  --surface-glow: 0 1px 0 rgba(255, 255, 255, 0.04) inset;
+  --focus-ring: 0 0 0 2px var(--accent-green-soft), 0 0 0 3px var(--accent-green-border);
+}
+
+[data-theme="light"] {
+  --surface-border-hover: rgba(15, 23, 42, 0.16);
+  --surface-glow: 0 1px 0 rgba(255, 255, 255, 0.8) inset;
+}
+
+/* 1. Proportional & Crisp Icon System across the entire app */
+svg.lucide {
+  flex-shrink: 0;
+  vertical-align: middle;
+  stroke-width: 1.85;
+  transition: transform 0.16s var(--ease-ui), color 0.16s ease, opacity 0.16s ease;
+}
+
+.icon-btn {
+  width: 34px;
+  height: 34px;
+  min-width: 34px;
+  min-height: 34px;
+  padding: 0;
+  border-radius: 10px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0;
+  line-height: 1;
+  transition: background-color 0.16s ease, border-color 0.16s ease, color 0.16s ease, transform 0.14s var(--ease-ui);
+}
+
+.icon-btn svg.lucide {
+  width: 16px;
+  height: 16px;
+}
+
+.icon-btn:hover:not(:disabled) {
+  border-color: var(--surface-border-hover);
+  transform: translateY(-0.5px);
+}
+
+.icon-btn:active:not(:disabled) {
+  transform: scale(0.96);
+}
+
+.topbar-actions {
+  gap: 0.42rem;
+}
+
+.topbar-actions .icon-btn {
+  width: 34px;
+  height: 34px;
+  border-radius: 10px;
+}
+
+.ed-nav-item {
+  gap: 0.42rem;
+  font-weight: 600;
+  letter-spacing: -0.005em;
+}
+
+.ed-nav-item svg.lucide {
+  width: 15px;
+  height: 15px;
+}
+
+.utility-menu-btn {
+  gap: 0.62rem;
+  min-height: 38px;
+  border-radius: 9px;
+}
+
+.utility-menu-btn svg.lucide {
+  width: 16px;
+  height: 16px;
+  opacity: 0.9;
+}
+
+.mobile-bottom-dock .dock-item {
+  gap: 0.22rem;
+}
+
+.mobile-bottom-dock .dock-item svg.lucide {
+  width: 18px;
+  height: 18px;
+}
+
+/* 2. Consistent Button Geometry & Tactile Feedback */
+.btn {
+  gap: 0.42rem;
+  border-radius: 10px;
+  font-weight: 600;
+  letter-spacing: -0.005em;
+  transition: background-color 0.16s ease, border-color 0.16s ease, color 0.16s ease, box-shadow 0.16s ease, transform 0.14s var(--ease-ui);
+}
+
+.btn svg.lucide {
+  width: 14px;
+  height: 14px;
+}
+
+.btn-sm {
+  border-radius: 8.5px;
+  min-height: 31px;
+}
+
+.btn-sm svg.lucide {
+  width: 14px;
+  height: 14px;
+}
+
+.btn:active:not(:disabled) {
+  transform: scale(0.985);
+}
+
+.btn-primary:hover:not(:disabled) {
+  box-shadow: 0 4px 16px -4px var(--accent-green-border);
+}
+
+/* Accessible & Clean Focus Rings */
+button:focus-visible,
+a:focus-visible,
+input:focus-visible,
+select:focus-visible,
+textarea:focus-visible {
+  outline: none;
+  box-shadow: var(--focus-ring);
+}
+
+/* 3. Refined Cards, Modals & Glass Surfaces */
+.topbar {
+  background: color-mix(in srgb, var(--bg-elevated) 86%, transparent);
+  backdrop-filter: blur(18px);
+  -webkit-backdrop-filter: blur(18px);
+  box-shadow: 0 1px 0 var(--border);
+}
+
+.card,
+.ed-card,
+.ai-panel,
+.modal-card,
+.pf-beh-card,
+.td-card,
+.td-verdict-card,
+.td-section-card {
+  box-shadow: var(--surface-glow), 0 8px 24px -16px rgba(0, 0, 0, 0.55);
+  transition: border-color 0.18s ease, box-shadow 0.18s ease, background-color 0.18s ease;
+}
+
+[data-theme="light"] .card,
+[data-theme="light"] .ed-card,
+[data-theme="light"] .ai-panel,
+[data-theme="light"] .modal-card,
+[data-theme="light"] .pf-beh-card,
+[data-theme="light"] .td-card {
+  box-shadow: var(--surface-glow), 0 8px 24px -14px rgba(15, 23, 42, 0.08);
+}
+
+.modal-backdrop {
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
+}
+
+/* 4. Inputs, Selects & Table Rhythm */
+input[type="text"],
+input[type="number"],
+input[type="password"],
+input[type="date"],
+input[type="datetime-local"],
+input[type="url"],
+input[type="search"],
+select,
+textarea {
+  border-radius: 9px;
+  transition: border-color 0.16s ease, box-shadow 0.16s ease, background-color 0.16s ease;
+}
+
+input:hover:not(:disabled),
+select:hover:not(:disabled),
+textarea:hover:not(:disabled) {
+  border-color: var(--border-strong);
+}
+
+.data-table th {
+  font-size: 0.7rem;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+  font-weight: 700;
+}
+
+.data-table tbody tr {
+  transition: background-color 0.14s ease;
+}
+
+.data-table tbody tr:hover {
+  background: color-mix(in srgb, var(--bg-subtle) 65%, transparent);
+}
+
+.ed-row {
+  border-radius: 10px;
+  transition: background-color 0.14s ease, opacity 0.14s ease;
+}
+
+.ed-row-chev {
+  width: 14px;
+  height: 14px;
+  opacity: 0.65;
+}
+
+.ed-row:hover .ed-row-chev {
+  opacity: 1;
+  transform: translateX(2px);
+}
+
+.rule-pill {
+  font-weight: 700;
+  letter-spacing: 0.03em;
+  line-height: 1.25;
+}
+
+/* 5. Clean Subtle Scrollbars */
+::-webkit-scrollbar {
+  width: 7px;
+  height: 7px;
+}
+
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+::-webkit-scrollbar-thumb {
+  background: var(--border);
+  border-radius: 999px;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: var(--border-strong);
+}
+
+/* 6. Mobile Touch Comfort & Alignment */
+@media (max-width: 768px) {
+  .icon-btn {
+    width: 32px;
+    height: 32px;
+    min-width: 32px;
+    min-height: 32px;
+    border-radius: 9px;
+  }
+
+  .icon-btn svg.lucide {
+    width: 15px;
+    height: 15px;
+  }
+
+  .mobile-bottom-dock .mobile-dock-inner {
+    backdrop-filter: blur(20px);
+    -webkit-backdrop-filter: blur(20px);
+    box-shadow: 0 12px 32px -6px rgba(0, 0, 0, 0.5);
+  }
+}

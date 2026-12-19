@@ -313,7 +313,7 @@ export default function DailyNetWorthPage({
             }}
             title="Sinkronkan hingga 90 hari (3 bulan) penutupan harga saham Yahoo Finance IDX"
           >
-            <RefreshCw size={13} className={syncing ? "spin" : ""} />
+            <RefreshCw size={14} className={syncing ? "spin" : ""} />
             <span>{syncing ? "Menyinkronkan..." : "Sinkron Harga IDX"}</span>
           </button>
         )}

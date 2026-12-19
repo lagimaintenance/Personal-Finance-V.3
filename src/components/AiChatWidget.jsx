@@ -322,7 +322,7 @@ function ActionConfirmationCard({ action, status, categories, transactions = [],
             disabled={executing || (isDeleteAction && validDeleteCount === 0)}
             onClick={handleConfirm}
           >
-            {isDeleteAction ? <Trash2 size={13} /> : <Check size={13} />}
+            {isDeleteAction ? <Trash2 size={14} /> : <Check size={14} />}
             <span>
               {executing
                 ? "..."
@@ -409,7 +409,7 @@ function CouncilBreakdown({ council }) {
         className="ai-council-toggle"
         onClick={() => setExpanded((v) => !v)}
       >
-        <Users size={11} />
+        <Users size={12} />
         <span>
           {expanded ? "Tutup" : "Lihat"} Debat &amp; Crosscheck ({activeCount} AI
           {peerCrossChecks.some((x) => x.ok) ? " · Round 2 Silang" : ""}
@@ -917,7 +917,7 @@ export default function AiChatWidget({
         >
           <div className="ai-panel-header">
             <div className="ai-header-brand">
-              <Sparkles size={14} className="ai-brand-icon" />
+              <Sparkles size={16} className="ai-brand-icon" />
               <div className="ai-brand-text">
                 <div className="ai-title">AI Wealth Advisor</div>
                 <div className="ai-subtitle" title={activeSubtitle}>
@@ -934,7 +934,7 @@ export default function AiChatWidget({
                 title="Memori Pribadi & DNA Investasi/Belanja"
                 aria-label="Memori & DNA Pribadi"
               >
-                <Brain size={14} />
+                <Brain size={16} />
                 {aiMemory.length > 0 && <span className="ai-mem-badge">{aiMemory.length}</span>}
               </button>
               <button
@@ -944,7 +944,7 @@ export default function AiChatWidget({
                 title="Pengaturan Quad-Brain AI (DeepSeek / NVIDIA / Gemini / Z.ai)"
                 aria-label="Pengaturan Model AI"
               >
-                <Settings size={14} />
+                <Settings size={16} />
               </button>
               {!embedded && (
                 <button
@@ -954,7 +954,7 @@ export default function AiChatWidget({
                   title={expanded ? "Perkecil" : "Perbesar"}
                   aria-label={expanded ? "Perkecil" : "Perbesar"}
                 >
-                  {expanded ? <Minimize2 size={14} /> : <Maximize2 size={14} />}
+                  {expanded ? <Minimize2 size={16} /> : <Maximize2 size={16} />}
                 </button>
               )}
               <button
@@ -964,7 +964,7 @@ export default function AiChatWidget({
                 title="Reset percakapan"
                 aria-label="Reset percakapan"
               >
-                <RotateCcw size={14} />
+                <RotateCcw size={16} />
               </button>
               {!embedded && onSetOpen && (
                 <button
@@ -1024,7 +1024,7 @@ export default function AiChatWidget({
                 onClick={() => handleSelectEngine("council")}
                 title="4 AI berperan sesuai kelebihannya (DeepSeek Quant, NVIDIA Risiko, Gemini Konteks, Z.ai Bahasa) lalu saling crosscheck 3 ronde"
               >
-                <Users size={11} />
+                <Users size={12} />
                 4 AI Debat
               </button>
             </div>
@@ -1235,7 +1235,7 @@ export default function AiChatWidget({
                     : "Sinkron otomatis dengan key IDX Trading Desk di Apps Script."}
                 </span>
                 <button type="submit" disabled={savingCfg || demoMode} className="btn btn-primary btn-sm">
-                  <Check size={13} />
+                  <Check size={14} />
                   <span>{savingCfg ? "..." : demoMode ? "Dikunci (Demo)" : "Simpan"}</span>
                 </button>
               </div>
@@ -1404,7 +1404,7 @@ export default function AiChatWidget({
                     disabled={savingMem || !memText.trim()}
                     className="btn btn-primary btn-sm"
                   >
-                    <Check size={13} />
+                    <Check size={14} />
                   </button>
                 </div>
               </form>
@@ -1486,7 +1486,7 @@ export default function AiChatWidget({
 
             {loading && (
               <div className="ai-typing">
-                <Loader2 size={13} className="spin" />
+                <Loader2 size={14} className="spin" />
                 <span>
                   {engine === "council"
                     ? "Panel 4 AI sedang berdebat & crosscheck poin-per-poin..."
@@ -1535,7 +1535,7 @@ export default function AiChatWidget({
           title="AI Assistant"
           aria-label="AI Assistant"
         >
-          <Sparkles size={17} />
+          <Sparkles size={16} />
         </button>
       )}
     </div>

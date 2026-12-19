@@ -42,7 +42,7 @@ const TARGETS = {
 function parseArgs(argv) {
   const opts = {
     target: "all",
-    description: "Personal Finance v3.5 (Personal Learning Engine)",
+    description: "Personal Finance v3.6 (Balanced Trading Desk + UI Polish)",
     checkOnly: false,
     dryRun: false
   };

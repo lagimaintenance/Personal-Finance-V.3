@@ -150,7 +150,7 @@ export default function Topbar({
               title={`Personal Finance · ${syncStatus}`}
               aria-label="Personal Finance — Ke Ringkasan"
             >
-              <BrandSilhouette size={19} idSuffix="desktop" />
+              <BrandSilhouette size={18} idSuffix="desktop" />
             </button>
             <span className={`pill-status-chip tone-${syncTone}`} title={syncStatus}>
               <span className={`pill-sync-dot tone-${syncTone}`} aria-hidden="true" />
@@ -171,7 +171,7 @@ export default function Topbar({
                     onSelectTab(t.id);
                   }}
                 >
-                  <Icon size={14} />
+                  <Icon size={16} />
                   <span>{t.label}</span>
                 </button>
               );
@@ -187,7 +187,7 @@ export default function Topbar({
               title={`Sinkronkan Data (${syncStatus})`}
               aria-label="Sinkronkan Data"
             >
-              <RefreshCw size={14} className={syncing ? "spin" : ""} />
+              <RefreshCw size={16} className={syncing ? "spin" : ""} />
             </button>
 
             <button
@@ -197,7 +197,7 @@ export default function Topbar({
               title="AI Agent"
               aria-label="AI Agent"
             >
-              <Sparkles size={14} />
+              <Sparkles size={16} />
             </button>
 
             <button
@@ -208,7 +208,7 @@ export default function Topbar({
               aria-label="Menu Utilitas"
               aria-expanded={menuOpen}
             >
-              {menuOpen ? <X size={14} /> : <MoreHorizontal size={15} />}
+              {menuOpen ? <X size={14} /> : <MoreHorizontal size={16} />}
             </button>
           </div>
 
@@ -225,7 +225,7 @@ export default function Topbar({
                 onClick={() => runAction(onOpenBackup)}
                 role="menuitem"
               >
-                <HardDriveDownload size={14} />
+                <HardDriveDownload size={16} />
                 <span>Export &amp; Recap PDF</span>
               </button>
 
@@ -236,7 +236,7 @@ export default function Topbar({
                   onClick={() => runAction(onOpenMorningGuard)}
                   role="menuitem"
                 >
-                  <ShieldAlert size={14} />
+                  <ShieldAlert size={16} />
                   <span>Morning Guard</span>
                   {morningAlertCount > 0 && (
                     <span className="utility-badge is-alert">{morningAlertCount}</span>
@@ -251,7 +251,7 @@ export default function Topbar({
                   onClick={() => runAction(onToggleSound)}
                   role="menuitem"
                 >
-                  {soundEnabled ? <Volume2 size={14} /> : <VolumeX size={14} />}
+                  {soundEnabled ? <Volume2 size={16} /> : <VolumeX size={16} />}
                   <span>Efek Suara</span>
                   <span className="utility-badge">{soundEnabled ? "ON" : "OFF"}</span>
                 </button>
@@ -263,7 +263,7 @@ export default function Topbar({
                 onClick={() => runAction(onToggleTheme)}
                 role="menuitem"
               >
-                {theme === "dark" ? <Sun size={14} /> : <Moon size={14} />}
+                {theme === "dark" ? <Sun size={16} /> : <Moon size={16} />}
                 <span>{theme === "dark" ? "Mode Terang" : "Mode Gelap"}</span>
               </button>
 
@@ -275,7 +275,7 @@ export default function Topbar({
                 onClick={() => runAction(onLogout)}
                 role="menuitem"
               >
-                <LogOut size={14} />
+                <LogOut size={16} />
                 <span>Keluar Sesi</span>
               </button>
             </div>
@@ -334,7 +334,7 @@ export default function Topbar({
                 className="utility-menu-btn"
                 onClick={() => runAction(onOpenBackup)}
               >
-                <HardDriveDownload size={15} />
+                <HardDriveDownload size={16} />
                 <span>Export &amp; Recap PDF</span>
               </button>
 
@@ -344,7 +344,7 @@ export default function Topbar({
                   className="utility-menu-btn"
                   onClick={() => runAction(onOpenMorningGuard)}
                 >
-                  <ShieldAlert size={15} />
+                  <ShieldAlert size={16} />
                   <span>Morning Guard Pagi</span>
                   {morningAlertCount > 0 && (
                     <span className="utility-badge is-alert">{morningAlertCount}</span>
@@ -358,7 +358,7 @@ export default function Topbar({
                   className="utility-menu-btn"
                   onClick={() => runAction(onToggleSound)}
                 >
-                  {soundEnabled ? <Volume2 size={15} /> : <VolumeX size={15} />}
+                  {soundEnabled ? <Volume2 size={16} /> : <VolumeX size={16} />}
                   <span>Efek Suara Taktil</span>
                   <span className="utility-badge">{soundEnabled ? "ON" : "OFF"}</span>
                 </button>
@@ -369,7 +369,7 @@ export default function Topbar({
                 className="utility-menu-btn"
                 onClick={() => runAction(onToggleTheme)}
               >
-                {theme === "dark" ? <Sun size={15} /> : <Moon size={15} />}
+                {theme === "dark" ? <Sun size={16} /> : <Moon size={16} />}
                 <span>{theme === "dark" ? "Mode Terang" : "Mode Gelap"}</span>
               </button>
 
@@ -380,7 +380,7 @@ export default function Topbar({
                 className="utility-menu-btn is-danger"
                 onClick={() => runAction(onLogout)}
               >
-                <LogOut size={15} />
+                <LogOut size={16} />
                 <span>Keluar Sesi</span>
               </button>
             </div>
@@ -407,7 +407,7 @@ export default function Topbar({
                   onSelectTab(t.id);
                 }}
               >
-                <Icon size={17} strokeWidth={isActive ? 2.2 : 1.8} />
+                <Icon size={18} strokeWidth={isActive ? 2.2 : 1.8} />
                 <span>{t.label}</span>
               </button>
             );
@@ -421,7 +421,7 @@ export default function Topbar({
             aria-expanded={menuOpen}
           >
             <span className="dock-menu-icon-wrap">
-              <BrandSilhouette size={17} idSuffix="dock" />
+              <BrandSilhouette size={18} idSuffix="dock" />
               <span className={`pill-sync-dot tone-${syncTone}`} aria-hidden="true" />
             </span>
             <span>Menu</span>

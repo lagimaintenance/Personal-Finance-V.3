@@ -81,7 +81,7 @@ export default function LoginOverlay({
             className="btn btn-primary btn-full"
           >
             <span>{submitting ? "Memverifikasi..." : "Lanjutkan"}</span>
-            <ArrowRight size={15} />
+            <ArrowRight size={16} />
           </button>
 
           {onEnterDemo && (

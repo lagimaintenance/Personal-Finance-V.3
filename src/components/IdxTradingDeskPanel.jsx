@@ -1543,7 +1543,7 @@ export default function IdxTradingDeskPanel({
             }}
             title="Riwayat TRADING_JOURNAL, Auto-Resolve & Kalibrasi Brier"
           >
-            <BookOpen size={13} />
+            <BookOpen size={14} />
             <span>Jurnal{jStats && jStats.total > 0 ? " (" + jStats.total + ")" : ""}</span>
           </button>
 
@@ -1553,7 +1553,7 @@ export default function IdxTradingDeskPanel({
             onClick={() => setCfgOpen((v) => !v)}
             title="Atur Quad-Brain (DeepSeek + NVIDIA + Gemini + Z.ai) & Auto-Fallback"
           >
-            <Settings size={13} />
+            <Settings size={14} />
             <span>Model &amp; API</span>
           </button>
         </div>
@@ -1875,7 +1875,7 @@ export default function IdxTradingDeskPanel({
 
           <div className="btn-row mt-2">
             <button type="submit" className="btn btn-primary btn-sm" disabled={savingCfg}>
-              <Check size={13} />
+              <Check size={14} />
               <span>{savingCfg ? "Menyimpan..." : "Simpan ke Script Properties"}</span>
             </button>
             <button
@@ -1885,7 +1885,7 @@ export default function IdxTradingDeskPanel({
               disabled={testingModels}
               title="Uji koneksi DeepSeek, NVIDIA, Gemini, dan Z.ai sekaligus"
             >
-              <RefreshCw size={13} className={testingModels ? "spin" : ""} />
+              <RefreshCw size={14} className={testingModels ? "spin" : ""} />
               <span>{testingModels ? "Menguji 4 AI..." : "Tes Koneksi 4 AI"}</span>
             </button>
             <span className="muted">
@@ -2128,7 +2128,7 @@ export default function IdxTradingDeskPanel({
               onClick={handleRunPortfolioAudit}
               disabled={loadingParity}
             >
-              <Layers size={13} />
+              <Layers size={14} />
               <span>{loadingParity ? "Menghitung..." : "Audit Seluruh Portofolio"}</span>
             </button>
           </div>
@@ -2418,7 +2418,7 @@ export default function IdxTradingDeskPanel({
                 </button>
               )}
               <button type="submit" className="btn btn-primary btn-sm" disabled={loadingScreener}>
-                <Search size={13} />
+                <Search size={14} />
                 <span>
                   {loadingScreener
                     ? "Memindai..."
@@ -2716,7 +2716,7 @@ export default function IdxTradingDeskPanel({
 
             <div className="btn-row">
               <button type="submit" className="btn btn-primary btn-sm" disabled={running}>
-                <Play size={13} />
+                <Play size={14} />
                 <span>
                   {running
                     ? "Menganalisis..."
@@ -2993,7 +2993,7 @@ export default function IdxTradingDeskPanel({
                     onClick={handleSaveJournal}
                     disabled={savingJournal}
                   >
-                    <BookmarkCheck size={13} />
+                    <BookmarkCheck size={14} />
                     <span>{savingJournal ? "Menyimpan..." : "Simpan Jurnal"}</span>
                   </button>
                 </div>
@@ -3343,7 +3343,7 @@ export default function IdxTradingDeskPanel({
                             )
                           }
                         >
-                          <Copy size={13} />
+                          <Copy size={14} />
                           <span>Salin Order Plan</span>
                         </button>
                       </div>
@@ -3752,7 +3752,7 @@ export default function IdxTradingDeskPanel({
                             handleCopyText(pineCode, "Pine Script v6 disalin ke clipboard.")
                           }
                         >
-                          <Copy size={13} />
+                          <Copy size={14} />
                           <span>Salin</span>
                         </button>
                         <button
@@ -3760,7 +3760,7 @@ export default function IdxTradingDeskPanel({
                           className="btn btn-ghost btn-sm"
                           onClick={handleDownloadPine}
                         >
-                          <Download size={13} />
+                          <Download size={14} />
                           <span>.pine</span>
                         </button>
                       </div>

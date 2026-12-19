@@ -212,8 +212,10 @@ function computeTradingDna({
     .map((g) => ({
       id: g.id,
       title: g.title,
+      severity: g.severity,
       count: g.transactions.length,
       impactRp: Math.round(g.impactRp),
+      latestDate: g.transactions[0]?.dateDisplay || "",
       ruleHint: g.ruleHint
     }));
 
@@ -653,7 +655,14 @@ export function buildCompactPersonalProfileForDesk(dna, aiMemory = []) {
           tier_stats: tr.tierBreakdown.filter((t) => t.trades > 0),
           emiten_edge: tr.edgeTickers.map((e) => e.symbol),
           emiten_anti_edge: tr.antiEdgeTickers.map((e) => e.symbol),
-          kelemahan_historis: tr.negativeBehaviors.map((b) => `${b.title} (${b.count}x)`)
+          kelemahan_historis: tr.negativeBehaviors
+            .filter((b) => !(b.id === "t2_discipline" && b.count <= 1 && b.impactRp < 50_000))
+            .map(
+              (b) =>
+                `${b.title} (${b.count}x, Rp ${Math.round(b.impactRp || 0).toLocaleString("id-ID")}${
+                  b.latestDate ? `, terakhir ${b.latestDate}` : ""
+                })`
+            )
         }
       : null,
     aturan_dan_larangan_pribadi: relevantRules

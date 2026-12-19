@@ -144,3 +144,25 @@ test("Trading DNA detects Disposition Effect, 3-Loss Cool-Off, and builds Desk +
   const chatProfile = buildCompactPersonalProfileForChat(dna, aiMemory);
   assert.equal(chatProfile.memori_dan_aturan_pribadi.length, 2);
 });
+
+
+test("Minor old 1x T+2 penalty is downgraded to WATCH and excluded from Trading Desk kelemahan_historis", () => {
+  const stockTransactions = [
+    { period_str: "Oktober 2026", date_str: "01/10/2026", category: "Beli", description: "Beli saham BBCA — 1,000 lembar @ Rp 10000 (TC Ref: 200001)", amount: 10015000 },
+    { period_str: "Oktober 2026", date_str: "02/10/2026", category: "Denda T+2", description: "Interest (1) late settlement", amount: 12500 },
+    { period_str: "Desember 2026", date_str: "18/12/2026", category: "Jual", description: "Jual saham BBCA — 1,000 lembar @ Rp 10800 (TC Ref: 200002)", amount: 10773000 }
+  ];
+
+  const dna = computePersonalDna({
+    stockTransactions,
+    cashPosition: { saldo_bca: 15000000, cash_rdn: 5000000, tagihan_cc: 1000000 },
+    referenceDate: new Date("2026-12-19T12:00:00+07:00")
+  });
+
+  assert.equal(dna.trading.negativeBehaviors.some((b) => b.id === "t2_discipline"), false);
+  const deskProf = buildCompactPersonalProfileForDesk(dna, []);
+  assert.equal(
+    (deskProf?.trading_dna?.kelemahan_historis || []).some((s) => /T\+2|Denda/i.test(s)),
+    false
+  );
+});

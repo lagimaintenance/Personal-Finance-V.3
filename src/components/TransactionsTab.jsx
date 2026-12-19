@@ -570,7 +570,7 @@ function MobileTransactionItem({
                 onClick={handleSave}
                 disabled={saving}
               >
-                <Check size={13} />
+                <Check size={14} />
                 <span>{saving ? "..." : "Simpan"}</span>
               </button>
             </div>
@@ -933,7 +933,7 @@ export default function TransactionsTab({
   function renderSortIcon(field) {
     if (sortBy === `${field}_desc`) return <ArrowDown size={12} />;
     if (sortBy === `${field}_asc`) return <ArrowUp size={12} />;
-    return <ArrowUpDown size={11} className="muted-icon" />;
+    return <ArrowUpDown size={12} className="muted-icon" />;
   }
 
   function openAddModal() {
@@ -1620,7 +1620,7 @@ export default function TransactionsTab({
                   setWorkspace(w.id);
                 }}
               >
-                <Icon size={15} />
+                <Icon size={16} />
                 {w.alertDot && <span className="btn-dot-danger tx-ws-dot" />}
               </button>
             );
@@ -1629,7 +1629,7 @@ export default function TransactionsTab({
 
         <div className="ed-bar-actions">
           <button type="button" className="ed-primary-pill" onClick={openAddModal}>
-            <Plus size={13} />
+            <Plus size={14} />
             <span>Baru</span>
           </button>
         </div>
@@ -1643,7 +1643,7 @@ export default function TransactionsTab({
               className={`seg-btn ${budgetSubTab === "budget" ? "active" : ""}`}
               onClick={() => setBudgetSubTab("budget")}
             >
-              <SlidersHorizontal size={13} />
+              <SlidersHorizontal size={14} />
               <span>Budget &amp; Master Cap</span>
             </button>
             <button
@@ -1651,7 +1651,7 @@ export default function TransactionsTab({
               className={`seg-btn ${budgetSubTab === "categories" ? "active" : ""}`}
               onClick={() => openBudgetWorkspace("categories")}
             >
-              <Tag size={13} />
+              <Tag size={14} />
               <span>Kategori &amp; Aturan ({categories.length})</span>
             </button>
           </div>
@@ -1810,7 +1810,7 @@ export default function TransactionsTab({
                         onClick={() => onDeleteCategoryRule && onDeleteCategoryRule(r.keyword, r.tx_type)}
                         title="Hapus aturan"
                       >
-                        <Trash2 size={13} />
+                        <Trash2 size={14} />
                       </button>
                     </div>
                   ))}
@@ -1843,7 +1843,7 @@ export default function TransactionsTab({
                 className="btn btn-ghost btn-sm"
                 onClick={openBudgetEditor}
               >
-                <SlidersHorizontal size={13} />
+                <SlidersHorizontal size={14} />
                 <span>Atur</span>
               </button>
             ) : (
@@ -1971,7 +1971,7 @@ export default function TransactionsTab({
                       onClick={() => removeDraftBudget(idx)}
                       title="Hapus"
                     >
-                      <Trash2 size={13} />
+                      <Trash2 size={14} />
                     </button>
                   </div>
                 ))}
@@ -2111,7 +2111,7 @@ export default function TransactionsTab({
 
                   {budgetData.categoryExceedsMaster && (
                     <div className="master-cap-warn">
-                      <AlertTriangle size={13} />
+                      <AlertTriangle size={14} />
                       <span>
                         Total sub-limit kategori ({formatCompactRp(budgetData.totalBudget)}) melebihi
                         plafon {budgetData.spendCapPct}% ({formatCompactRp(budgetData.masterConsumptionCap)}).
@@ -2202,7 +2202,7 @@ export default function TransactionsTab({
                     className="btn btn-primary btn-sm"
                     onClick={openBudgetEditor}
                   >
-                    <SlidersHorizontal size={13} />
+                    <SlidersHorizontal size={14} />
                     <span>Atur Budget &amp; Master Cap</span>
                   </button>
                 </div>
@@ -2282,7 +2282,7 @@ export default function TransactionsTab({
                 onClick={() => setParserMode("regex")}
                 title="Parser Otomatis Presisi (instan untuk e-Statement Rekening BCA & Kartu Kredit BCA)"
               >
-                <Zap size={13} />
+                <Zap size={14} />
                 <span>Auto (PDF)</span>
               </button>
               <button
@@ -2295,7 +2295,7 @@ export default function TransactionsTab({
                     : "Fallback AI Parser untuk format teks non-standar"
                 }
               >
-                <Sparkles size={13} />
+                <Sparkles size={14} />
                 <span>{demoMode ? "AI (Nonaktif)" : "AI"}</span>
               </button>
               </div>
@@ -2347,9 +2347,9 @@ export default function TransactionsTab({
             >
               <div className="cc-top">
                 {parseMeta.reconciliation.matched ? (
-                  <ShieldCheck size={15} className="text-success" />
+                  <ShieldCheck size={16} className="text-success" />
                 ) : (
-                  <AlertTriangle size={15} className="text-warning" />
+                  <AlertTriangle size={16} className="text-warning" />
                 )}
                 <strong>
                   {parseMeta.reconciliation.matched
@@ -2443,7 +2443,7 @@ export default function TransactionsTab({
                           disabled={syncingPdfBal}
                           onClick={handleSyncBalanceFromPdf}
                         >
-                          <Check size={13} />
+                          <Check size={14} />
                           <span>
                             {syncingPdfBal ? "Mengunci..." : `Kunci Anchor CC${parseMeta.reconciliation.billingLabel ? ` (${parseMeta.reconciliation.billingLabel})` : ""}`}
                           </span>
@@ -2470,7 +2470,7 @@ export default function TransactionsTab({
                           disabled={syncingPdfBal}
                           onClick={handleSyncBalanceFromPdf}
                         >
-                          <Check size={13} />
+                          <Check size={14} />
                           <span>
                             {syncingPdfBal ? "Mengunci..." : `Kunci Anchor BCA${parseMeta.reconciliation.statementPeriodLabel ? ` (${parseMeta.reconciliation.statementPeriodLabel})` : ""}`}
                           </span>
