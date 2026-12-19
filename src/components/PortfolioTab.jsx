@@ -13,8 +13,7 @@ import {
   Award,
   Target,
   Activity,
-  Calendar,
-  ArrowUpRight
+  Calendar
 } from "lucide-react";
 import {
   formatRp,
@@ -786,6 +785,37 @@ export default function PortfolioTab({
         </div>
 
         <div className="ed-bar-actions">
+          {onOpenMorningGuard && (
+            <button
+              type="button"
+              className={`ov-hero-hist-btn ${morningAlertCount > 0 ? "is-warn-dot" : ""}`}
+              onClick={() => onOpenMorningGuard()}
+              title={
+                morningAlertCount > 0
+                  ? `Morning Guard: ${morningAlertCount} aksi perlu dicek`
+                  : "Buka Morning Guard"
+              }
+              aria-label="Buka Morning Guard"
+            >
+              <ShieldCheck size={13} />
+              {morningAlertCount > 0 && <span className="pf-icon-alert-dot" aria-hidden="true" />}
+            </button>
+          )}
+          {onOpenDesk && (
+            <button
+              type="button"
+              className={`ov-hero-hist-btn ${deskVerdictBadge ? "has-badge-dot" : ""}`}
+              onClick={() => onOpenDesk()}
+              title={
+                deskVerdictBadge
+                  ? `Buka IDX AI Trading Desk (${deskVerdictBadge.symbol}: ${deskVerdictBadge.verdict})`
+                  : "Buka IDX AI Trading Desk (Meja Diskusi 5 Orang)"
+              }
+              aria-label="Buka IDX AI Trading Desk"
+            >
+              <Scale size={13} />
+            </button>
+          )}
           <button
             type="button"
             className={`ed-action-link ${soaDrawerOpen ? "active" : ""}`}
@@ -1738,66 +1768,6 @@ export default function PortfolioTab({
             </div>
           </div>
         )}
-      </div>
-
-      {/* DEDICATED PAGE LINK: IDX AI TRADING DESK */}
-      <div className="ed-disclosure">
-        <button
-          type="button"
-          className="ed-disclosure-trigger td-entry-trigger"
-          onClick={() => onOpenDesk && onOpenDesk()}
-        >
-          <div className="accordion-left">
-            <Scale size={15} className="td-accent-icon" />
-            <span className="accordion-title">IDX AI Trading Desk</span>
-            <span className="muted">
-              Buka halaman penuh · Meja Diskusi 5 Sisi (4 AI + Kamu)
-            </span>
-          </div>
-          <div className="accordion-right">
-            {onOpenMorningGuard && (
-              <span
-                role="button"
-                tabIndex={0}
-                className={"rule-pill mg-inline-chip " + (morningAlertCount > 0 ? "rule-warn" : "rule-ok")}
-                onClick={(e) => {
-                  e.stopPropagation();
-                  onOpenMorningGuard();
-                }}
-                onKeyDown={(e) => {
-                  if (e.key === "Enter" || e.key === " ") {
-                    e.preventDefault();
-                    e.stopPropagation();
-                    onOpenMorningGuard();
-                  }
-                }}
-                title="Buka Pengingat Jual & Likuiditas Pagi"
-              >
-                {morningAlertCount > 0 ? `Guard: ${morningAlertCount} Aksi` : "Morning Guard"}
-              </span>
-            )}
-            {deskVerdictBadge ? (
-              <span
-                className={
-                  "rule-pill " +
-                  (deskVerdictBadge.verdict === "GO" ||
-                  deskVerdictBadge.verdict === "HOLD" ||
-                  String(deskVerdictBadge.verdict || "").startsWith("ADD")
-                    ? "rule-profit"
-                    : deskVerdictBadge.verdict === "GO SMALLER" ||
-                      deskVerdictBadge.verdict === "TRIM"
-                    ? "rule-warn"
-                    : "rule-danger")
-                }
-              >
-                {deskVerdictBadge.symbol}: {deskVerdictBadge.verdict}
-              </span>
-            ) : (
-              <span className="rule-pill rule-profit">Buka Meja</span>
-            )}
-            <ArrowUpRight size={16} />
-          </div>
-        </button>
       </div>
 
       {/* EXPANDABLE 3: TOTAL RETURN ATTRIBUTION PER TICKER */}

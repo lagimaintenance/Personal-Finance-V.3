@@ -4,11 +4,11 @@ import { formatRpWhole } from "../utils/formatters";
 import { playSoftClick } from "../utils/soundFx";
 
 const SEAT_DEFS = [
-  { id: "deepseek", code: "DS", label: "DeepSeek", shortLabel: "DeepSeek", slot: "tl" },
-  { id: "nvidia", code: "NV", label: "NVIDIA", shortLabel: "NVIDIA", slot: "tr" },
-  { id: "gemini", code: "GM", label: "Gemini", shortLabel: "Gemini", slot: "mr" },
-  { id: "zai", code: "ZA", label: "Z.ai GLM", shortLabel: "Z.ai", slot: "ml" },
-  { id: "user", code: "KAMU", label: "Kamu", shortLabel: "Kamu", slot: "bc" }
+  { id: "deepseek", code: "DS", label: "DeepSeek", shortLabel: "DeepSeek", accent: "#14b8a6" },
+  { id: "zai", code: "ZA", label: "Z.ai GLM", shortLabel: "Z.ai", accent: "#a78bfa" },
+  { id: "nvidia", code: "NV", label: "NVIDIA", shortLabel: "NVIDIA", accent: "#22c55e" },
+  { id: "gemini", code: "GM", label: "Gemini", shortLabel: "Gemini", accent: "#38bdf8" },
+  { id: "user", code: "KAMU", label: "Kamu", shortLabel: "Kamu", accent: "#f59e0b" }
 ];
 
 const SEAT_META = Object.fromEntries(SEAT_DEFS.map((s) => [s.id, s]));
@@ -34,10 +34,56 @@ function getToneClass(raw) {
   return "";
 }
 
+function toneHex(toneClass) {
+  if (toneClass === "is-pos") return "#10b981";
+  if (toneClass === "is-warn") return "#f59e0b";
+  if (toneClass === "is-neg") return "#ef4444";
+  return "";
+}
+
 function kindToIndonesian(kind) {
   if (kind === "thesis") return "Tesis";
   if (kind === "risk") return "Risiko / Batal";
   return "Temuan";
+}
+
+function PersonBadgeSvg({ x, y, code, label, status, tone, selected, onClick }) {
+  const pillText = `${code} · ${status}`;
+  const width = Math.max(88, Math.min(132, pillText.length * 6.9 + 22));
+  const strokeColor = selected ? "#10b981" : toneHex(tone) || "var(--rt-badge-border)";
+  return (
+    <g
+      className={`rt-svg-badge ${selected ? "is-selected" : ""}`}
+      transform={`translate(${x - width / 2}, ${y})`}
+      role="button"
+      tabIndex={0}
+      aria-label={`${label}: ${status}`}
+      onClick={onClick}
+      onKeyDown={(e) => {
+        if (e.key === "Enter" || e.key === " ") {
+          e.preventDefault();
+          onClick();
+        }
+      }}
+    >
+      <rect
+        width={width}
+        height="24"
+        rx="12"
+        className="rt-badge-bg"
+        stroke={strokeColor}
+        strokeWidth={selected ? "2" : "1.2"}
+      />
+      <text
+        x={width / 2}
+        y="16"
+        textAnchor="middle"
+        className={`rt-badge-txt ${tone}`}
+      >
+        {pillText}
+      </text>
+    </g>
+  );
 }
 
 export default function DeskRoundtable({
@@ -45,7 +91,6 @@ export default function DeskRoundtable({
   tvSymbol = "IDX:BBCA",
   analysisMode = "new_trade",
   running = false,
-  stepLabel = "",
   marketData = null,
   plan = null,
   planMeta = null,
@@ -70,7 +115,6 @@ export default function DeskRoundtable({
       (judgeMeta?.crossCheck?.claims && judgeMeta.crossCheck.claims.length > 0)
   );
 
-  // Auto-open live dialogue when a discussion runs or returns results
   useEffect(() => {
     if (running || planMeta?.strategistViews?.length || judgeMeta?.crossCheck?.claims?.length) {
       setDialogueOpen(true);
@@ -93,46 +137,126 @@ export default function DeskRoundtable({
     return m;
   }, [judgeMeta?.judgeViews]);
 
-  const isConfiguredMap = {
-    deepseek: Boolean(cfgState?.deepseekConfigured),
-    nvidia: Boolean(cfgState?.nvidiaConfigured),
-    gemini: Boolean(cfgState?.geminiConfigured),
-    zai: Boolean(cfgState?.zaiConfigured)
-  };
+  const seatStateMap = useMemo(() => {
+    const isCfg = {
+      deepseek: Boolean(cfgState?.deepseekConfigured),
+      nvidia: Boolean(cfgState?.nvidiaConfigured),
+      gemini: Boolean(cfgState?.geminiConfigured),
+      zai: Boolean(cfgState?.zaiConfigured)
+    };
+    const modelNames = {
+      deepseek: cfgState?.deepseekModel || "deepseek-chat",
+      nvidia: cfgState?.nvidiaModel || "nemotron-3-ultra",
+      gemini: cfgState?.geminiModel || "gemini-4-hydrogen",
+      zai: cfgState?.zaiModel || "z-ai/glm-5.3:free"
+    };
 
-  const modelMap = {
-    deepseek: cfgState?.deepseekModel || "deepseek-chat",
-    nvidia: cfgState?.nvidiaModel || "nemotron-3-ultra",
-    gemini: cfgState?.geminiModel || "gemini-4-hydrogen",
-    zai: cfgState?.zaiModel || "z-ai/glm-5.3:free"
-  };
+    const out = {};
+    ["deepseek", "zai", "nvidia", "gemini"].forEach((id) => {
+      const sv = strategistByBrain[id];
+      const jv = judgeByBrain[id];
+      const configured = isCfg[id];
+      let status = configured ? "Siap" : "Off";
+      let tone = "";
+      let speech = configured ? shortModelName(modelNames[id]) : "Key belum diisi";
+      let thinking = false;
+
+      if (running && configured) {
+        if (!marketData) {
+          status = "Tunggu";
+          speech = "Menunggu data pasar...";
+        } else if (!sv) {
+          status = "Riset...";
+          tone = "is-warn";
+          speech = "Menyusun tesis & klaim...";
+          thinking = true;
+        } else if (!jv && sv.ok) {
+          status = "Audit...";
+          tone = "is-warn";
+          speech = sv.plan?.thesis || "Meng-crosscheck poin AI lain...";
+          thinking = true;
+        }
+      }
+
+      if (jv) {
+        if (jv.ok) {
+          status =
+            analysisMode === "audit_position"
+              ? jv.judge?.position_action || jv.judge?.verdict || "HOLD"
+              : jv.judge?.verdict || "NO-GO";
+          tone = getToneClass(status);
+          speech = jv.judge?.avg_down_verdict || jv.judge?.thesis || "Selesai menilai.";
+        } else {
+          status = jv.isBilling ? "402" : jv.isQuota ? "Quota" : "Skip";
+          tone = "is-warn";
+          speech = jv.error || "Dilewati pada ronde ini.";
+        }
+      } else if (sv && !running) {
+        if (sv.ok) {
+          status = String(sv.plan?.direction || "neutral").toUpperCase();
+          tone = getToneClass(status);
+          speech = sv.plan?.thesis || "Klaim ronde 1 siap.";
+        } else {
+          status = sv.isBilling ? "402" : sv.isQuota ? "Quota" : "Skip";
+          tone = "is-warn";
+          speech = sv.error || "Dilewati.";
+        }
+      }
+
+      out[id] = { status, tone, speech, thinking, configured: configured || Boolean(sv || jv) };
+    });
+
+    out.user = {
+      status: existingHolding ? `${existingLots} lot` : "Siap",
+      tone: "is-warn",
+      speech: existingHolding
+        ? `Pegang ${existingLots} lot ${symbol} (Avg ${formatRpWhole(existingHolding.avg_price)}, bobot ${existingWeightPct.toFixed(1)}%) · RDN ${formatRpWhole(cashRdnValue)}`
+        : `Modal ${formatRpWhole(capitalNum)} · Kas RDN tersedia ${formatRpWhole(cashRdnValue)}`,
+      thinking: false,
+      configured: true
+    };
+    return out;
+  }, [
+    cfgState,
+    strategistByBrain,
+    judgeByBrain,
+    running,
+    marketData,
+    analysisMode,
+    existingHolding,
+    existingLots,
+    existingWeightPct,
+    symbol,
+    capitalNum,
+    cashRdnValue
+  ]);
 
   const centerStage = useMemo(() => {
     if (running) {
-      if (!marketData) return { title: "1/3 Data Pasar", sub: "Ambil harga, fundamental & berita...", pulse: true };
-      if (!plan) return { title: "2/3 Riset 4 Meja", sub: "Tiap AI menyusun poin bernomor...", pulse: true };
-      return { title: "3/3 Saling Sanggah", sub: "AI mengaudit klaim meja lain...", pulse: true };
+      if (!marketData) return { title: "1/3 Data Pasar", sub: "Mengambil harga & berita...", tone: "", pulse: true };
+      if (!plan) return { title: "2/3 Riset 4 Meja", sub: "Menyusun klaim bernomor...", tone: "is-warn", pulse: true };
+      return { title: "3/3 Saling Sanggah", sub: "Audit poin antar meja...", tone: "is-warn", pulse: true };
     }
     if (judge && finalVerdict) {
       const counts = judgeMeta?.crossCheck?.counts;
       const sub = counts
         ? `${counts.agreedCount || 0} sepakat · ${counts.correctedCount || 0} koreksi · ${counts.disputedCount || 0} debat`
         : judge.p_win !== undefined
-        ? `Estimasi p_win ${Math.round(Number(judge.p_win) * 100)}%`
-        : "Konsensus selesai";
-      return { title: finalVerdict, sub, pulse: false, isVerdict: true };
+        ? `p_win ${Math.round(Number(judge.p_win) * 100)}%`
+        : "Konsensus final";
+      return { title: finalVerdict, sub, tone: getToneClass(finalVerdict), pulse: false };
     }
     if (plan) {
-      return { title: "Ronde 1 Selesai", sub: "Menunggu voting & audit silang...", pulse: false };
+      return { title: "Ronde 1 Selesai", sub: "Menunggu audit silang...", tone: "is-warn", pulse: false };
     }
     return {
       title: "Meja Siap",
       sub: analysisMode === "audit_position" ? "Mode Audit Posisi" : "4 AI + Kamu",
+      tone: "",
       pulse: false
     };
   }, [running, marketData, plan, judge, finalVerdict, judgeMeta?.crossCheck?.counts, analysisMode]);
 
-  // Build claim list (from crossCheck matrix if Stage 2 complete, else from Stage 1 strategistViews)
   const dialogueClaims = useMemo(() => {
     const ccClaims = judgeMeta?.crossCheck?.claims;
     if (Array.isArray(ccClaims) && ccClaims.length > 0) return ccClaims;
@@ -198,146 +322,350 @@ export default function DeskRoundtable({
     return notes.join(" · ");
   }, [personalProfile]);
 
+  // Spotlight line directly beneath the conference room scene
+  const spotlightSeatId =
+    selectedSeat !== "all"
+      ? selectedSeat
+      : judgeByBrain.deepseek?.ok
+      ? "deepseek"
+      : Object.keys(judgeByBrain).find((k) => judgeByBrain[k]?.ok) ||
+        Object.keys(strategistByBrain).find((k) => strategistByBrain[k]?.ok) ||
+        "user";
+  const spotlightMeta = SEAT_META[spotlightSeatId] || SEAT_META.user;
+  const spotlightInfo = seatStateMap[spotlightSeatId] || seatStateMap.user;
+
   function handleSelectSeat(id) {
     playSoftClick();
     setSelectedSeat((prev) => (prev === id ? "all" : id));
     setDialogueOpen(true);
   }
 
+  const ds = seatStateMap.deepseek;
+  const za = seatStateMap.zai;
+  const nv = seatStateMap.nvidia;
+  const gm = seatStateMap.gemini;
+  const me = seatStateMap.user;
+
   return (
-    <div className="rt-shell" aria-label="Meja Diskusi 5 Sisi Quad-Brain">
-      {/* 5-SEAT PENTAGON ROUNDTABLE */}
-      <div className="rt-stage">
-        {/* CENTER TABLE */}
-        <div
-          className={
-            "rt-table-core " +
-            (centerStage.pulse ? "is-pulsing " : "") +
-            (centerStage.isVerdict ? getToneClass(centerStage.title) : "")
-          }
+    <div className="rt-shell" aria-label="Meja Diskusi 5 Orang (4 AI + Kamu)">
+      {/* 5-PERSON CONFERENCE ROOM SVG SCENE */}
+      <div className="rt-scene-wrap">
+        <svg
+          className="rt-svg"
+          viewBox="0 0 820 392"
+          role="img"
+          aria-label={`Ruang diskusi ${tvSymbol} dengan 4 AI dan kamu duduk mengelilingi meja bundar`}
         >
-          <span className="rt-core-ticker">{tvSymbol}</span>
-          <strong className={"rt-core-status " + (centerStage.isVerdict ? getToneClass(centerStage.title) : "")}>
-            {centerStage.title}
-          </strong>
-          <span className="rt-core-sub">{centerStage.sub}</span>
+          {/* Floor Shadow */}
+          <ellipse cx="410" cy="348" rx="285" ry="18" className="rt-floor-shadow" />
+
+          {/* Wall Whiteboard / Status Display */}
+          <g className="rt-whiteboard">
+            <rect
+              x="246"
+              y="22"
+              width="328"
+              height="140"
+              rx="8"
+              className={`rt-wb-bg ${centerStage.pulse ? "is-pulsing" : ""}`}
+            />
+            <rect x="242" y="159" width="336" height="5" rx="2.5" className="rt-wb-tray" />
+            {centerStage.pulse && (
+              <circle cx="556" cy="40" r="4.5" fill="#10b981" className="rt-svg-pulse-dot" />
+            )}
+            <text x="410" y="50" textAnchor="middle" className="rt-wb-ticker">
+              {tvSymbol}
+            </text>
+            <text x="410" y="88" textAnchor="middle" className={`rt-wb-title ${centerStage.tone}`}>
+              {centerStage.title}
+            </text>
+            <text x="410" y="114" textAnchor="middle" className="rt-wb-sub">
+              {centerStage.sub}
+            </text>
+            {/* Minimal subtle chart sparkline accent inside bottom of whiteboard */}
+            <path
+              d="M326 141 L354 133 L378 138 L406 125 L438 132 L468 122 L494 128"
+              fill="none"
+              className="rt-wb-spark"
+            />
+          </g>
+
+          {/* BACK-LEFT PERSON: Z.AI GLM */}
+          <g
+            className={`rt-person ${selectedSeat === "zai" ? "is-selected" : ""} ${
+              za.thinking ? "is-thinking" : ""
+            } ${!za.configured ? "is-off" : ""}`}
+            role="button"
+            tabIndex={0}
+            aria-label={`Meja Z.ai GLM: ${za.status}`}
+            onClick={() => handleSelectSeat("zai")}
+            onKeyDown={(e) => {
+              if (e.key === "Enter" || e.key === " ") {
+                e.preventDefault();
+                handleSelectSeat("zai");
+              }
+            }}
+          >
+            {/* Chair back */}
+            <rect x="248" y="160" width="70" height="58" rx="12" className="rt-chair-back" />
+            {/* Silhouette torso & hair */}
+            <path
+              d="M286 112 c-19 0-30 14-31 32 -1 12 -5 20 -9 27 8 4 17 5 25 3 l27 -1 c12 -1 19 -12 16 -24 -3 -12 -5 -18 -7 -23 -4 -9 -11 -14 -21 -14z"
+              className="rt-hair"
+            />
+            <circle cx="288" cy="134" r="17" className="rt-skin" />
+            <path d="M273 128 c5 -10 22 -12 31 0 -8 -2 -22 -2 -31 0z" className="rt-hair" />
+            {/* Jacket / shoulders */}
+            <path
+              d="M244 236 c2 -38 18 -64 44 -64 26 0 42 26 45 64z"
+              fill="#6d28d9"
+              className="rt-suit"
+            />
+            <path d="M280 172 l8 24 8 -24z" fill="rgba(255,255,255,0.82)" />
+            {/* Accent lapel ring */}
+            <circle cx="288" cy="172" r="24" fill="none" stroke="#a78bfa" strokeOpacity="0.45" strokeWidth="1.5" strokeDasharray="3 4" className="rt-speak-ring" />
+          </g>
+
+          {/* BACK-RIGHT PERSON: NVIDIA */}
+          <g
+            className={`rt-person ${selectedSeat === "nvidia" ? "is-selected" : ""} ${
+              nv.thinking ? "is-thinking" : ""
+            } ${!nv.configured ? "is-off" : ""}`}
+            role="button"
+            tabIndex={0}
+            aria-label={`Meja NVIDIA: ${nv.status}`}
+            onClick={() => handleSelectSeat("nvidia")}
+            onKeyDown={(e) => {
+              if (e.key === "Enter" || e.key === " ") {
+                e.preventDefault();
+                handleSelectSeat("nvidia");
+              }
+            }}
+          >
+            {/* Chair back */}
+            <rect x="502" y="158" width="72" height="60" rx="12" className="rt-chair-back" />
+            {/* Hair & head */}
+            <circle cx="534" cy="132" r="17.5" className="rt-skin" />
+            <path
+              d="M516 128 c0 -15 11 -22 22 -21 10 1 18 7 16 19 -6 -7 -16 -9 -26 -6 -5 1 -9 4 -12 8z"
+              className="rt-hair"
+            />
+            {/* Jacket / shoulders */}
+            <path
+              d="M488 236 c3 -38 20 -66 47 -66 26 0 43 28 45 66z"
+              fill="#15803d"
+              className="rt-suit"
+            />
+            <path d="M526 170 l9 24 9 -24z" fill="rgba(255,255,255,0.82)" />
+            <circle cx="534" cy="170" r="24" fill="none" stroke="#22c55e" strokeOpacity="0.45" strokeWidth="1.5" strokeDasharray="3 4" className="rt-speak-ring" />
+          </g>
+
+          {/* ROUND CONFERENCE TABLE */}
+          <g className="rt-table">
+            {/* Pedestal leg & base */}
+            <rect x="398" y="256" width="24" height="72" rx="4" className="rt-table-leg" />
+            <path d="M410 320 L318 340 L328 346 L410 330 L492 346 L502 340 Z" className="rt-table-leg" />
+            {/* Tabletop underside & rim */}
+            <ellipse cx="410" cy="249" rx="212" ry="30" className="rt-table-rim" />
+            <ellipse cx="410" cy="242" rx="212" ry="28" className="rt-table-top" />
+            {/* Papers & Laptops on table */}
+            <polygon points="315,244 366,244 374,254 322,254" className="rt-paper" />
+            <polygon points="392,237 444,237 450,247 398,247" className="rt-paper-alt" />
+            {/* Laptop in front of NVIDIA */}
+            <polygon points="484,236 534,236 527,204 477,204" className="rt-laptop" />
+            <polygon points="468,244 522,244 534,236 484,236" className="rt-table-leg" />
+            {/* Small sleek tablet/folder near Z.ai */}
+            <polygon points="274,238 318,238 310,224 268,224" className="rt-laptop-dark" />
+          </g>
+
+          {/* FOREGROUND-LEFT PERSON: DEEPSEEK */}
+          <g
+            className={`rt-person ${selectedSeat === "deepseek" ? "is-selected" : ""} ${
+              ds.thinking ? "is-thinking" : ""
+            } ${!ds.configured ? "is-off" : ""}`}
+            role="button"
+            tabIndex={0}
+            aria-label={`Meja DeepSeek: ${ds.status}`}
+            onClick={() => handleSelectSeat("deepseek")}
+            onKeyDown={(e) => {
+              if (e.key === "Enter" || e.key === " ") {
+                e.preventDefault();
+                handleSelectSeat("deepseek");
+              }
+            }}
+          >
+            {/* Office Chair */}
+            <path d="M126 324 L84 344 L94 349 L136 334 L178 349 L188 344 L146 324 Z" className="rt-chair-base" />
+            <rect x="132" y="294" width="12" height="32" rx="3" className="rt-chair-base" />
+            <circle cx="88" cy="348" r="4" className="rt-hair" />
+            <circle cx="184" cy="348" r="4" className="rt-hair" />
+            <path
+              d="M78 192 c-4 -10 10 -12 18 4 l24 80 c4 12 12 16 26 16 l46 0 c12 0 12 14 -2 14 l-60 0 c-16 0 -24 -8 -28 -24z"
+              className="rt-chair-shell"
+            />
+            {/* Legs & shoes */}
+            <path
+              d="M126 286 l76 0 c14 0 22 8 28 24 l14 34 -18 4 -18 -40 -66 0 c-14 0 -18 -10 -16 -22z"
+              className="rt-pants-dark"
+            />
+            <path d="M222 344 l28 0 c6 0 7 9 -2 9 l-28 0z" className="rt-shoe" />
+            {/* Head & hair facing right */}
+            <circle cx="152" cy="144" r="19" className="rt-skin" />
+            <path
+              d="M132 143 c-2 -20 12 -30 28 -28 11 1 17 8 15 16 -8 -2 -14 0 -20 4 -6 4 -7 12 -9 18 -7 -1 -12 -5 -14 -10z"
+              className="rt-hair"
+            />
+            {/* Jacket torso & arm on table */}
+            <path
+              d="M114 268 c2 -48 16 -84 44 -84 22 0 36 16 42 42 l48 6 c8 1 9 14 -1 16 l-58 4 c-8 10 -24 22 -44 22 -20 0 -31 -4 -31 -6z"
+              fill="#0f766e"
+              className="rt-suit"
+            />
+            <path d="M242 232 l20 3 c6 1 6 10 -2 10 l-20 -1z" className="rt-skin" />
+            <circle cx="152" cy="144" r="26" fill="none" stroke="#14b8a6" strokeOpacity="0.45" strokeWidth="1.5" strokeDasharray="3 4" className="rt-speak-ring" />
+          </g>
+
+          {/* FOREGROUND-RIGHT PERSON: GEMINI */}
+          <g
+            className={`rt-person ${selectedSeat === "gemini" ? "is-selected" : ""} ${
+              gm.thinking ? "is-thinking" : ""
+            } ${!gm.configured ? "is-off" : ""}`}
+            role="button"
+            tabIndex={0}
+            aria-label={`Meja Gemini: ${gm.status}`}
+            onClick={() => handleSelectSeat("gemini")}
+            onKeyDown={(e) => {
+              if (e.key === "Enter" || e.key === " ") {
+                e.preventDefault();
+                handleSelectSeat("gemini");
+              }
+            }}
+          >
+            {/* Office Chair (mirrored) */}
+            <path d="M684 324 L642 344 L652 349 L694 334 L736 349 L746 344 L704 324 Z" className="rt-chair-base" />
+            <rect x="688" y="294" width="12" height="32" rx="3" className="rt-chair-base" />
+            <circle cx="646" cy="348" r="4" className="rt-hair" />
+            <circle cx="742" cy="348" r="4" className="rt-hair" />
+            <path
+              d="M744 192 c4 -10 -10 -12 -18 4 l-24 80 c-4 12 -12 16 -26 16 l-46 0 c-12 0 -12 14 2 14 l60 0 c16 0 24 -8 28 -24z"
+              className="rt-chair-shell"
+            />
+            {/* Legs & shoes */}
+            <path
+              d="M694 286 l-76 0 c-14 0 -22 8 -28 24 l-14 34 18 4 18 -40 66 0 c14 0 18 -10 16 -22z"
+              className="rt-pants-slate"
+            />
+            <path d="M598 344 l-28 0 c-6 0 -7 9 2 9 l28 0z" className="rt-shoe" />
+            {/* Head & hair facing left */}
+            <circle cx="668" cy="144" r="19" className="rt-skin" />
+            <path
+              d="M688 143 c2 -20 -12 -30 -28 -28 -11 1 -17 8 -15 16 8 -2 14 0 20 4 6 4 7 12 9 18 7 -1 12 -5 14 -10z"
+              className="rt-hair"
+            />
+            {/* Jacket torso & arm on table */}
+            <path
+              d="M706 268 c-2 -48 -16 -84 -44 -84 -22 0 -36 16 -42 42 l-48 6 c-8 1 -9 14 1 16 l58 4 c8 10 24 22 44 22 20 0 31 -4 31 -6z"
+              fill="#0369a1"
+              className="rt-suit"
+            />
+            <path d="M578 232 l-20 3 c-6 1 -6 10 2 10 l20 -1z" className="rt-skin" />
+            <circle cx="668" cy="144" r="26" fill="none" stroke="#38bdf8" strokeOpacity="0.45" strokeWidth="1.5" strokeDasharray="3 4" className="rt-speak-ring" />
+          </g>
+
+          {/* FRONT-CENTER PERSON: KAMU (BACK-VIEW EXECUTIVE SEAT) */}
+          <g
+            className={`rt-person rt-person-user ${selectedSeat === "user" ? "is-selected" : ""}`}
+            role="button"
+            tabIndex={0}
+            aria-label="Meja Kamu"
+            onClick={() => handleSelectSeat("user")}
+            onKeyDown={(e) => {
+              if (e.key === "Enter" || e.key === " ") {
+                e.preventDefault();
+                handleSelectSeat("user");
+              }
+            }}
+          >
+            {/* Swivel base */}
+            <rect x="404" y="330" width="12" height="22" rx="3" className="rt-chair-base" />
+            <path d="M410 344 L366 355 L372 360 L410 350 L448 360 L454 355 Z" className="rt-chair-base" />
+            {/* Silhouette shoulders seen from behind leaning toward table */}
+            <path
+              d="M366 300 c2 -26 18 -42 44 -42 26 0 42 16 44 42z"
+              fill="#b45309"
+              className="rt-suit"
+            />
+            {/* Head (back silhouette) */}
+            <circle cx="410" cy="240" r="18" className="rt-hair" />
+            {/* Chair backrest */}
+            <rect x="369" y="274" width="82" height="60" rx="14" className="rt-chair-user" />
+            <text x="410" y="309" textAnchor="middle" className="rt-chair-user-lbl">
+              KAMU
+            </text>
+          </g>
+
+          {/* FLOATING LIVE STATUS BADGES FOR ALL 5 SEATS */}
+          <PersonBadgeSvg
+            x={146}
+            y={82}
+            code="DS"
+            label="DeepSeek"
+            status={ds.status}
+            tone={ds.tone}
+            selected={selectedSeat === "deepseek"}
+            onClick={() => handleSelectSeat("deepseek")}
+          />
+          <PersonBadgeSvg
+            x={216}
+            y={42}
+            code="ZA"
+            label="Z.ai GLM"
+            status={za.status}
+            tone={za.tone}
+            selected={selectedSeat === "zai"}
+            onClick={() => handleSelectSeat("zai")}
+          />
+          <PersonBadgeSvg
+            x={604}
+            y={42}
+            code="NV"
+            label="NVIDIA"
+            status={nv.status}
+            tone={nv.tone}
+            selected={selectedSeat === "nvidia"}
+            onClick={() => handleSelectSeat("nvidia")}
+          />
+          <PersonBadgeSvg
+            x={674}
+            y={82}
+            code="GM"
+            label="Gemini"
+            status={gm.status}
+            tone={gm.tone}
+            selected={selectedSeat === "gemini"}
+            onClick={() => handleSelectSeat("gemini")}
+          />
+          <PersonBadgeSvg
+            x={410}
+            y={364}
+            code="KAMU"
+            label="Kamu"
+            status={me.status}
+            tone="is-warn"
+            selected={selectedSeat === "user"}
+            onClick={() => handleSelectSeat("user")}
+          />
+        </svg>
+      </div>
+
+      {/* COMPACT MOBILE-FRIENDLY SEAT CHIPS + LIVE SPOTLIGHT QUOTE */}
+      <div className="rt-spotlight">
+        <div className="rt-spotlight-head">
+          <span className={`rt-avatar-sm is-${spotlightMeta.id}`}>{spotlightMeta.code}</span>
+          <strong>{spotlightMeta.label}</strong>
+          <span className={`rt-pill ${spotlightInfo.tone}`}>{spotlightInfo.status}</span>
+          <span className="rt-spotlight-quote muted">{spotlightInfo.speech}</span>
         </div>
-
-        {/* 5 SEAT CARDS */}
-        {SEAT_DEFS.map((seat) => {
-          const isSelected = selectedSeat === seat.id;
-          if (seat.id === "user") {
-            return (
-              <button
-                key={seat.id}
-                type="button"
-                className={`rt-seat rt-seat-${seat.slot} rt-seat-user ${isSelected ? "is-selected" : ""}`}
-                onClick={() => handleSelectSeat("user")}
-                title="Lihat konteks & posisi kamu di meja diskusi"
-              >
-                <div className="rt-seat-head">
-                  <span className="rt-avatar is-user">
-                    <User size={12} />
-                  </span>
-                  <div className="rt-seat-meta">
-                    <strong>Kamu</strong>
-                    <span className="muted">
-                      {existingHolding ? `${existingLots} lot · ${existingWeightPct.toFixed(0)}%` : "Investor"}
-                    </span>
-                  </div>
-                  <span className="rt-pill is-user">
-                    {existingHolding ? "Audit" : "Rencana"}
-                  </span>
-                </div>
-                <p className="rt-bubble-line">
-                  Kas RDN <strong>{formatRpWhole(cashRdnValue)}</strong>
-                  {existingHolding
-                    ? ` · Avg ${formatRpWhole(existingHolding.avg_price)} (${
-                        Number(existingHolding.unrealized_pct) >= 0 ? "+" : ""
-                      }${Number(existingHolding.unrealized_pct || 0).toFixed(1)}%)`
-                    : ` · Ekuitas ${formatRpWhole(capitalNum)}`}
-                </p>
-              </button>
-            );
-          }
-
-          const sv = strategistByBrain[seat.id];
-          const jv = judgeByBrain[seat.id];
-          const configured = isConfiguredMap[seat.id];
-          let pillText = configured ? "Siap" : "Off";
-          let pillTone = configured ? "" : "is-muted";
-          let speech = configured
-            ? shortModelName(modelMap[seat.id])
-            : "API Key belum diisi";
-          let isThinking = false;
-
-          if (running && configured) {
-            if (!marketData) {
-              pillText = "Tunggu";
-              speech = "Menunggu data pasar...";
-            } else if (!sv) {
-              pillText = "Riset...";
-              pillTone = "is-warn";
-              speech = "Menyusun tesis & klaim...";
-              isThinking = true;
-            } else if (!jv && sv.ok) {
-              pillText = "Audit...";
-              pillTone = "is-warn";
-              speech = sv.plan?.thesis || "Meng-crosscheck poin AI lain...";
-              isThinking = true;
-            }
-          }
-
-          if (jv) {
-            if (jv.ok) {
-              pillText =
-                analysisMode === "audit_position"
-                  ? jv.judge?.position_action || jv.judge?.verdict || "HOLD"
-                  : jv.judge?.verdict || "NO-GO";
-              pillTone = getToneClass(pillText);
-              speech = jv.judge?.avg_down_verdict || jv.judge?.thesis || "Selesai menilai.";
-            } else {
-              pillText = jv.isBilling ? "402" : jv.isQuota ? "Quota" : "Skip";
-              pillTone = "is-warn";
-              speech = jv.error || "Dilewati pada ronde ini.";
-            }
-          } else if (sv && !running) {
-            if (sv.ok) {
-              pillText = String(sv.plan?.direction || "neutral").toUpperCase();
-              pillTone = getToneClass(pillText);
-              speech = sv.plan?.thesis || "Klaim ronde 1 siap.";
-            } else {
-              pillText = sv.isBilling ? "402" : sv.isQuota ? "Quota" : "Skip";
-              pillTone = "is-warn";
-              speech = sv.error || "Dilewati.";
-            }
-          }
-
-          return (
-            <button
-              key={seat.id}
-              type="button"
-              className={`rt-seat rt-seat-${seat.slot} rt-brand-${seat.id} ${isSelected ? "is-selected" : ""} ${
-                isThinking ? "is-thinking" : ""
-              } ${!configured && !sv && !jv ? "is-off" : ""}`}
-              onClick={() => handleSelectSeat(seat.id)}
-              title={`Klik untuk filter ucapan ${seat.label}`}
-            >
-              <div className="rt-seat-head">
-                <span className={`rt-avatar is-${seat.id}`}>{seat.code}</span>
-                <div className="rt-seat-meta">
-                  <strong>{seat.label}</strong>
-                  <span className="muted">
-                    {shortModelName(jv?.model || sv?.model || modelMap[seat.id])}
-                    {jv?.ok && jv.judge?.revised_stance === "UBAH" ? " · Revisi" : ""}
-                  </span>
-                </div>
-                <span className={`rt-pill ${pillTone}`}>{pillText}</span>
-              </div>
-              <p className="rt-bubble-line">{speech}</p>
-            </button>
-          );
-        })}
       </div>
 
       {/* CONVERSATIONAL SPEECH-BUBBLE TRANSCRIPT */}
@@ -349,7 +677,7 @@ export default function DeskRoundtable({
             <span className="muted">
               {dialogueClaims.length > 0
                 ? `${dialogueClaims.length} poin dibahas`
-                : "Klik meja mana pun untuk fokus"}
+                : "Klik figur di meja untuk fokus"}
             </span>
           </div>
           <button
@@ -385,7 +713,6 @@ export default function DeskRoundtable({
             </div>
 
             <div className="rt-feed">
-              {/* KAMU'S OPENING STATEMENT */}
               {(selectedSeat === "all" || selectedSeat === "user") && (
                 <div className="rt-msg is-user">
                   <div className="rt-msg-head">
@@ -402,15 +729,13 @@ export default function DeskRoundtable({
                 </div>
               )}
 
-              {/* EMPTY / WAITING STATE */}
               {!hasAnyDiscussion && selectedSeat !== "user" && (
                 <div className="rt-empty muted">
-                  Klik <strong>Jalankan Analisis</strong> atau <strong>Audit Posisi</strong> di atas.
-                  Keempat AI akan membuka pendapatnya masing-masing lalu saling menyanggah poin AI lain langsung di sini.
+                  Klik <strong>Jalankan Analisis</strong> atau <strong>Audit Posisi</strong>. Keempat AI
+                  akan membuka pendapatnya dari kursi masing-masing lalu saling menyanggah poin AI lain.
                 </div>
               )}
 
-              {/* STAGE 1 CLAIMS + STAGE 2 THREADED CROSS-CHECK REPLIES */}
               {filteredClaims.map((cl) => {
                 const speakerMeta = SEAT_META[cl.brain] || { code: "AI", id: cl.brain, label: cl.label };
                 const statusTone = getToneClass(cl.status);
@@ -464,7 +789,6 @@ export default function DeskRoundtable({
                 );
               })}
 
-              {/* FALLBACK: IF DUAL-BRAIN / JUDGE VIEWS WITHOUT CLAIM CATALOG */}
               {!filteredClaims.length &&
                 selectedSeat !== "user" &&
                 Array.isArray(judgeMeta?.judgeViews) &&
@@ -495,7 +819,6 @@ export default function DeskRoundtable({
                     );
                   })}
 
-              {/* STANCE REVISIONS & BLIND SPOTS */}
               {stanceRevisions.length > 0 && selectedSeat !== "user" && (
                 <div className="rt-summary-strip">
                   <strong>Keputusan Sikap Setelah Cross-Check</strong>
