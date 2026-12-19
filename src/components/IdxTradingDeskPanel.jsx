@@ -16,6 +16,15 @@ import {
 } from "lucide-react";
 import { formatRpWhole } from "../utils/formatters";
 import DeskRoundtable from "./DeskRoundtable";
+import { IDX_EDGE_WORKER_URL } from "../config";
+import {
+  checkEdgeProxyHealth,
+  callEdgeBrain,
+  buildStrategistPromptAndSchema,
+  buildStrategistView,
+  buildJudgePromptAndSchema,
+  aggregateJudgeViewsLocal
+} from "../utils/tradingDeskEdge";
 import {
   normalizeIdxTicker,
   computeIdxSizing,
@@ -116,6 +125,7 @@ function shortModelLabel(modelStr = "") {
 
 export default function IdxTradingDeskPanel({
   demoMode = false,
+  apiPassword = "",
   stockHoldings = [],
   latestPeriodLabel = "",
   defensiveAset = 0,
@@ -246,6 +256,7 @@ export default function IdxTradingDeskPanel({
   const [savingCfg, setSavingCfg] = useState(false);
   const [testingModels, setTestingModels] = useState(false);
   const [testResults, setTestResults] = useState(null);
+  const [edgeHealth, setEdgeHealth] = useState(null);
 
   // Journal Drawer + Auto-Resolve (score.py)
   const [journalOpen, setJournalOpen] = useState(false);
@@ -295,12 +306,14 @@ export default function IdxTradingDeskPanel({
     if (demoMode || !onRunDeskAction) return;
     setLoadingJournal(true);
     try {
-      const [cRes, jRes] = await Promise.all([
+      const [cRes, jRes, eHealth] = await Promise.all([
         onRunDeskAction({ action: "td_get_config" }),
-        onRunDeskAction({ action: "td_get_journal" })
+        onRunDeskAction({ action: "td_get_journal" }),
+        checkEdgeProxyHealth(IDX_EDGE_WORKER_URL)
       ]);
       if (cRes?.data) hydrateConfigFields(cRes.data);
       if (jRes?.data) setJournalData(jRes.data);
+      if (eHealth) setEdgeHealth(eHealth);
     } catch (err) {
       if (!silent && showToast) {
         showToast(err.message || "Gagal memuat status IDX Desk.", "error");
@@ -639,7 +652,7 @@ export default function IdxTradingDeskPanel({
             const launch = () => {
               if (done) return;
               Promise.resolve()
-                .then(() => onRunDeskAction(makePayload(brain)))
+                .then(() => makePayload(brain))
                 .then((res) => ({ ok: true, res }))
                 .catch((err) => ({ ok: false, err }))
                 .then((outcome) => {
@@ -736,7 +749,11 @@ export default function IdxTradingDeskPanel({
       };
 
       const isPanelMode = cfgMode === "quad" || cfgMode === "triple";
+      const liveEdge = edgeHealth || (demoMode ? null : await checkEdgeProxyHealth(IDX_EDGE_WORKER_URL));
+      if (!edgeHealth && liveEdge) setEdgeHealth(liveEdge);
+      const edgeReady = Boolean(!demoMode && apiPassword && liveEdge?.ok && liveEdge?.authConfigured);
       const configuredBrains = BRAIN_ORDER.filter((id) => {
+        if (edgeReady && liveEdge?.configured?.[id]) return true;
         if (id === "gemini") return Boolean(cfgState?.geminiConfigured);
         if (id === "deepseek") return Boolean(cfgState?.deepseekConfigured);
         if (id === "nvidia") return Boolean(cfgState?.nvidiaConfigured);
@@ -745,9 +762,71 @@ export default function IdxTradingDeskPanel({
       });
       const useFastParallel = isPanelMode && configuredBrains.length >= 2;
 
+      const runEdgeOrGasBrain = async (stage, brain, gasPayload) => {
+        if (edgeReady && liveEdge?.configured?.[brain]) {
+          try {
+            const built =
+              stage === "strategist"
+                ? buildStrategistPromptAndSchema({
+                    symbol: activeSym.base,
+                    marketData: mData,
+                    analysisMode: activeMode,
+                    existingPosition: activeMode === "audit_position" ? existingPosPayload : null,
+                    portfolioContext: portfolioContextPayload,
+                    personalProfile
+                  })
+                : buildJudgePromptAndSchema({
+                    symbol: activeSym.base,
+                    marketData: mData,
+                    plan: gasPayload.plan,
+                    strategistViews: gasPayload.strategistViews,
+                    capital: activeCap,
+                    analysisMode: activeMode,
+                    existingPosition: activeMode === "audit_position" ? existingPosPayload : null,
+                    portfolioContext: portfolioContextPayload,
+                    personalProfile,
+                    brainId: brain
+                  });
+            const edgeRes = await callEdgeBrain({
+              workerUrl: IDX_EDGE_WORKER_URL,
+              password: apiPassword,
+              brain,
+              prompt: built.prompt,
+              schema: built.schema,
+              temperature: stage === "strategist" ? 0.3 : 0.2
+            });
+            return {
+              data:
+                stage === "strategist"
+                  ? { strategistViews: [buildStrategistView(edgeRes)] }
+                  : {
+                      judgeViews: [
+                        {
+                          brain: edgeRes.brain,
+                          label: edgeRes.label,
+                          model: edgeRes.model,
+                          ok: true,
+                          latencyMs: edgeRes.latencyMs || 0,
+                          isQuota: false,
+                          isBilling: false,
+                          error: "",
+                          judge: edgeRes.data
+                        }
+                      ]
+                    }
+            };
+          } catch (edgeErr) {
+            if (!edgeErr?.edgeFallback && !/Failed to fetch|NetworkError|abort/i.test(String(edgeErr?.message || ""))) {
+              throw edgeErr;
+            }
+          }
+        }
+        return onRunDeskAction({ ...gasPayload, onlyBrain: brain });
+      };
+
       setStepLabel(
         useFastParallel
-          ? `2/3 Menjalankan ${configuredBrains.length} AI paralel (cepat lanjut begitu 2 siap)...`
+          ? `2/3 Menjalankan ${configuredBrains.length} AI paralel${edgeReady ? " via Edge Proxy" : ""} (cepat lanjut begitu 2 siap)...`
           : isPanelMode
           ? activeMode === "audit_position"
             ? "2/3 Dewan Strategist (4 AI) mengaudit posisi..."
@@ -793,7 +872,7 @@ export default function IdxTradingDeskPanel({
 
         const rawStratEntries = await runFastQuorumBrains(
           configuredBrains,
-          (brain) => ({ ...stratBasePayload, onlyBrain: brain }),
+          (brain) => runEdgeOrGasBrain("strategist", brain, stratBasePayload),
           (partial) => {
             const views = partial.map(toStratView);
             const okLabels = views.filter((v) => v.ok).map((v) => v.label);
@@ -988,7 +1067,7 @@ export default function IdxTradingDeskPanel({
 
           const rawJudgeEntries = await runFastQuorumBrains(
             judgeBrains,
-            (brain) => ({ ...judgePayload, onlyBrain: brain }),
+            (brain) => runEdgeOrGasBrain("judge", brain, judgePayload),
             (partial) => {
               const views = partial.map(toJudgeView);
               const okLabels = views.filter((v) => v.ok).map((v) => v.label);
@@ -1018,16 +1097,18 @@ export default function IdxTradingDeskPanel({
           if (okCount === 0) {
             throw new Error("Semua agen Komite AI gagal atau terlalu lambat.");
           }
-          jRes = await runDeskStageWithRetry(
-            {
-              action: "td_aggregate_panel",
-              analysisMode: activeMode,
-              marketMetrics: mData.metrics,
-              strategistViews,
-              judgeViews: collectedJudgeViews
-            },
-            "3/3 Menggabungkan hasil cross-check..."
-          );
+          const isAuditRun =
+            activeMode === "audit_position" &&
+            existingPosPayload &&
+            Number(existingPosPayload.shares) > 0;
+          jRes = {
+            data: aggregateJudgeViewsLocal(
+              collectedJudgeViews,
+              isAuditRun,
+              mData.metrics,
+              strategistViews
+            )
+          };
         } else {
           try {
             jRes = await onRunDeskAction(judgePayload);
@@ -1484,6 +1565,20 @@ export default function IdxTradingDeskPanel({
           <div className="card-header">
             <h3>Pengaturan Quad-Brain (DeepSeek + NVIDIA + Gemini + Z.ai)</h3>
             <div className="btn-row">
+              <span
+                className={
+                  "rule-pill " +
+                  (edgeHealth?.ok && edgeHealth?.authConfigured && edgeHealth?.activeBrainCount > 0
+                    ? "rule-profit"
+                    : "rule-warn")
+                }
+                title={IDX_EDGE_WORKER_URL}
+              >
+                Edge Proxy:{" "}
+                {edgeHealth?.ok && edgeHealth?.authConfigured && edgeHealth?.activeBrainCount > 0
+                  ? `Aktif (${edgeHealth.activeBrainCount} AI)`
+                  : "Menunggu Secret (via GAS)"}
+              </span>
               <span
                 className={
                   "rule-pill " + (cfgState.deepseekConfigured ? "rule-profit" : "rule-warn")

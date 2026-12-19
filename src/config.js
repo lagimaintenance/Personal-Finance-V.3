@@ -69,6 +69,8 @@ export const DEFAULT_SHEETS_CONFIG = {
   AUTO_PASSWORD: ""
 };
 
+export const IDX_EDGE_WORKER_URL = "https://pf-idx-ai-proxy.pf-desk-proxy.workers.dev";
+
 export const STORAGE_KEYS = {
   API_URL: "pf_rifqi_api_url_v1",
   PASSWORD: "pf_rifqi_password_v1",

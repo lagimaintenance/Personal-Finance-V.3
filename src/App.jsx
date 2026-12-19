@@ -1801,6 +1801,7 @@ export default function App() {
 
                 <IdxTradingDeskPanel
                   demoMode={demoMode}
+                  apiPassword={demoMode ? "" : creds.password}
                   stockHoldings={deskPortfolioInfo?.stockHoldings || []}
                   latestPeriodLabel={deskPortfolioInfo?.latestPeriodLabel || ""}
                   defensiveAset={deskPortfolioInfo?.defensiveAset || 0}

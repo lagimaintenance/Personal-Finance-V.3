@@ -29,6 +29,11 @@ import { buildMonthlyRecapData, downloadMonthlyRecapPdf } from "./monthlyRecapPd
 import { buildDemoDataset } from "./demoDataset.js";
 import { computeDailyNetWorthSeries } from "./dailyNetWorth.js";
 import {
+  buildStrategistPromptAndSchema,
+  buildJudgePromptAndSchema,
+  aggregateJudgeViewsLocal
+} from "./tradingDeskEdge.js";
+import {
   kirimPesanKeAgen,
   parseBcaStatementWithAI,
   parseInvestmentSoaWithAI
@@ -1153,4 +1158,66 @@ test("TradingDesk Quad-Brain cross-check excludes self claims, builds SEPAKAT/DI
   assert.equal(aggFast.data.activeBrains.length, 1);
   assert.equal(aggFast.data.skippedBrains.length, 1);
   assert.equal(aggFast.data.crossCheck.counts.correctedCount, 1);
+
+  // Verify Edge Proxy prompt builders & local aggregator mirror backend cross-check rules
+  const edgeStrat = buildStrategistPromptAndSchema({
+    symbol: "BBCA",
+    marketData: { companyName: "Bank Central Asia", metrics: { date: "2026-12-18", last_close: 9000 } }
+  });
+  assert.match(edgeStrat.prompt, /IDX:BBCA/);
+  const edgeJudge = buildJudgePromptAndSchema({
+    symbol: "BBCA",
+    marketData: { metrics: { date: "2026-12-18", last_close: 9000, atr14: 180 } },
+    strategistViews: views,
+    brainId: "zai"
+  });
+  assert.match(edgeJudge.prompt, /\[DS-T\]/);
+  assert.doesNotMatch(edgeJudge.prompt, /\[ZA-T\]/);
+  const localAgg = aggregateJudgeViewsLocal(
+    [
+      {
+        brain: "deepseek",
+        label: "DeepSeek",
+        model: "deepseek-chat",
+        ok: true,
+        latencyMs: 1200,
+        judge: {
+          verdict: "GO",
+          decision: "long",
+          p_win: 0.64,
+          entry: 9000,
+          stop: 8600,
+          target: 9800,
+          peer_reviews: [
+            { target_id: "ZA-T", verdict: "KOREKSI", note: "Momentum kuat" },
+            { target_id: "DS-T", verdict: "BANTAH", note: "Self review ignored" }
+          ]
+        }
+      },
+      {
+        brain: "zai",
+        label: "Z.ai",
+        model: "openrouter/free",
+        ok: true,
+        latencyMs: 1800,
+        judge: {
+          verdict: "GO",
+          decision: "long",
+          p_win: 0.58,
+          entry: 9100,
+          stop: 8500,
+          target: 9700,
+          peer_reviews: [{ target_id: "DS-1", verdict: "SETUJU", note: "ROE sesuai" }]
+        }
+      }
+    ],
+    false,
+    { last_close: 9000 },
+    views
+  );
+  assert.equal(localAgg.judge.verdict, "GO");
+  assert.equal(localAgg.judge.entry, 9050);
+  assert.equal(localAgg.crossCheck.counts.agreedCount, 1);
+  assert.equal(localAgg.crossCheck.counts.correctedCount, 1);
+  assert.equal(localAgg.crossCheck.counts.disputedCount, 0);
 });
