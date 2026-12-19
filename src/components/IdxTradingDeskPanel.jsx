@@ -578,17 +578,21 @@ export default function IdxTradingDeskPanel({
         }
       };
 
-      // Jalankan semua agen secara paralel dari browser; begitu 2 agen cepat selesai,
-      // beri tenggang 4.5 detik untuk agen lambat lalu langsung lanjut agar tidak tertahan.
-      const runFastQuorumBrains = (brains, makePayload, onBrainUpdate) =>
+      // Jalankan semua agen secara paralel (jeda mikro 120ms agar GAS stabil); begitu 2 agen cepat selesai,
+      // beri tenggang 4.5 detik untuk agen lambat. Jika baru <2 agen yang berhasil, tunggu & retry 1 gelombang
+      // agen non-billing agar minimal 2 AI ikut saling cross-check.
+      const runQuorumWave = (brains, makePayload, onBrainUpdate, opts = {}) =>
         new Promise((resolve) => {
-          const QUORUM_MIN = Math.min(2, brains.length);
-          const GRACE_AFTER_QUORUM_MS = 4500;
-          const SINGLE_WAIT_MS = 22000;
-          const HARD_WAIT_MS = 32000;
+          const targetQuorum = Math.min(opts.quorumMin ?? 2, opts.totalMax ?? brains.length);
+          const existingOk = opts.existingOk ?? 0;
+          const GRACE_AFTER_QUORUM_MS = opts.graceMs ?? 4500;
+          const SINGLE_WAIT_MS = opts.singleWaitMs ?? 35000;
+          const HARD_WAIT_MS = opts.hardWaitMs ?? 45000;
+          const STAGGER_MS = opts.staggerMs ?? 120;
 
           const map = new Map();
-          let okCount = 0;
+          const timers = [];
+          let okCount = existingOk;
           let settledCount = 0;
           let done = false;
           let graceTimer = null;
@@ -599,6 +603,7 @@ export default function IdxTradingDeskPanel({
             if (graceTimer) clearTimeout(graceTimer);
             if (singleTimer) clearTimeout(singleTimer);
             if (hardTimer) clearTimeout(hardTimer);
+            timers.forEach((t) => clearTimeout(t));
             graceTimer = null;
             singleTimer = null;
             hardTimer = null;
@@ -618,7 +623,10 @@ export default function IdxTradingDeskPanel({
                 isTimeout: true,
                 isQuota: false,
                 isBilling: false,
-                error: "Lambat (> 4.5s setelah agen cepat siap) — dilewati"
+                error:
+                  okCount >= targetQuorum
+                    ? "Lambat (> 4.5s setelah 2 agen siap) — dilewati"
+                    : "Timeout menunggu respons"
               };
             });
             resolve(entries);
@@ -626,51 +634,106 @@ export default function IdxTradingDeskPanel({
 
           hardTimer = setTimeout(finish, HARD_WAIT_MS);
 
-          brains.forEach((brain) => {
+          brains.forEach((brain, idx) => {
             const label = BRAIN_LABELS[brain] || brain;
-            Promise.resolve()
-              .then(() => onRunDeskAction(makePayload(brain)))
-              .then((res) => ({ ok: true, res }))
-              .catch((err) => ({ ok: false, err }))
-              .then((outcome) => {
-                if (done) return;
-                settledCount += 1;
-                let entry;
-                if (outcome.ok) {
-                  entry = {
-                    brain,
-                    label,
-                    ok: true,
-                    resData: outcome.res?.data || null
-                  };
-                  okCount += 1;
-                } else {
-                  const errMsg = outcome.err?.message || "Gagal dihubungi.";
-                  entry = {
-                    brain,
-                    label,
-                    model: "",
-                    ok: false,
-                    isQuota: /\b429\b|quota|rate\s*limit/i.test(errMsg),
-                    isBilling: /\b402\b|billing/i.test(errMsg),
-                    error: errMsg
-                  };
-                }
-                map.set(brain, entry);
-                if (onBrainUpdate) onBrainUpdate(Array.from(map.values()));
+            const launch = () => {
+              if (done) return;
+              Promise.resolve()
+                .then(() => onRunDeskAction(makePayload(brain)))
+                .then((res) => ({ ok: true, res }))
+                .catch((err) => ({ ok: false, err }))
+                .then((outcome) => {
+                  if (done) return;
+                  settledCount += 1;
+                  let entry;
+                  if (outcome.ok) {
+                    entry = {
+                      brain,
+                      label,
+                      ok: true,
+                      resData: outcome.res?.data || null
+                    };
+                    okCount += 1;
+                  } else {
+                    const errMsg = outcome.err?.message || "Gagal dihubungi.";
+                    entry = {
+                      brain,
+                      label,
+                      model: "",
+                      ok: false,
+                      isQuota: /\b429\b|quota|rate\s*limit/i.test(errMsg),
+                      isBilling: /\b402\b|billing/i.test(errMsg),
+                      error: errMsg
+                    };
+                  }
+                  map.set(brain, entry);
+                  if (onBrainUpdate) onBrainUpdate(Array.from(map.values()));
 
-                if (settledCount >= brains.length) {
-                  finish();
-                  return;
-                }
-                if (okCount >= QUORUM_MIN && !graceTimer) {
-                  graceTimer = setTimeout(finish, GRACE_AFTER_QUORUM_MS);
-                } else if (okCount === 1 && !singleTimer) {
-                  singleTimer = setTimeout(finish, SINGLE_WAIT_MS);
-                }
-              });
+                  if (settledCount >= brains.length) {
+                    finish();
+                    return;
+                  }
+                  if (okCount >= targetQuorum && !graceTimer) {
+                    if (singleTimer) {
+                      clearTimeout(singleTimer);
+                      singleTimer = null;
+                    }
+                    graceTimer = setTimeout(finish, GRACE_AFTER_QUORUM_MS);
+                  } else if (okCount === 1 && !singleTimer) {
+                    singleTimer = setTimeout(finish, SINGLE_WAIT_MS);
+                  }
+                });
+            };
+            if (idx === 0 || STAGGER_MS <= 0) {
+              launch();
+            } else {
+              timers.push(setTimeout(launch, idx * STAGGER_MS));
+            }
           });
         });
+
+      const runFastQuorumBrains = async (brains, makePayload, onBrainUpdate, stageTag) => {
+        const wave1 = await runQuorumWave(brains, makePayload, onBrainUpdate, {
+          quorumMin: Math.min(2, brains.length),
+          totalMax: brains.length,
+          existingOk: 0,
+          graceMs: 4500,
+          singleWaitMs: 35000,
+          hardWaitMs: 45000,
+          staggerMs: 120
+        });
+        const ok1 = wave1.filter((e) => e.ok);
+        if (ok1.length >= Math.min(2, brains.length)) return wave1;
+
+        const retryTargets = wave1
+          .filter((e) => !e.ok && !e.isBilling)
+          .map((e) => e.brain);
+        if (!retryTargets.length) return wave1;
+
+        setStepLabel(
+          ok1.length === 1
+            ? `${stageTag} Baru ${ok1[0].label} yang merespons — mencoba ulang ${retryTargets.map((b) => BRAIN_LABELS[b]).join(", ")} agar minimal 2 AI cross-check...`
+            : `${stageTag} Mencoba ulang ${retryTargets.map((b) => BRAIN_LABELS[b]).join(", ")}...`
+        );
+
+        const merged = new Map(wave1.map((e) => [e.brain, e]));
+        const emitMerged = (partial) => {
+          partial.forEach((e) => merged.set(e.brain, e));
+          if (onBrainUpdate) onBrainUpdate(Array.from(merged.values()));
+        };
+
+        const wave2 = await runQuorumWave(retryTargets, makePayload, emitMerged, {
+          quorumMin: Math.min(2, brains.length),
+          totalMax: brains.length,
+          existingOk: ok1.length,
+          graceMs: 3500,
+          singleWaitMs: 25000,
+          hardWaitMs: 28000,
+          staggerMs: 150
+        });
+        wave2.forEach((e) => merged.set(e.brain, e));
+        return brains.map((b) => merged.get(b));
+      };
 
       const isPanelMode = cfgMode === "quad" || cfgMode === "triple";
       const configuredBrains = BRAIN_ORDER.filter((id) => {
@@ -738,7 +801,7 @@ export default function IdxTradingDeskPanel({
               setStepLabel(
                 okLabels.length >= 2
                   ? `2/3 ${okLabels.join(" & ")} siap — menunggu sebentar agen lain lalu lanjut cross-check...`
-                  : `2/3 ${okLabels.join(" & ")} selesai — menunggu agen cepat berikutnya...`
+                  : `2/3 ${okLabels.join(" & ")} selesai — menunggu minimal 1 agen lagi agar bisa cross-check...`
               );
             }
             setPlanMeta({
@@ -753,7 +816,8 @@ export default function IdxTradingDeskPanel({
               geminiSkipReason: "",
               attemptedErrors: views.filter((v) => !v.ok).map((v) => `${v.label}: ${v.error}`)
             });
-          }
+          },
+          "2/3"
         );
 
         strategistViews = rawStratEntries.map(toStratView);
@@ -932,7 +996,7 @@ export default function IdxTradingDeskPanel({
                 setStepLabel(
                   okLabels.length >= 2
                     ? `3/3 ${okLabels.join(" & ")} selesai cross-check — merangkum konsensus...`
-                    : `3/3 ${okLabels.join(" & ")} selesai cross-check — menunggu 1 agen cepat lagi...`
+                    : `3/3 ${okLabels.join(" & ")} selesai — menunggu minimal 1 agen lagi agar bisa saling cross-check...`
                 );
               }
               setJudgeMeta({
@@ -945,7 +1009,8 @@ export default function IdxTradingDeskPanel({
                 crossCheck: null,
                 attemptedErrors: views.filter((v) => !v.ok).map((v) => `${v.label}: ${v.error}`)
               });
-            }
+            },
+            "3/3"
           );
 
           const collectedJudgeViews = rawJudgeEntries.map(toJudgeView);
@@ -1019,13 +1084,23 @@ export default function IdxTradingDeskPanel({
           );
         }
       } else {
-        setStepLabel("Selesai");
+        const activeJudgeCount = Array.isArray(jRes?.data?.activeBrains)
+          ? jRes.data.activeBrains.length
+          : 0;
+        const limitedPanel = useFastParallel && activeJudgeCount === 1;
+        setStepLabel(
+          limitedPanel
+            ? "Selesai (hanya 1 AI merespons — cek Catatan AI Fallback)"
+            : "Selesai"
+        );
         if (showToast) {
           showToast(
-            (activeMode === "audit_position" ? "Audit posisi " : "Analisis IDX Desk ") +
-              activeSym.tvSymbol +
-              " selesai.",
-            "success"
+            limitedPanel
+              ? `${activeSym.tvSymbol} selesai, tapi baru 1 AI yang merespons setelah retry. Cek Catatan AI Fallback.`
+              : (activeMode === "audit_position" ? "Audit posisi " : "Analisis IDX Desk ") +
+                  activeSym.tvSymbol +
+                  " selesai.",
+            limitedPanel ? "info" : "success"
           );
         }
       }
