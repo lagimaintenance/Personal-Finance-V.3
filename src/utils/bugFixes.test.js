@@ -587,7 +587,7 @@ test("Demo Mode never invokes external AI APIs (postFn or Firebase Gemini) in ch
     aiMemory: []
   };
 
-  for (const prov of ["gemini", "deepseek", "nvidia", "council"]) {
+  for (const prov of ["gemini", "deepseek", "nvidia", "meta", "council"]) {
     const res = await kirimPesanKeAgen("cek portofolio & cash gua", liveState, {
       provider: prov,
       postFn: guardedPostFn,
@@ -599,7 +599,8 @@ test("Demo Mode never invokes external AI APIs (postFn or Firebase Gemini) in ch
     assert.match(res.replyText, /Mode Demo aktif/);
     assert.equal(res.action, null);
     if (prov === "council") {
-      assert.equal(res.council?.agents?.length, 3);
+      assert.equal(res.council?.agents?.length, 4);
+      assert.ok(res.council?.peerCrossChecks?.length >= 1);
     }
   }
 
@@ -973,4 +974,102 @@ test("isInternalRdnWithdrawTx excludes MF/bond redemptions while computeDailyNet
   assert.equal(yestRow.mfAset, 2_000_000);
   assert.equal(yestRow.totalAsetBersih, 7_000_000);
   assert.equal(todayRow.pnlRp, 0);
+});
+
+test("TradingDesk Quad-Brain cross-check excludes self claims, builds SEPAKAT/DIKOREKSI/DIPERDEBATKAN matrix, and detects HTTP 402 billing errors", () => {
+  const gsPath = path.resolve(process.cwd(), "backend/TradingDesk_Engine.gs");
+  const gsCode = fs.readFileSync(gsPath, "utf8");
+  const ctx = {
+    console,
+    Date,
+    Math,
+    JSON,
+    Object,
+    Array,
+    String,
+    Number,
+    Boolean,
+    RegExp,
+    parseInt,
+    parseFloat,
+    isFinite
+  };
+  vm.runInNewContext(gsCode, ctx);
+
+  assert.equal(ctx.tdIsBillingError_("Billing verification failed", 402), true);
+  assert.equal(ctx.tdIsBillingError_("billing_not_configured", 400), true);
+  assert.equal(ctx.tdIsBillingError_("rate limit exceeded", 429), false);
+
+  const views = [
+    {
+      brain: "deepseek",
+      label: "DeepSeek",
+      ok: true,
+      plan: {
+        direction: "long",
+        thesis: "Tren naik di atas SMA50",
+        key_findings: ["ROE 21% solid", "Likuiditas tinggi"],
+        invalidation: "Break bawah 9000"
+      }
+    },
+    {
+      brain: "meta",
+      label: "Meta Muse",
+      ok: true,
+      plan: {
+        direction: "neutral",
+        thesis: "Valuasi mahal dekat resistance",
+        key_findings: ["PBV 4.5x premium"],
+        invalidation: "IHSG turun bawah SMA200"
+      }
+    }
+  ];
+
+  const catalog = ctx.tdExtractClaimCatalog_(views);
+  assert.ok(catalog.some((c) => c.id === "DS-T"));
+  assert.ok(catalog.some((c) => c.id === "MT-1"));
+
+  const metaPromptBlock = ctx.tdBuildPeerCrossCheckBlock_(catalog, "meta", views, {});
+  assert.match(metaPromptBlock, /\[DS-T\]/);
+  assert.match(metaPromptBlock, /\[DS-1\]/);
+  assert.doesNotMatch(metaPromptBlock, /\[MT-T\]/);
+
+  const okJudges = [
+    {
+      brain: "deepseek",
+      label: "DeepSeek",
+      data: {
+        peer_reviews: [
+          { target_id: "MT-T", verdict: "KOREKSI", note: "Valuasi wajar untuk bank besar" },
+          { target_id: "DS-T", verdict: "BANTAH", note: "Self review must be ignored" }
+        ],
+        revised_stance: "TETAP",
+        blind_spots: ["Pantau arus asing minggu ini"]
+      }
+    },
+    {
+      brain: "meta",
+      label: "Meta Muse",
+      data: {
+        peer_reviews: [
+          { target_id: "DS-T", verdict: "BANTAH", note: "Volatilitas naik dan IHSG defensif" },
+          { target_id: "DS-1", verdict: "SETUJU", note: "ROE sesuai laporan keuangan" }
+        ],
+        revised_stance: "UBAH",
+        blind_spots: ["Risiko ex-dividend"]
+      }
+    }
+  ];
+
+  const matrix = ctx.tdBuildCrossCheckMatrix_(catalog, okJudges);
+  const byId = Object.fromEntries(matrix.claims.map((c) => [c.id, c]));
+  assert.equal(byId["DS-T"].status, "DIPERDEBATKAN");
+  assert.equal(byId["DS-T"].reviews.length, 1); // self review excluded
+  assert.equal(byId["DS-1"].status, "SEPAKAT");
+  assert.equal(byId["MT-T"].status, "DIKOREKSI");
+  assert.equal(matrix.counts.agreedCount, 1);
+  assert.equal(matrix.counts.correctedCount, 1);
+  assert.equal(matrix.counts.disputedCount, 1);
+  assert.equal(matrix.blindSpots.length, 2);
+  assert.equal(matrix.stanceRevisions.length, 2);
 });

@@ -715,7 +715,7 @@ export function buildDemoChatReply(pesanUser, liveState, provider = "gemini") {
   }
   lines.push(
     "",
-    "_Mode Demo aktif — balasan disimulasikan secara lokal (0 kuota API DeepSeek / NVIDIA / Gemini terpakai)._"
+    "_Mode Demo aktif — balasan disimulasikan secara lokal (0 kuota API DeepSeek / NVIDIA / Gemini / Meta Muse terpakai)._"
   );
   const replyText = lines.join("\n");
 
@@ -723,8 +723,10 @@ export function buildDemoChatReply(pesanUser, liveState, provider = "gemini") {
   const council =
     normProv === "council"
       ? {
+          round2Done: true,
           agents: [
             {
+              brain: "deepseek",
               provider: "deepseek",
               label: "DeepSeek (Simulasi Demo)",
               ok: true,
@@ -732,6 +734,7 @@ export function buildDemoChatReply(pesanUser, liveState, provider = "gemini") {
               text: ""
             },
             {
+              brain: "nvidia",
               provider: "nvidia",
               label: "NVIDIA (Simulasi Demo)",
               ok: true,
@@ -739,11 +742,28 @@ export function buildDemoChatReply(pesanUser, liveState, provider = "gemini") {
               text: ""
             },
             {
+              brain: "gemini",
               provider: "gemini",
               label: "Gemini (Simulasi Demo)",
               ok: true,
               cleanText: `Total Aset Bersih demo **${fmtIdrDemo(pos.total_aset_bersih)}**. Hubungkan Google Apps Script pribadi untuk analisis AI live.`,
               text: ""
+            },
+            {
+              brain: "meta",
+              provider: "meta",
+              label: "Meta Muse (Simulasi Demo)",
+              ok: true,
+              cleanText: `Verifikasi rasio kas vs tagihan kartu kredit (${fmtIdrDemo(pos.tagihan_cc_info)}) sebelum menambah risiko saham.`,
+              text: ""
+            }
+          ],
+          peerCrossChecks: [
+            {
+              brain: "meta",
+              label: "Meta Muse (Simulasi Demo)",
+              ok: true,
+              cleanText: "- [DS] SETUJU: Rasio tabungan & kas bersih selaras dengan data demo.\n- [NV] KOREKSI: Periksa juga porsi kas RDN sebelum menambah instrumen defensif.\nSikap Akhir: TETAP"
             }
           ]
         }
@@ -794,11 +814,12 @@ export async function kirimPesanKeAgen(pesanUser, liveState, options = {}) {
     { role: "user", content: promptLengkap }
   ];
 
-  // Route DeepSeek, NVIDIA, 3-AI Debate Council, or server-key Gemini through Apps Script proxy
+  // Route DeepSeek, NVIDIA, Meta Muse, 4-AI Debate Council, or server-key Gemini through Apps Script proxy
   if (
     normalizedProvider === "council" ||
     normalizedProvider === "deepseek" ||
     normalizedProvider === "nvidia" ||
+    normalizedProvider === "meta" ||
     (normalizedProvider === "gemini" && geminiServerConfigured && typeof postFn === "function")
   ) {
     if (typeof postFn !== "function") {
@@ -824,7 +845,13 @@ export async function kirimPesanKeAgen(pesanUser, liveState, options = {}) {
           agents: res.data.council.agents.map((ag) => ({
             ...ag,
             cleanText: ag.ok && ag.text ? parseAgentResponse(ag.text).replyText : ""
-          }))
+          })),
+          peerCrossChecks: Array.isArray(res.data.council.peerCrossChecks)
+            ? res.data.council.peerCrossChecks.map((cc) => ({
+                ...cc,
+                cleanText: cc.ok && cc.text ? parseAgentResponse(cc.text).replyText : ""
+              }))
+            : []
         };
       }
 
@@ -838,12 +865,14 @@ export async function kirimPesanKeAgen(pesanUser, liveState, options = {}) {
         usedModel:
           res?.data?.model ||
           (normalizedProvider === "council"
-            ? "Panel 3 AI"
+            ? "Panel 4 AI"
             : normalizedProvider === "deepseek"
               ? "deepseek-chat"
               : normalizedProvider === "nvidia"
                 ? "nvidia/nemotron-3-ultra-550b-a55b"
-                : AI_MODEL_NAME)
+                : normalizedProvider === "meta"
+                  ? "muse-spark-1.3"
+                  : AI_MODEL_NAME)
       };
     } catch (err) {
       // If server-side Gemini key hits quota/unconfigured, gracefully fall back to Firebase AI below

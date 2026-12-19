@@ -28,8 +28,12 @@ import {
 
 const MODE_OPTIONS = [
   {
+    value: "quad",
+    label: "Quad-Brain Cross-Check (DeepSeek + NVIDIA + Gemini + Meta Muse)"
+  },
+  {
     value: "triple",
-    label: "Tri-Brain Consensus (DeepSeek + NVIDIA + Gemini, Auto-Fallback)"
+    label: "Panel Consensus (Semua AI aktif, kompatibel Tri-Brain)"
   },
   {
     value: "dual",
@@ -85,6 +89,13 @@ const NVIDIA_MODEL_PRESETS = [
   { id: "nvidia/nemotron-3-super-120b-a12b", label: "Nemotron 3 Super (NIM)" },
   { id: "nvidia/llama-3.3-nemotron-super-49b-v1.5", label: "Llama 3.3 Nemotron 49B (NIM)" },
   { id: "nvidia/nemotron-3-ultra-550b-a55b:free", label: "Nemotron 3 Ultra (OpenRouter)" }
+];
+
+const META_MODEL_PRESETS = [
+  { id: "muse-spark-1.3", label: "muse-spark-1.3 (Agentic Default)" },
+  { id: "muse-wonder-1.0", label: "muse-wonder-1.0 (Reasoning)" },
+  { id: "muse-ember-1.1", label: "muse-ember-1.1 (Cepat)" },
+  { id: "muse-spark-1.2", label: "muse-spark-1.2" }
 ];
 
 function getVerdictToneClass(v) {
@@ -195,7 +206,7 @@ export default function IdxTradingDeskPanel({
   const [runAnalysisMode, setRunAnalysisMode] = useState("new_trade");
   const [savingJournal, setSavingJournal] = useState(false);
 
-  // Tri-Brain API Config Drawer (DeepSeek + NVIDIA + Gemini)
+  // Quad-Brain API Config Drawer (DeepSeek + NVIDIA + Gemini + Meta Muse)
   const [cfgOpen, setCfgOpen] = useState(false);
   const [cfgState, setCfgState] = useState({
     configured: null,
@@ -203,6 +214,7 @@ export default function IdxTradingDeskPanel({
     geminiConfigured: false,
     deepseekConfigured: false,
     nvidiaConfigured: false,
+    metaConfigured: false,
     externalConfigured: false,
     usingSharedAiKey: false,
     geminiModel: "gemini-4-hydrogen",
@@ -210,10 +222,12 @@ export default function IdxTradingDeskPanel({
     deepseekModel: "deepseek-chat",
     nvidiaApiUrl: "https://integrate.api.nvidia.com/v1/chat/completions",
     nvidiaModel: "nvidia/nemotron-3-ultra-550b-a55b",
+    metaApiUrl: "https://api.meta.ai/v1/chat/completions",
+    metaModel: "muse-spark-1.3",
     externalApiUrl: "https://openrouter.ai/api/v1/chat/completions",
     externalModel: "nvidia/nemotron-3-ultra-550b-a55b:free",
     externalFallbackModel: "",
-    mode: "triple"
+    mode: "quad"
   });
   const [cfgDeepseekKey, setCfgDeepseekKey] = useState("");
   const [cfgDeepseekUrl, setCfgDeepseekUrl] = useState("https://api.deepseek.com/chat/completions");
@@ -223,7 +237,10 @@ export default function IdxTradingDeskPanel({
   const [cfgNvidiaModel, setCfgNvidiaModel] = useState("nvidia/nemotron-3-ultra-550b-a55b");
   const [cfgGeminiKey, setCfgGeminiKey] = useState("");
   const [cfgGeminiModel, setCfgGeminiModel] = useState("gemini-4-hydrogen");
-  const [cfgMode, setCfgMode] = useState("triple");
+  const [cfgMetaKey, setCfgMetaKey] = useState("");
+  const [cfgMetaUrl, setCfgMetaUrl] = useState("https://api.meta.ai/v1/chat/completions");
+  const [cfgMetaModel, setCfgMetaModel] = useState("muse-spark-1.3");
+  const [cfgMode, setCfgMode] = useState("quad");
   const [savingCfg, setSavingCfg] = useState(false);
   const [testingModels, setTestingModels] = useState(false);
   const [testResults, setTestResults] = useState(null);
@@ -267,6 +284,8 @@ export default function IdxTradingDeskPanel({
     if (d.deepseekModel) setCfgDeepseekModel(d.deepseekModel);
     if (d.nvidiaApiUrl) setCfgNvidiaUrl(d.nvidiaApiUrl);
     if (d.nvidiaModel) setCfgNvidiaModel(d.nvidiaModel);
+    if (d.metaApiUrl) setCfgMetaUrl(d.metaApiUrl);
+    if (d.metaModel) setCfgMetaModel(d.metaModel);
     if (d.mode) setCfgMode(d.mode);
   }
 
@@ -320,14 +339,18 @@ export default function IdxTradingDeskPanel({
         nvidiaModel: cfgNvidiaModel.trim() || "nvidia/nemotron-3-ultra-550b-a55b",
         geminiKey: cfgGeminiKey.trim(),
         geminiModel: cfgGeminiModel.trim() || "gemini-4-hydrogen",
+        metaKey: cfgMetaKey.trim(),
+        metaApiUrl: cfgMetaUrl.trim(),
+        metaModel: cfgMetaModel.trim() || "muse-spark-1.3",
         mode: cfgMode
       });
       if (res?.data) hydrateConfigFields(res.data);
       setCfgDeepseekKey("");
       setCfgNvidiaKey("");
       setCfgGeminiKey("");
+      setCfgMetaKey("");
       setCfgOpen(false);
-      if (showToast) showToast(res?.message || "Pengaturan Tri-Brain tersimpan.", "success");
+      if (showToast) showToast(res?.message || "Pengaturan Quad-Brain tersimpan.", "success");
     } catch (err) {
       if (showToast) showToast(err.message || "Gagal menyimpan pengaturan.", "error");
     } finally {
@@ -349,7 +372,10 @@ export default function IdxTradingDeskPanel({
         nvidiaApiUrl: cfgNvidiaUrl.trim(),
         nvidiaModel: cfgNvidiaModel.trim() || "nvidia/nemotron-3-ultra-550b-a55b",
         geminiKey: cfgGeminiKey.trim(),
-        geminiModel: cfgGeminiModel.trim() || "gemini-4-hydrogen"
+        geminiModel: cfgGeminiModel.trim() || "gemini-4-hydrogen",
+        metaKey: cfgMetaKey.trim(),
+        metaApiUrl: cfgMetaUrl.trim(),
+        metaModel: cfgMetaModel.trim() || "muse-spark-1.3"
       });
       if (res?.data) {
         setTestResults(res.data);
@@ -532,11 +558,12 @@ export default function IdxTradingDeskPanel({
         existing_holding: existingPosPayload
       };
 
+      const isPanelMode = cfgMode === "quad" || cfgMode === "triple";
       setStepLabel(
-        cfgMode === "triple"
+        isPanelMode
           ? activeMode === "audit_position"
-            ? "2/3 Dewan Strategist (DeepSeek + NVIDIA + Gemini) mengaudit posisi..."
-            : "2/3 Dewan Strategist (DeepSeek + NVIDIA + Gemini) menyusun tesis..."
+            ? "2/3 Dewan Strategist (4 AI) mengaudit posisi..."
+            : "2/3 Dewan Strategist (4 AI) menyusun klaim bernomor..."
           : activeMode === "audit_position"
           ? "2/3 Otak 1 — Strategist mengaudit posisi & berita emiten..."
           : "2/3 Otak 1 — Strategist menyusun tesis (+ berita & auto-fallback)..."
@@ -570,14 +597,10 @@ export default function IdxTradingDeskPanel({
       });
 
       setStepLabel(
-        cfgMode === "triple"
+        isPanelMode
           ? activeMode === "audit_position"
-            ? "3/3 Dewan Komite (DeepSeek + NVIDIA" +
-              (sRes?.data?.geminiQuotaExhausted ? "" : " + Gemini") +
-              ") memutuskan posisi..."
-            : "3/3 Dewan Komite (DeepSeek + NVIDIA" +
-              (sRes?.data?.geminiQuotaExhausted ? "" : " + Gemini") +
-              ") voting final..."
+            ? "3/3 Cross-Check Silang Poin-per-Poin & voting audit posisi..."
+            : "3/3 Cross-Check Silang Poin-per-Poin & voting final..."
           : activeMode === "audit_position"
           ? "3/3 Otak 2 — Komite memutuskan HOLD / AVG DOWN / TRIM / EXIT..."
           : "3/3 Otak 2 — Komite & Final Judge menguji tesis (+ auto-fallback)..."
@@ -605,6 +628,7 @@ export default function IdxTradingDeskPanel({
         activeBrains: Array.isArray(jRes?.data?.activeBrains) ? jRes.data.activeBrains : [],
         skippedBrains: Array.isArray(jRes?.data?.skippedBrains) ? jRes.data.skippedBrains : [],
         judgeViews: Array.isArray(jRes?.data?.judgeViews) ? jRes.data.judgeViews : [],
+        crossCheck: jRes?.data?.crossCheck || null,
         attemptedErrors: Array.isArray(jRes?.data?.attemptedErrors) ? jRes.data.attemptedErrors : []
       });
       setStepLabel("Selesai");
@@ -982,7 +1006,7 @@ export default function IdxTradingDeskPanel({
             type="button"
             className={"btn btn-ghost btn-sm" + (cfgOpen ? " td-btn-active" : "")}
             onClick={() => setCfgOpen((v) => !v)}
-            title="Atur Tri-Brain (DeepSeek + NVIDIA + Gemini) & Auto-Fallback"
+            title="Atur Quad-Brain (DeepSeek + NVIDIA + Gemini + Meta Muse) & Auto-Fallback"
           >
             <Settings size={13} />
             <span>Model &amp; API</span>
@@ -990,11 +1014,11 @@ export default function IdxTradingDeskPanel({
         </div>
       </div>
 
-      {/* TRI-BRAIN MODEL & API SETTINGS DRAWER */}
+      {/* QUAD-BRAIN MODEL & API SETTINGS DRAWER */}
       {cfgOpen && (
         <form onSubmit={handleSaveConfig} className="td-subbox">
           <div className="card-header">
-            <h3>Pengaturan Tri-Brain (DeepSeek + NVIDIA + Gemini)</h3>
+            <h3>Pengaturan Quad-Brain (DeepSeek + NVIDIA + Gemini + Meta Muse)</h3>
             <div className="btn-row">
               <span
                 className={
@@ -1016,6 +1040,13 @@ export default function IdxTradingDeskPanel({
                 }
               >
                 Gemini: {cfgState.geminiConfigured ? "Aktif" : "Kosong"}
+              </span>
+              <span
+                className={
+                  "rule-pill " + (cfgState.metaConfigured ? "rule-profit" : "rule-warn")
+                }
+              >
+                Meta Muse: {cfgState.metaConfigured ? "Aktif" : "Kosong"}
               </span>
             </div>
           </div>
@@ -1220,8 +1251,63 @@ export default function IdxTradingDeskPanel({
               </div>
               <div className="muted" style={{ fontSize: "0.71rem", lineHeight: 1.45 }}>
                 Jika Gemini out of quota (429), desk &amp; audit otomatis jalan terus dengan{" "}
-                <strong>DeepSeek + NVIDIA</strong>.
+                <strong>DeepSeek + NVIDIA + Meta Muse</strong>.
               </div>
+            </div>
+
+            {/* BRAIN 4: META MUSE */}
+            <div className="td-brain-card">
+              <div className="td-brain-head">
+                <strong>4. Meta Muse (Meta Model API)</strong>
+                <span className={"rule-pill " + (cfgState.metaConfigured ? "rule-profit" : "rule-warn")}>
+                  {cfgState.metaConfigured ? "Tersimpan" : "Belum diisi"}
+                </span>
+              </div>
+              <label className="td-field">
+                <span>TD_META_API_KEY</span>
+                <input
+                  type="password"
+                  value={cfgMetaKey}
+                  onChange={(e) => setCfgMetaKey(e.target.value)}
+                  placeholder={
+                    cfgState.metaConfigured
+                      ? "Tersimpan aman (kosongkan jika tidak ganti)"
+                      : "Tempel LLM_..."
+                  }
+                  autoComplete="off"
+                />
+              </label>
+              <div className="td-field">
+                <span>Model Meta Muse</span>
+                <input
+                  type="text"
+                  value={cfgMetaModel}
+                  onChange={(e) => setCfgMetaModel(e.target.value)}
+                  placeholder="muse-spark-1.3"
+                />
+                <div className="td-quick-row mt-1">
+                  {META_MODEL_PRESETS.map((pm) => (
+                    <button
+                      key={pm.id}
+                      type="button"
+                      className={"td-ticker-chip" + (cfgMetaModel === pm.id ? " is-active" : "")}
+                      onClick={() => setCfgMetaModel(pm.id)}
+                      title={pm.label}
+                    >
+                      {pm.id}
+                    </button>
+                  ))}
+                </div>
+              </div>
+              <label className="td-field">
+                <span>Endpoint URL</span>
+                <input
+                  type="url"
+                  value={cfgMetaUrl}
+                  onChange={(e) => setCfgMetaUrl(e.target.value)}
+                  placeholder="https://api.meta.ai/v1/chat/completions"
+                />
+              </label>
             </div>
           </div>
 
@@ -1235,13 +1321,13 @@ export default function IdxTradingDeskPanel({
               className="btn btn-ghost btn-sm"
               onClick={handleTestModels}
               disabled={testingModels}
-              title="Uji koneksi DeepSeek, NVIDIA, dan Gemini sekaligus"
+              title="Uji koneksi DeepSeek, NVIDIA, Gemini, dan Meta Muse sekaligus"
             >
               <RefreshCw size={13} className={testingModels ? "spin" : ""} />
-              <span>{testingModels ? "Menguji 3 AI..." : "Tes Koneksi 3 AI"}</span>
+              <span>{testingModels ? "Menguji 4 AI..." : "Tes Koneksi 4 AI"}</span>
             </button>
             <span className="muted">
-              Dalam mode Tri-Brain, ketiga AI berjalan paralel untuk Analisis &amp; Audit Posisi.
+              Dalam mode Quad-Brain, keempat AI saling meng-crosscheck setiap poin dari AI lain sebelum voting final.
             </span>
           </div>
 
@@ -1255,7 +1341,7 @@ export default function IdxTradingDeskPanel({
           {testResults && Array.isArray(testResults.results) && (
             <div className="td-diag-box mt-2">
               <div className="card-header">
-                <strong>Hasil Diagnostik 3 AI</strong>
+                <strong>Hasil Diagnostik 4 AI</strong>
                 {testResults.recommendedGeminiModel &&
                   testResults.recommendedGeminiModel !== cfgGeminiModel && (
                     <button
@@ -2785,6 +2871,8 @@ export default function IdxTradingDeskPanel({
                           ? runAnalysisMode === "audit_position"
                             ? jv.judge?.position_action || jv.judge?.verdict
                             : jv.judge?.verdict
+                          : jv.isBilling
+                          ? "BILLING 402"
                           : jv.isQuota
                           ? "OUT OF QUOTA"
                           : "SKIP";
@@ -2812,6 +2900,7 @@ export default function IdxTradingDeskPanel({
                               {jv.ok && jv.judge?.p_win !== undefined
                                 ? " · p_win " + Math.round(Number(jv.judge.p_win) * 100) + "%"
                                 : ""}
+                              {jv.ok && jv.judge?.revised_stance === "UBAH" ? " · REVISI SIKAP" : ""}
                             </div>
                             <div className="muted" style={{ fontSize: "0.75rem", lineHeight: 1.45 }}>
                               {jv.ok
@@ -2821,6 +2910,72 @@ export default function IdxTradingDeskPanel({
                           </div>
                         );
                       })}
+                    </div>
+                  )}
+
+                  {judgeMeta?.crossCheck?.claims?.length > 0 && (
+                    <div className="td-xcheck-panel">
+                      <div className="td-xcheck-head">
+                        <strong>Matriks Verifikasi Silang Poin-per-Poin</strong>
+                        <div className="btn-row">
+                          <span className="rule-pill rule-profit">
+                            Sepakat: {judgeMeta.crossCheck.counts?.agreedCount || 0}
+                          </span>
+                          <span className="rule-pill rule-warn">
+                            Dikoreksi: {judgeMeta.crossCheck.counts?.correctedCount || 0}
+                          </span>
+                          <span className="rule-pill rule-danger">
+                            Diperdebatkan: {judgeMeta.crossCheck.counts?.disputedCount || 0}
+                          </span>
+                        </div>
+                      </div>
+                      <div className="td-xcheck-list">
+                        {judgeMeta.crossCheck.claims.map((cl) => {
+                          const stTone =
+                            cl.status === "SEPAKAT"
+                              ? "rule-profit"
+                              : cl.status === "DIPERDEBATKAN"
+                              ? "rule-danger"
+                              : cl.status === "DIKOREKSI"
+                              ? "rule-warn"
+                              : "";
+                          return (
+                            <div key={cl.id} className="td-xcheck-card">
+                              <div className="td-xcheck-card-head">
+                                <span className="td-xcheck-id">[{cl.id}] {cl.label}</span>
+                                <span className={"rule-pill " + stTone}>{cl.status}</span>
+                              </div>
+                              <div className="td-xcheck-claim">{cl.text}</div>
+                              {cl.reviews?.length > 0 && (
+                                <div className="td-xcheck-reviews">
+                                  {cl.reviews.map((rv, rIdx) => (
+                                    <div key={`${cl.id}-${rv.reviewerBrain}-${rIdx}`} className="td-xcheck-rev">
+                                      <span
+                                        className={
+                                          "td-xcheck-badge is-" + String(rv.verdict || "").toLowerCase()
+                                        }
+                                      >
+                                        {rv.reviewerLabel}: {rv.verdict}
+                                      </span>
+                                      <span className="muted">{rv.note}</span>
+                                    </div>
+                                  ))}
+                                </div>
+                              )}
+                            </div>
+                          );
+                        })}
+                      </div>
+                      {judgeMeta.crossCheck.blindSpots?.length > 0 && (
+                        <div className="td-xcheck-blind">
+                          <strong>Risiko / Blind Spot yang Ditemukan Panel:</strong>
+                          <ul>
+                            {judgeMeta.crossCheck.blindSpots.map((bs, idx) => (
+                              <li key={idx} className="muted">{bs}</li>
+                            ))}
+                          </ul>
+                        </div>
+                      )}
                     </div>
                   )}
 

@@ -356,6 +356,7 @@ function CouncilBreakdown({ council }) {
   if (!council || !Array.isArray(council.agents) || !council.agents.length) return null;
 
   const activeCount = council.agents.filter((a) => a.ok).length;
+  const peerCrossChecks = Array.isArray(council.peerCrossChecks) ? council.peerCrossChecks : [];
   const totalSec = council.totalLatencyMs
     ? `${(council.totalLatencyMs / 1000).toFixed(1)}d`
     : "";
@@ -365,14 +366,24 @@ function CouncilBreakdown({ council }) {
       <div className="ai-council-pills">
         {council.agents.map((ag) => {
           const sec = ag.latencyMs ? `${(ag.latencyMs / 1000).toFixed(1)}d` : "";
-          const badgeCls = ag.ok ? "ok" : ag.isQuota ? "warn" : ag.skipped ? "skip" : "err";
+          const badgeCls = ag.ok
+            ? "ok"
+            : ag.isBilling
+              ? "warn"
+              : ag.isQuota
+                ? "warn"
+                : ag.skipped
+                  ? "skip"
+                  : "err";
           const statusTxt = ag.ok
             ? `✓ ${sec}`
-            : ag.isQuota
-              ? "Quota"
-              : ag.skipped
-                ? "Off"
-                : "Gagal";
+            : ag.isBilling
+              ? "Billing"
+              : ag.isQuota
+                ? "Quota"
+                : ag.skipped
+                  ? "Off"
+                  : "Gagal";
           return (
             <span
               key={ag.brain}
@@ -383,9 +394,12 @@ function CouncilBreakdown({ council }) {
             </span>
           );
         })}
+        {council.round2Done && (
+          <span className="ai-council-pill mod">Crosscheck 3 Ronde</span>
+        )}
         {council.moderator?.label && (
           <span className="ai-council-pill mod">
-            Moderator: {council.moderator.label}
+            Mod: {council.moderator.label}
           </span>
         )}
       </div>
@@ -397,7 +411,8 @@ function CouncilBreakdown({ council }) {
       >
         <Users size={11} />
         <span>
-          {expanded ? "Tutup" : "Lihat"} Argumen Round 1 ({activeCount} AI
+          {expanded ? "Tutup" : "Lihat"} Debat &amp; Crosscheck ({activeCount} AI
+          {peerCrossChecks.some((x) => x.ok) ? " · Round 2 Silang" : ""}
           {totalSec ? ` · ${totalSec}` : ""})
         </span>
         {expanded ? <ChevronUp size={12} /> : <ChevronDown size={12} />}
@@ -405,8 +420,9 @@ function CouncilBreakdown({ council }) {
 
       {expanded && (
         <div className="ai-council-list">
+          <div className="ai-council-sec-lbl">Round 1 — Analisis Independen</div>
           {council.agents.map((ag) => (
-            <div key={ag.brain} className="ai-council-item">
+            <div key={`r1-${ag.brain}`} className="ai-council-item">
               <div className="ai-council-item-head">
                 <strong>{ag.label}</strong>
                 <span className="muted">
@@ -425,6 +441,31 @@ function CouncilBreakdown({ council }) {
               )}
             </div>
           ))}
+
+          {peerCrossChecks.length > 0 && (
+            <>
+              <div className="ai-council-sec-lbl">Round 2 — Saling Crosscheck Antar Agen</div>
+              {peerCrossChecks.map((cc) => (
+                <div key={`r2-${cc.brain}`} className="ai-council-item is-r2">
+                  <div className="ai-council-item-head">
+                    <strong>{cc.label} mengaudit lainnya</strong>
+                    <span className="muted">
+                      {cc.latencyMs ? `${(cc.latencyMs / 1000).toFixed(1)}d` : ""}
+                    </span>
+                  </div>
+                  {cc.ok ? (
+                    <div className="ai-council-item-body">
+                      <FormattedMessage text={cc.cleanText || cc.text} />
+                    </div>
+                  ) : (
+                    <div className="ai-council-item-err">
+                      {cc.error || "Gagal audit silang"}
+                    </div>
+                  )}
+                </div>
+              ))}
+            </>
+          )}
         </div>
       )}
     </div>
@@ -472,10 +513,11 @@ export default function AiChatWidget({
   const [input, setInput] = useState("");
   const [loading, setLoading] = useState(false);
 
-  // Selected engine: "deepseek" | "nvidia" | "gemini"
+  // Selected engine: "deepseek" | "nvidia" | "gemini" | "meta" | "council"
   function resolveDefaultEngine(cfg) {
     if (cfg?.deepseekConfigured) return "deepseek";
     if (cfg?.nvidiaConfigured) return "nvidia";
+    if (cfg?.metaConfigured) return "meta";
     return "gemini";
   }
 
@@ -485,6 +527,7 @@ export default function AiChatWidget({
       saved === "deepseek" ||
       saved === "nvidia" ||
       saved === "gemini" ||
+      saved === "meta" ||
       saved === "council"
     ) {
       return saved;
@@ -495,15 +538,15 @@ export default function AiChatWidget({
     return resolveDefaultEngine(aiConfig);
   });
 
-  // Auto-select DeepSeek or NVIDIA if configured on backend and user hasn't explicitly chosen yet
+  // Auto-select DeepSeek / NVIDIA / Meta if configured on backend and user hasn't explicitly chosen yet
   useEffect(() => {
     const saved = localStorage.getItem(STORAGE_KEYS.AI_PROVIDER);
-    if (!saved && (aiConfig?.deepseekConfigured || aiConfig?.nvidiaConfigured)) {
+    if (!saved && (aiConfig?.deepseekConfigured || aiConfig?.nvidiaConfigured || aiConfig?.metaConfigured)) {
       setEngine(resolveDefaultEngine(aiConfig));
     }
-  }, [aiConfig?.deepseekConfigured, aiConfig?.nvidiaConfigured]);
+  }, [aiConfig?.deepseekConfigured, aiConfig?.nvidiaConfigured, aiConfig?.metaConfigured]);
 
-  // 3-Brain Settings drawer state (shared with IDX Trading Desk Script Properties)
+  // 4-Brain Settings drawer state (shared with IDX Trading Desk Script Properties)
   const [cfgTab, setCfgTab] = useState("deepseek");
   const [cfgDeepseekKey, setCfgDeepseekKey] = useState("");
   const [cfgDeepseekUrl, setCfgDeepseekUrl] = useState(
@@ -525,6 +568,14 @@ export default function AiChatWidget({
   const [cfgGeminiModel, setCfgGeminiModel] = useState(
     aiConfig?.geminiModel || "gemini-4-hydrogen"
   );
+
+  const [cfgMetaKey, setCfgMetaKey] = useState("");
+  const [cfgMetaUrl, setCfgMetaUrl] = useState(
+    aiConfig?.metaApiUrl || EXTERNAL_AI_PRESETS.meta.apiUrl
+  );
+  const [cfgMetaModel, setCfgMetaModel] = useState(
+    aiConfig?.metaModel || EXTERNAL_AI_PRESETS.meta.model
+  );
   const [savingCfg, setSavingCfg] = useState(false);
 
   useEffect(() => {
@@ -533,19 +584,23 @@ export default function AiChatWidget({
     if (aiConfig?.nvidiaApiUrl) setCfgNvidiaUrl(aiConfig.nvidiaApiUrl);
     if (aiConfig?.nvidiaModel) setCfgNvidiaModel(aiConfig.nvidiaModel);
     if (aiConfig?.geminiModel) setCfgGeminiModel(aiConfig.geminiModel);
+    if (aiConfig?.metaApiUrl) setCfgMetaUrl(aiConfig.metaApiUrl);
+    if (aiConfig?.metaModel) setCfgMetaModel(aiConfig.metaModel);
   }, [
     aiConfig?.deepseekApiUrl,
     aiConfig?.deepseekModel,
     aiConfig?.nvidiaApiUrl,
     aiConfig?.nvidiaModel,
-    aiConfig?.geminiModel
+    aiConfig?.geminiModel,
+    aiConfig?.metaApiUrl,
+    aiConfig?.metaModel
   ]);
 
   const [messages, setMessages] = useState([
     {
       id: "welcome",
       role: "ai",
-      text: "Terhubung ke data live (akses transaksi 1 bulan penuh + cari riwayat lama). Pilih mesin DeepSeek, NVIDIA, atau Gemini sesuai kebutuhan.",
+      text: "Terhubung ke data live (akses transaksi 1 bulan penuh + cari riwayat lama). Pilih mesin DeepSeek, NVIDIA, Gemini, Meta Muse, atau 4 AI Debat.",
       action: null,
       actionStatus: null
     }
@@ -590,11 +645,13 @@ export default function AiChatWidget({
       return Boolean(
         aiConfig?.deepseekConfigured ||
           aiConfig?.nvidiaConfigured ||
-          aiConfig?.geminiConfigured
+          aiConfig?.geminiConfigured ||
+          aiConfig?.metaConfigured
       );
     }
     if (eng === "deepseek") return Boolean(aiConfig?.deepseekConfigured);
     if (eng === "nvidia") return Boolean(aiConfig?.nvidiaConfigured);
+    if (eng === "meta") return Boolean(aiConfig?.metaConfigured);
     return true; // Gemini can use server key or Firebase AI fallback
   }
 
@@ -681,11 +738,15 @@ export default function AiChatWidget({
         nvidiaApiUrl: cfgNvidiaUrl.trim(),
         nvidiaModel: cfgNvidiaModel.trim() || "nvidia/nemotron-3-ultra-550b-a55b",
         geminiKey: cfgGeminiKey.trim(),
-        geminiModel: cfgGeminiModel.trim() || "gemini-4-hydrogen"
+        geminiModel: cfgGeminiModel.trim() || "gemini-4-hydrogen",
+        metaKey: cfgMetaKey.trim(),
+        metaApiUrl: cfgMetaUrl.trim(),
+        metaModel: cfgMetaModel.trim() || "muse-spark-1.3"
       });
       setCfgDeepseekKey("");
       setCfgNvidiaKey("");
       setCfgGeminiKey("");
+      setCfgMetaKey("");
       setSettingsOpen(false);
     } finally {
       setSavingCfg(false);
@@ -701,10 +762,12 @@ export default function AiChatWidget({
       setSettingsOpen(true);
       const label =
         engine === "council"
-          ? "Minimal 1 AI (DeepSeek / NVIDIA / Gemini)"
+          ? "Minimal 1 AI (DeepSeek / NVIDIA / Gemini / Meta Muse)"
           : engine === "deepseek"
             ? "DeepSeek"
-            : "NVIDIA";
+            : engine === "meta"
+              ? "Meta Muse"
+              : "NVIDIA";
       setMessages((prev) => [
         ...prev,
         {
@@ -736,14 +799,16 @@ export default function AiChatWidget({
       );
       const provLabel =
         usedProvider === "council"
-          ? "3 AI Debat"
+          ? "4 AI Debat"
           : usedProvider === "demo"
             ? "Demo Simulator"
             : usedProvider === "deepseek"
               ? "DeepSeek"
               : usedProvider === "nvidia"
                 ? "NVIDIA"
-                : "Gemini";
+                : usedProvider === "meta"
+                  ? "Meta Muse"
+                  : "Gemini";
       setMessages((prev) => [
         ...prev,
         {
@@ -753,7 +818,7 @@ export default function AiChatWidget({
           council: council || null,
           engineTag:
             usedProvider === "council"
-              ? usedModel || "Panel 3 AI Crosscheck"
+              ? usedModel || "Panel 4 AI Crosscheck"
               : `${provLabel}${usedModel ? ` · ${usedModel}` : ""}`,
           action,
           actionStatus: action ? "pending" : null
@@ -809,12 +874,13 @@ export default function AiChatWidget({
   const configuredCount =
     (aiConfig?.deepseekConfigured ? 1 : 0) +
     (aiConfig?.nvidiaConfigured ? 1 : 0) +
-    (aiConfig?.geminiConfigured ? 1 : 0);
+    (aiConfig?.geminiConfigured ? 1 : 0) +
+    (aiConfig?.metaConfigured ? 1 : 0);
 
   const activeSubtitle = demoMode
     ? "Mode Demo · Simulasi 0 API"
     : engine === "council"
-      ? `Panel Debat (${configuredCount}/3 AI aktif)`
+      ? `Panel Debat (${configuredCount}/4 AI aktif)`
       : engine === "deepseek"
         ? aiConfig?.deepseekConfigured
           ? aiConfig.deepseekModel || "deepseek-chat"
@@ -823,9 +889,13 @@ export default function AiChatWidget({
           ? aiConfig?.nvidiaConfigured
             ? aiConfig.nvidiaModel || "nvidia/nemotron-3-ultra-550b-a55b"
             : "Key belum diisi"
-          : aiConfig?.geminiConfigured
-            ? aiConfig.geminiModel || "gemini-4-hydrogen"
-            : "Gemini (Firebase AI)";
+          : engine === "meta"
+            ? aiConfig?.metaConfigured
+              ? aiConfig.metaModel || "muse-spark-1.3"
+              : "Key belum diisi"
+            : aiConfig?.geminiConfigured
+              ? aiConfig.geminiModel || "gemini-4-hydrogen"
+              : "Gemini (Firebase AI)";
 
   const isOpen = embedded || open;
   if (!isOpen && hideFab) return null;
@@ -864,7 +934,7 @@ export default function AiChatWidget({
                 type="button"
                 className={`icon-btn ${settingsOpen ? "icon-btn-active" : ""}`}
                 onClick={handleToggleSettings}
-                title="Pengaturan Tri-Brain AI (DeepSeek / NVIDIA / Gemini)"
+                title="Pengaturan Quad-Brain AI (DeepSeek / NVIDIA / Gemini / Meta Muse)"
                 aria-label="Pengaturan Model AI"
               >
                 <Settings size={14} />
@@ -934,12 +1004,21 @@ export default function AiChatWidget({
               </button>
               <button
                 type="button"
+                className={`ai-eng-btn ${engine === "meta" ? "active" : ""}`}
+                onClick={() => handleSelectEngine("meta")}
+                title={`Pakai Meta Muse (${aiConfig?.metaModel || "muse-spark-1.3"})`}
+              >
+                <span className={`ai-eng-dot ${aiConfig?.metaConfigured ? "ready" : ""}`} />
+                Meta
+              </button>
+              <button
+                type="button"
                 className={`ai-eng-btn ${engine === "council" ? "active" : ""}`}
                 onClick={() => handleSelectEngine("council")}
-                title="Ketiga AI menjawab paralel lalu berdebat & saling crosscheck"
+                title="Semua AI menjawab paralel lalu saling crosscheck poin-per-poin (3 ronde)"
               >
                 <Users size={11} />
-                3 AI Debat
+                4 AI Debat
               </button>
             </div>
             <span className="ai-model-pill" title={activeSubtitle}>
@@ -953,7 +1032,8 @@ export default function AiChatWidget({
                 {[
                   { id: "deepseek", label: "DeepSeek", ready: aiConfig?.deepseekConfigured },
                   { id: "nvidia", label: "NVIDIA", ready: aiConfig?.nvidiaConfigured },
-                  { id: "gemini", label: "Gemini", ready: aiConfig?.geminiConfigured }
+                  { id: "gemini", label: "Gemini", ready: aiConfig?.geminiConfigured },
+                  { id: "meta", label: "Meta Muse", ready: aiConfig?.metaConfigured }
                 ].map((tab) => (
                   <button
                     key={tab.id}
@@ -1097,10 +1177,54 @@ export default function AiChatWidget({
                 </div>
               )}
 
+              {cfgTab === "meta" && (
+                <div className="ai-settings-fields">
+                  <input
+                    type="password"
+                    value={cfgMetaKey}
+                    onChange={(e) => setCfgMetaKey(e.target.value)}
+                    placeholder={
+                      aiConfig?.metaConfigured
+                        ? "Key Meta Muse tersimpan (kosongkan jika tidak ganti)"
+                        : "Tempel API Key Meta Muse (LLM_...)"
+                    }
+                    autoComplete="off"
+                  />
+                  <div className="ai-preset-row">
+                    {AI_CHAT_MODEL_OPTIONS.meta.map((m) => (
+                      <button
+                        key={m.id}
+                        type="button"
+                        className={`ai-mini-chip ${cfgMetaModel === m.id ? "active" : ""}`}
+                        onClick={() => setCfgMetaModel(m.id)}
+                      >
+                        {m.label}
+                      </button>
+                    ))}
+                  </div>
+                  <div className="ai-settings-two">
+                    <input
+                      type="text"
+                      value={cfgMetaModel}
+                      onChange={(e) => setCfgMetaModel(e.target.value)}
+                      placeholder="muse-spark-1.3"
+                      required
+                    />
+                    <input
+                      type="url"
+                      value={cfgMetaUrl}
+                      onChange={(e) => setCfgMetaUrl(e.target.value)}
+                      placeholder="https://api.meta.ai/v1/chat/completions"
+                      required
+                    />
+                  </div>
+                </div>
+              )}
+
               <div className="ai-settings-foot">
                 <span className="muted">
                   {demoMode
-                    ? "Mode Demo aman: API AI (DeepSeek, NVIDIA, Gemini) dikunci agar kuota & billing Anda terlindungi."
+                    ? "Mode Demo aman: API AI (DeepSeek, NVIDIA, Gemini, Meta Muse) dikunci agar kuota & billing Anda terlindungi."
                     : "Sinkron otomatis dengan key IDX Trading Desk di Apps Script."}
                 </span>
                 <button type="submit" disabled={savingCfg || demoMode} className="btn btn-primary btn-sm">
@@ -1358,7 +1482,7 @@ export default function AiChatWidget({
                 <Loader2 size={13} className="spin" />
                 <span>
                   {engine === "council"
-                    ? "Panel 3 AI sedang berdebat & crosscheck..."
+                    ? "Panel 4 AI sedang berdebat & crosscheck poin-per-poin..."
                     : "Menganalisis..."}
                 </span>
               </div>

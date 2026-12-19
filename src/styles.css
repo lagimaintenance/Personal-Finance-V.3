@@ -2745,10 +2745,13 @@ textarea:focus {
 
 .ai-engine-switch {
   display: inline-flex;
+  flex-wrap: wrap;
   align-items: center;
+  gap: 2px;
+  max-width: 100%;
   background: var(--bg-subtle);
   border: 1px solid var(--border);
-  border-radius: 999px;
+  border-radius: 14px;
   padding: 2px;
   margin-right: 0.15rem;
 }
@@ -3632,6 +3635,19 @@ body,
 .ai-council-item-err {
   color: var(--danger, #ef4444);
   font-size: 0.69rem;
+}
+
+.ai-council-sec-lbl {
+  font-size: 0.61rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--text-muted);
+  margin-top: 0.25rem;
+}
+
+.ai-council-item.is-r2 {
+  border-left: 2px solid var(--accent, #10b981);
 }
 
 .ai-model-pill {
@@ -5206,8 +5222,122 @@ body,
 
 .td-tri-cfg-grid {
   display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
+  grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 0.75rem;
+}
+
+.td-xcheck-panel {
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  padding: 0.85rem 0.95rem;
+  background: rgba(255, 255, 255, 0.02);
+  display: flex;
+  flex-direction: column;
+  gap: 0.65rem;
+}
+
+.td-xcheck-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.6rem;
+  flex-wrap: wrap;
+  font-size: 0.85rem;
+}
+
+.td-xcheck-list {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+}
+
+.td-xcheck-card {
+  border: 1px solid var(--border);
+  border-radius: 9px;
+  padding: 0.6rem 0.72rem;
+  background: rgba(255, 255, 255, 0.015);
+  display: flex;
+  flex-direction: column;
+  gap: 0.35rem;
+}
+
+.td-xcheck-card-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.45rem;
+  flex-wrap: wrap;
+}
+
+.td-xcheck-id {
+  font-size: 0.72rem;
+  font-weight: 700;
+  color: var(--text);
+}
+
+.td-xcheck-claim {
+  font-size: 0.76rem;
+  line-height: 1.42;
+  color: var(--text);
+}
+
+.td-xcheck-reviews {
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+  padding-top: 0.28rem;
+  border-top: 1px dashed var(--border);
+}
+
+.td-xcheck-rev {
+  display: flex;
+  align-items: baseline;
+  gap: 0.4rem;
+  flex-wrap: wrap;
+  font-size: 0.72rem;
+  line-height: 1.38;
+}
+
+.td-xcheck-badge {
+  font-size: 0.63rem;
+  font-weight: 700;
+  padding: 0.08rem 0.38rem;
+  border-radius: 5px;
+  white-space: nowrap;
+}
+
+.td-xcheck-badge.is-setuju {
+  background: rgba(16, 185, 129, 0.14);
+  color: #10b981;
+}
+
+.td-xcheck-badge.is-koreksi {
+  background: rgba(245, 158, 11, 0.14);
+  color: #f59e0b;
+}
+
+.td-xcheck-badge.is-bantah {
+  background: rgba(239, 68, 68, 0.14);
+  color: #ef4444;
+}
+
+.td-xcheck-blind {
+  font-size: 0.74rem;
+  padding-top: 0.35rem;
+  border-top: 1px solid var(--border);
+}
+
+.td-xcheck-blind ul {
+  margin: 0.25rem 0 0 1.1rem;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 0.18rem;
+}
+
+[data-theme="light"] .td-xcheck-panel,
+[data-theme="light"] .td-xcheck-card {
+  background: rgba(15, 23, 42, 0.025);
 }
 
 .td-brain-card {

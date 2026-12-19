@@ -117,11 +117,14 @@ export default function App() {
     deepseekConfigured: false,
     nvidiaConfigured: false,
     geminiConfigured: false,
+    metaConfigured: false,
     deepseekApiUrl: "https://api.deepseek.com/chat/completions",
     deepseekModel: "deepseek-chat",
     nvidiaApiUrl: "https://integrate.api.nvidia.com/v1/chat/completions",
     nvidiaModel: "nvidia/nemotron-3-ultra-550b-a55b",
     geminiModel: "gemini-4-hydrogen",
+    metaApiUrl: "https://api.meta.ai/v1/chat/completions",
+    metaModel: "muse-spark-1.3",
     provider: "deepseek",
     model: "deepseek-chat",
     apiUrl: "https://api.deepseek.com/chat/completions"
@@ -410,9 +413,11 @@ export default function App() {
       geminiConfigured: false,
       deepseekConfigured: false,
       nvidiaConfigured: false,
+      metaConfigured: false,
       geminiModel: "gemini-4-hydrogen",
       deepseekModel: "deepseek-chat",
       nvidiaModel: "nvidia/nemotron-3-ultra-550b-a55b",
+      metaModel: "muse-spark-1.3",
       provider: "gemini",
       model: "gemini-4-hydrogen"
     });
@@ -752,10 +757,12 @@ export default function App() {
         deepseekConfigured: Boolean(cfg?.deepseekKey || prev?.deepseekConfigured),
         nvidiaConfigured: Boolean(cfg?.nvidiaKey || prev?.nvidiaConfigured),
         geminiConfigured: Boolean(cfg?.geminiKey || prev?.geminiConfigured),
+        metaConfigured: Boolean(cfg?.metaKey || prev?.metaConfigured),
         configured: Boolean(
           cfg?.deepseekKey ||
             cfg?.nvidiaKey ||
             cfg?.geminiKey ||
+            cfg?.metaKey ||
             cfg?.apiKey ||
             prev?.configured
         )

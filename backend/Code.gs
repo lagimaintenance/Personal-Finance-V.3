@@ -1957,23 +1957,42 @@ function getAiConfigInternal_() {
         .trim()
         .replace(/^models\//i, "") || "gemini-4-hydrogen";
 
+  const metaKey = tdCfg
+    ? tdCfg.metaKey
+    : String(props.getProperty("TD_META_API_KEY") || "").trim();
+  const metaApiUrl = tdCfg
+    ? tdCfg.metaApiUrl
+    : String(props.getProperty("TD_META_API_URL") || "https://api.meta.ai/v1/chat/completions").trim() ||
+      "https://api.meta.ai/v1/chat/completions";
+  const metaModel = tdCfg
+    ? tdCfg.metaModel
+    : String(props.getProperty("TD_META_MODEL") || "muse-spark-1.3").trim() || "muse-spark-1.3";
+
   const activeProvider = deepseekKey
     ? "deepseek"
     : nvidiaKey
       ? (sharedProvider === "openrouter" || sharedProvider === "groq" ? sharedProvider : "nvidia")
       : geminiKey
         ? "gemini"
-        : sharedProvider || "deepseek";
+        : metaKey
+          ? "meta"
+          : sharedProvider || "deepseek";
 
   return {
     apiKey: sharedAiKey || deepseekKey || nvidiaKey,
     provider: activeProvider,
     apiUrl:
       sharedApiUrl ||
-      (activeProvider === "deepseek" ? deepseekApiUrl : nvidiaApiUrl),
+      (activeProvider === "deepseek" ? deepseekApiUrl : activeProvider === "meta" ? metaApiUrl : nvidiaApiUrl),
     model:
       sharedModel ||
-      (activeProvider === "deepseek" ? deepseekModel : activeProvider === "gemini" ? geminiModel : nvidiaModel),
+      (activeProvider === "deepseek"
+        ? deepseekModel
+        : activeProvider === "gemini"
+          ? geminiModel
+          : activeProvider === "meta"
+            ? metaModel
+            : nvidiaModel),
     deepseekKey,
     deepseekApiUrl,
     deepseekModel,
@@ -1981,22 +2000,28 @@ function getAiConfigInternal_() {
     nvidiaApiUrl,
     nvidiaModel,
     geminiKey,
-    geminiModel
+    geminiModel,
+    metaKey,
+    metaApiUrl,
+    metaModel
   };
 }
 
 function getAiConfigPublic_() {
   const cfg = getAiConfigInternal_();
   return {
-    configured: Boolean(cfg.deepseekKey || cfg.nvidiaKey || cfg.geminiKey || cfg.apiKey),
+    configured: Boolean(cfg.deepseekKey || cfg.nvidiaKey || cfg.geminiKey || cfg.metaKey || cfg.apiKey),
     deepseekConfigured: Boolean(cfg.deepseekKey),
     nvidiaConfigured: Boolean(cfg.nvidiaKey),
     geminiConfigured: Boolean(cfg.geminiKey),
+    metaConfigured: Boolean(cfg.metaKey),
     deepseekApiUrl: cfg.deepseekApiUrl,
     deepseekModel: cfg.deepseekModel,
     nvidiaApiUrl: cfg.nvidiaApiUrl,
     nvidiaModel: cfg.nvidiaModel,
     geminiModel: cfg.geminiModel,
+    metaApiUrl: cfg.metaApiUrl,
+    metaModel: cfg.metaModel,
     provider: cfg.provider,
     apiUrl: cfg.apiUrl,
     model: cfg.model
@@ -2046,6 +2071,18 @@ function saveAiConfig_(payload) {
     );
   }
 
+  if (p.clearMetaKey === true) {
+    props.deleteProperty("TD_META_API_KEY");
+  } else if (String(p.metaKey || "").trim()) {
+    props.setProperty("TD_META_API_KEY", String(p.metaKey).trim());
+  }
+  if (String(p.metaApiUrl || "").trim()) {
+    props.setProperty("TD_META_API_URL", String(p.metaApiUrl).trim());
+  }
+  if (String(p.metaModel || "").trim()) {
+    props.setProperty("TD_META_MODEL", String(p.metaModel).trim());
+  }
+
   // Legacy single-provider compatibility
   const legacyKey = String(p.apiKey || "").trim();
   const legacyProvider = String(p.provider || "").trim().toLowerCase();
@@ -2072,15 +2109,16 @@ function saveAiConfig_(payload) {
   const activeCount =
     (pub.deepseekConfigured ? 1 : 0) +
     (pub.nvidiaConfigured ? 1 : 0) +
-    (pub.geminiConfigured ? 1 : 0);
+    (pub.geminiConfigured ? 1 : 0) +
+    (pub.metaConfigured ? 1 : 0);
 
   return {
     status: "ok",
     data: pub,
     message:
-      p.clearKey || p.clearDeepseekKey || p.clearNvidiaKey || p.clearGeminiKey
-        ? "Konfigurasi AI Chat diperbarui (" + activeCount + "/3 aktif)."
-        : "Pengaturan AI Chat (" + activeCount + "/3 engine aktif, sinkron dengan IDX Desk) tersimpan aman di server."
+      p.clearKey || p.clearDeepseekKey || p.clearNvidiaKey || p.clearGeminiKey || p.clearMetaKey
+        ? "Konfigurasi AI Chat diperbarui (" + activeCount + "/4 aktif)."
+        : "Pengaturan AI Chat (" + activeCount + "/4 engine aktif, sinkron dengan IDX Desk) tersimpan aman di server."
   };
 }
 
@@ -2180,6 +2218,10 @@ function parseChatSpecResponse_(spec, res, startedMs) {
       typeof tdIsQuotaError_ === "function"
         ? tdIsQuotaError_(errMsg, code)
         : code === 429 || /quota|rate\s*limit|resource_exhausted/i.test(errMsg);
+    const isBilling =
+      typeof tdIsBillingError_ === "function"
+        ? tdIsBillingError_(errMsg, code)
+        : code === 402 || /billing_not_configured|billing_error|billing issue|payment required/i.test(errMsg);
     return {
       ok: false,
       brain: spec.brain,
@@ -2187,7 +2229,8 @@ function parseChatSpecResponse_(spec, res, startedMs) {
       model: spec.model,
       httpCode: code,
       isQuota: isQuota,
-      code: isQuota ? "AI_QUOTA_EXCEEDED" : "AI_UPSTREAM_ERROR",
+      isBilling: isBilling,
+      code: isBilling ? "AI_BILLING_REQUIRED" : isQuota ? "AI_QUOTA_EXCEEDED" : "AI_UPSTREAM_ERROR",
       error: errMsg,
       latencyMs: latencyMs
     };
@@ -2349,6 +2392,13 @@ function callTriBrainDebateChat_(cfg, payload, systemPrompt, messagesIn, tempera
   const nvKey = cfg.nvidiaKey || cfg.apiKey;
   const nvUrl = cfg.nvidiaApiUrl || cfg.apiUrl || "https://integrate.api.nvidia.com/v1/chat/completions";
   const nvModel = cfg.nvidiaModel || cfg.model || "nvidia/nemotron-3-ultra-550b-a55b";
+  const mtKey = cfg.metaKey;
+  const mtUrl = cfg.metaApiUrl || "https://api.meta.ai/v1/chat/completions";
+  const mtModel = cfg.metaModel || "muse-spark-1.3";
+
+  const round1Sys =
+    systemPrompt +
+    "\n\nFORMAT PANEL ROUND 1: Jawab ringkas dengan poin bernomor (1., 2., 3.) agar mudah di-crosscheck poin-per-poin oleh AI lain. Sertakan nominal/angka asli dari konteks.";
 
   if (cfg.deepseekKey) {
     specs.push(
@@ -2358,7 +2408,7 @@ function callTriBrainDebateChat_(cfg, payload, systemPrompt, messagesIn, tempera
         cfg.deepseekKey,
         cfg.deepseekApiUrl,
         cfg.deepseekModel || "deepseek-chat",
-        systemPrompt,
+        round1Sys,
         messagesIn,
         temperature
       )
@@ -2375,7 +2425,7 @@ function callTriBrainDebateChat_(cfg, payload, systemPrompt, messagesIn, tempera
         nvKey,
         nvUrl,
         nvModel,
-        systemPrompt,
+        round1Sys,
         messagesIn,
         temperature
       )
@@ -2387,25 +2437,43 @@ function callTriBrainDebateChat_(cfg, payload, systemPrompt, messagesIn, tempera
   if (cfg.geminiKey) {
     const cleanGemini = String(cfg.geminiModel || "gemini-4-hydrogen").trim().replace(/^models\//i, "");
     specs.push(
-      buildGeminiChatSpec_(cfg.geminiKey, cleanGemini, systemPrompt, messagesIn, temperature)
+      buildGeminiChatSpec_(cfg.geminiKey, cleanGemini, round1Sys, messagesIn, temperature)
     );
   } else {
     statuses.push({ brain: "gemini", label: "Gemini", model: cfg.geminiModel, ok: false, skipped: true, error: "API Key belum diisi." });
+  }
+
+  if (mtKey) {
+    specs.push(
+      buildOpenAiChatSpec_(
+        "meta",
+        "Meta Muse",
+        mtKey,
+        mtUrl,
+        mtModel,
+        round1Sys,
+        messagesIn,
+        temperature
+      )
+    );
+  } else {
+    statuses.push({ brain: "meta", label: "Meta Muse", model: mtModel, ok: false, skipped: true, error: "API Key belum diisi." });
   }
 
   if (!specs.length) {
     return {
       status: "error",
       code: "AI_NOT_CONFIGURED",
-      message: "Minimal 1 API Key (DeepSeek / NVIDIA / Gemini) harus diatur dulu di ikon gear."
+      message: "Minimal 1 API Key (DeepSeek / NVIDIA / Gemini / Meta Muse) harus diatur dulu di ikon gear."
     };
   }
 
-  // Round 1: Parallel call to all configured AI agents
+  // Round 1: Parallel independent analysis across all configured AI agents
   const tRound1 = Date.now();
   const responses = UrlFetchApp.fetchAll(specs.map(function (s) { return s.request; }));
   const succeeded = [];
-  const brainOrder = { deepseek: 1, nvidia: 2, gemini: 3 };
+  const brainOrder = { deepseek: 1, nvidia: 2, gemini: 3, meta: 4 };
+  const brainCode = { deepseek: "DS", nvidia: "NV", gemini: "GM", meta: "MT" };
 
   for (let i = 0; i < specs.length; i++) {
     let parsedOut = parseChatSpecResponse_(specs[i], responses[i], tRound1);
@@ -2423,7 +2491,7 @@ function callTriBrainDebateChat_(cfg, payload, systemPrompt, messagesIn, tempera
           : [specs[i].model, "gemini-3.8-flash", "gemini-3.5-flash-lite"];
       for (let g = 1; g < gList.length; g++) {
         if (gList[g] === specs[i].model) continue;
-        const fbSpec = buildGeminiChatSpec_(cfg.geminiKey, gList[g], systemPrompt, messagesIn, temperature);
+        const fbSpec = buildGeminiChatSpec_(cfg.geminiKey, gList[g], round1Sys, messagesIn, temperature);
         const fbT0 = Date.now();
         const fbRes = UrlFetchApp.fetch(fbSpec.request.url, fbSpec.request);
         const fbOut = parseChatSpecResponse_(fbSpec, fbRes, fbT0);
@@ -2443,6 +2511,7 @@ function callTriBrainDebateChat_(cfg, payload, systemPrompt, messagesIn, tempera
       ok: parsedOut.ok,
       skipped: false,
       isQuota: Boolean(parsedOut.isQuota),
+      isBilling: Boolean(parsedOut.isBilling),
       latencyMs: parsedOut.latencyMs,
       text: parsedOut.ok ? parsedOut.text : "",
       error: parsedOut.ok ? "" : parsedOut.error
@@ -2467,39 +2536,115 @@ function callTriBrainDebateChat_(cfg, payload, systemPrompt, messagesIn, tempera
     };
   }
 
-  // Round 2: Debate & Crosscheck synthesis when >= 2 brains replied and time budget allows
+  const latestUserContent = String(messagesIn[messagesIn.length - 1].content || "");
+
+  // Round 2: True parallel peer cross-check — EVERY AI checks EVERY OTHER AI's Round 1 points
+  const peerCrossChecks = [];
+  let round2Done = false;
+
+  if (succeeded.length >= 2 && Date.now() - tStart < 22000) {
+    const r2Specs = [];
+    const r2Sys =
+      systemPrompt +
+      "\n\nPERAN ROUND 2 (CROSSCHECK SILANG): Audit SETIAP poin & angka dari AI lain terhadap data keuangan live asli. Jangan basa-basi, langsung tandai [SETUJU], [KOREKSI], atau [BANTAH] beserta koreksi angka/logikanya.";
+
+    succeeded.forEach(function (ag) {
+      const othersBlock = succeeded
+        .filter(function (o) { return o.brain !== ag.brain; })
+        .map(function (o) {
+          const tag = brainCode[o.brain] || "AI";
+          return "=== POIN [" + tag + "] " + o.label.toUpperCase() + " (" + o.model + ") ===\n" + o.text;
+        })
+        .join("\n\n");
+
+      const r2UserMsg =
+        latestUserContent +
+        "\n\n[ROUND 1 — POIN AI LAIN YANG WAJIB KAMU CROSSCHECK]\n" +
+        othersBlock +
+        "\n\n[INSTRUKSI CROSSCHECK RINGKAS]\n" +
+        "Periksa satu per satu poin utama AI lain di atas:\n" +
+        "- Tulis bullet dengan format: `[KODE_AI] SETUJU / KOREKSI / BANTAH: <alasan singkat berbasis angka data live>`\n" +
+        "- Sebutkan 1 hal/risiko penting yang luput dari AI lain (jika ada).\n" +
+        "- Akhiri dengan: `Sikap Akhir: TETAP` atau `Sikap Akhir: BERUBAH (<alasan singkat>)`.\n" +
+        "- JANGAN sertakan blok ```action``` di Round 2.";
+
+      const r2Msgs = [{ role: "user", content: r2UserMsg }];
+      if (ag.brain === "deepseek") {
+        r2Specs.push(buildOpenAiChatSpec_("deepseek", "DeepSeek", cfg.deepseekKey, cfg.deepseekApiUrl, cfg.deepseekModel || "deepseek-chat", r2Sys, r2Msgs, 0.2));
+      } else if (ag.brain === "nvidia") {
+        r2Specs.push(buildOpenAiChatSpec_("nvidia", "NVIDIA", nvKey, nvUrl, nvModel, r2Sys, r2Msgs, 0.2));
+      } else if (ag.brain === "meta") {
+        r2Specs.push(buildOpenAiChatSpec_("meta", "Meta Muse", mtKey, mtUrl, mtModel, r2Sys, r2Msgs, 0.2));
+      } else {
+        r2Specs.push(buildGeminiChatSpec_(cfg.geminiKey, ag.model || cfg.geminiModel, r2Sys, r2Msgs, 0.2));
+      }
+    });
+
+    if (r2Specs.length) {
+      const tR2 = Date.now();
+      try {
+        const r2Responses = UrlFetchApp.fetchAll(r2Specs.map(function (s) { return s.request; }));
+        for (let i = 0; i < r2Specs.length; i++) {
+          const r2Out = parseChatSpecResponse_(r2Specs[i], r2Responses[i], tR2);
+          peerCrossChecks.push({
+            brain: r2Out.brain,
+            label: r2Out.label,
+            model: r2Out.model,
+            ok: r2Out.ok,
+            latencyMs: r2Out.latencyMs,
+            text: r2Out.ok ? r2Out.text : "",
+            error: r2Out.ok ? "" : r2Out.error
+          });
+        }
+        round2Done = peerCrossChecks.some(function (x) { return x.ok; });
+      } catch (_) {}
+    }
+  }
+
+  // Round 3: Moderator synthesis combining Round 1 + ALL Round 2 peer cross-checks
   let finalText = succeeded[0].text;
   let judgeInfo = null;
   let round2Error = "";
 
-  if (succeeded.length >= 2 && Date.now() - tStart < 17000) {
-    const latestUserContent = String(messagesIn[messagesIn.length - 1].content || "");
+  if (succeeded.length >= 2 && Date.now() - tStart < 40000) {
     const agentBlocks = succeeded
       .map(function (a) {
-        return "=== PENDAPAT " + a.label.toUpperCase() + " (" + a.model + ") ===\n" + a.text;
+        return "=== ROUND 1 [" + (brainCode[a.brain] || "AI") + "] " + a.label.toUpperCase() + " (" + a.model + ") ===\n" + a.text;
       })
       .join("\n\n");
 
+    const okCross = peerCrossChecks.filter(function (c) { return c.ok && c.text; });
+    const crossBlocks = okCross.length
+      ? "\n\n[HASIL ROUND 2 — AUDIT SILANG ANTAR AI]\n" +
+        okCross
+          .map(function (c) {
+            return "=== CROSSCHECK OLEH " + c.label.toUpperCase() + " ===\n" + c.text;
+          })
+          .join("\n\n")
+      : "";
+
     const debateUserPrompt =
       latestUserContent +
-      "\n\n[HASIL ROUND 1 PANEL " + succeeded.length + " AI — TUGAS CROSSCHECK & DEBAT]\n" +
+      "\n\n[HASIL ROUND 1 PANEL " + succeeded.length + " AI]\n" +
       agentBlocks +
-      "\n\n[INSTRUKSI MODERATOR DEBAT]\n" +
-      "Bandingkan ketiga/kedua pendapat di atas secara kritis terhadap [KONTEKS DATA KEUANGAN LIVE] asli milik pengguna.\n" +
-      "1) Cek ulang semua nominal Rp, persentase, _id transaksi, dan logika risiko — koreksi jika ada agen yang keliru atau meleset.\n" +
+      crossBlocks +
+      "\n\n[INSTRUKSI MODERATOR DEBAT FINAL]\n" +
+      "Bandingkan semua pendapat Round 1 DAN hasil audit silang Round 2 terhadap [KONTEKS DATA KEUANGAN LIVE] asli.\n" +
+      "1) Cek ulang semua nominal Rp, persentase, _id transaksi, dan logika risiko.\n" +
       "2) Tulis jawaban ringkas, tajam, dan terstruktur dengan bagian:\n" +
-      "**Kesimpulan Crosscheck:** (jawaban terbaik & paling akurat setelah verifikasi silang)\n" +
-      "**Poin Sepakat:** (bullet singkat hal yang disetujui panel)\n" +
-      "**Perbedaan / Koreksi Antar Agen:** (sebut spesifik agen mana yang dikoreksi/berbeda pandangan, atau tulis 'Semua agen sejalan' bila konsisten)\n" +
-      "3) ATURAN BLOK ACTION: Jika pengguna meminta mencatat/edit/hapus transaksi, update posisi kas, atau atur Mode Jalan dan mayoritas panel setuju, taruh MAKSIMAL SATU blok ```action ... ``` valid di baris paling bawah (pastikan _id benar-benar ada di data live). Jika pengguna hanya bertanya/minta analisis, JANGAN sertakan blok ```action```.";
+      "**Kesimpulan Crosscheck:** (jawaban terbaik & paling akurat setelah verifikasi silang antar AI)\n" +
+      "**Poin Sepakat:** (bullet singkat hal yang lolos verifikasi panel)\n" +
+      "**Koreksi / Bantahan Antar Agen:** (sebut spesifik poin AI mana yang dikoreksi/dibantah & putusan berbasis data, atau 'Semua agen sejalan' bila konsisten)\n" +
+      "3) ATURAN BLOK ACTION: Jika pengguna meminta mencatat/edit/hapus transaksi, update posisi kas, atau atur Mode Jalan dan mayoritas panel setuju, taruh MAKSIMAL SATU blok ```action ... ``` valid di baris paling bawah (pastikan _id benar-benar ada di data live). Jika hanya analisis/tanya, JANGAN sertakan blok ```action```.";
 
     const judgeSys =
       systemPrompt +
-      "\n\nPERAN TAMBAHAN ROUND 2: Kamu adalah Moderator Crosscheck Dewan AI. Utamakan akurasi angka nyata daripada basa-basi.";
+      "\n\nPERAN MODERATOR FINAL ROUND 3: Sintesis debat silang antar AI. Utamakan kebenaran angka nyata dibanding suara terbanyak.";
 
-    // Prefer DeepSeek -> NVIDIA -> Gemini from active succeeded brains
+    // Prefer DeepSeek -> Meta Muse -> NVIDIA -> Gemini from active succeeded brains
     const judgeBrain =
       succeeded.find(function (a) { return a.brain === "deepseek"; }) ||
+      succeeded.find(function (a) { return a.brain === "meta"; }) ||
       succeeded.find(function (a) { return a.brain === "nvidia"; }) ||
       succeeded[0];
 
@@ -2507,33 +2652,13 @@ function callTriBrainDebateChat_(cfg, payload, systemPrompt, messagesIn, tempera
     let judgeRes = null;
     try {
       if (judgeBrain.brain === "deepseek") {
-        judgeRes = callOpenAiCompatibleChat_(
-          "DeepSeek",
-          cfg.deepseekKey,
-          cfg.deepseekApiUrl,
-          cfg.deepseekModel || "deepseek-chat",
-          judgeSys,
-          judgeMsgs,
-          0.2
-        );
+        judgeRes = callOpenAiCompatibleChat_("DeepSeek", cfg.deepseekKey, cfg.deepseekApiUrl, cfg.deepseekModel || "deepseek-chat", judgeSys, judgeMsgs, 0.2);
+      } else if (judgeBrain.brain === "meta") {
+        judgeRes = callOpenAiCompatibleChat_("Meta Muse", mtKey, mtUrl, mtModel, judgeSys, judgeMsgs, 0.2);
       } else if (judgeBrain.brain === "nvidia") {
-        judgeRes = callOpenAiCompatibleChat_(
-          "NVIDIA",
-          nvKey,
-          nvUrl,
-          nvModel,
-          judgeSys,
-          judgeMsgs,
-          0.2
-        );
+        judgeRes = callOpenAiCompatibleChat_("NVIDIA", nvKey, nvUrl, nvModel, judgeSys, judgeMsgs, 0.2);
       } else {
-        judgeRes = callGeminiNativeChat_(
-          cfg.geminiKey,
-          judgeBrain.model || cfg.geminiModel,
-          judgeSys,
-          judgeMsgs,
-          0.2
-        );
+        judgeRes = callGeminiNativeChat_(cfg.geminiKey, judgeBrain.model || cfg.geminiModel, judgeSys, judgeMsgs, 0.2);
       }
 
       if (judgeRes && judgeRes.status === "ok" && judgeRes.data && judgeRes.data.text) {
@@ -2559,13 +2684,15 @@ function callTriBrainDebateChat_(cfg, payload, systemPrompt, messagesIn, tempera
       text: finalText,
       provider: "council",
       model: judgeInfo
-        ? "Panel " + succeeded.length + " AI (" + activeNames + ") · Moderator: " + judgeInfo.label
+        ? "Panel " + succeeded.length + " AI (" + activeNames + ") · Crosscheck" + (round2Done ? " 3 Ronde" : "") + " · Mod: " + judgeInfo.label
         : "Panel " + succeeded.length + " AI (" + activeNames + ")",
       council: {
         synthesized: Boolean(judgeInfo),
+        round2Done: round2Done,
         round2Error: round2Error,
         moderator: judgeInfo,
         agents: statuses,
+        peerCrossChecks: peerCrossChecks,
         totalLatencyMs: Date.now() - tStart
       }
     }
@@ -2585,8 +2712,27 @@ function callExternalAiChat_(payload) {
   const temperature = typeof p.temperature === "number" ? p.temperature : 0.4;
 
   try {
-    if (reqProvider === "council" || reqProvider === "debat" || reqProvider === "triple" || reqProvider === "3ai") {
+    if (reqProvider === "council" || reqProvider === "debat" || reqProvider === "triple" || reqProvider === "3ai" || reqProvider === "quad" || reqProvider === "4ai") {
       return callTriBrainDebateChat_(cfg, p, systemPrompt, messagesIn, temperature);
+    }
+
+    if (reqProvider === "meta") {
+      if (!cfg.metaKey) {
+        return {
+          status: "error",
+          code: "AI_NOT_CONFIGURED",
+          message: "API Key Meta Muse belum diatur. Klik ikon gear di header chat AI untuk memasukkan key."
+        };
+      }
+      return callOpenAiCompatibleChat_(
+        "Meta Muse",
+        cfg.metaKey,
+        cfg.metaApiUrl || "https://api.meta.ai/v1/chat/completions",
+        p.model || cfg.metaModel || "muse-spark-1.3",
+        systemPrompt,
+        messagesIn,
+        temperature
+      );
     }
 
     if (reqProvider === "gemini") {

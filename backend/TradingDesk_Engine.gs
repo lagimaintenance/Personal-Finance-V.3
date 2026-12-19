@@ -44,7 +44,9 @@ const TD_DEFAULT_DEEPSEEK_URL = "https://api.deepseek.com/chat/completions";
 const TD_DEFAULT_DEEPSEEK_MODEL = "deepseek-chat";
 const TD_DEFAULT_NVIDIA_URL = "https://integrate.api.nvidia.com/v1/chat/completions";
 const TD_DEFAULT_NVIDIA_MODEL = "nvidia/nemotron-3-ultra-550b-a55b";
-const TD_DEFAULT_MODE = "triple";
+const TD_DEFAULT_META_URL = "https://api.meta.ai/v1/chat/completions";
+const TD_DEFAULT_META_MODEL = "muse-spark-1.3";
+const TD_DEFAULT_MODE = "quad";
 const TD_DEFAULT_WATCHLIST = [
   "BBCA", "BBRI", "BMRI", "BBNI", "TLKM", "ASII", "UNTR", "ADRO",
   "ANTM", "INDF", "ICBP", "KLBF", "AMRT", "BRIS", "PGAS", "PTBA"
@@ -107,13 +109,21 @@ function tdGetConfigInternal_() {
         TD_DEFAULT_NVIDIA_MODEL
     ).trim() || TD_DEFAULT_NVIDIA_MODEL;
 
-  const externalKey = nvidiaKey || deepseekKey || dedicatedExtKey || sharedAiKey;
+  const metaKey = String(props.getProperty("TD_META_API_KEY") || "").trim();
+  const metaApiUrl =
+    String(props.getProperty("TD_META_API_URL") || TD_DEFAULT_META_URL).trim() ||
+    TD_DEFAULT_META_URL;
+  const metaModel =
+    String(props.getProperty("TD_META_MODEL") || TD_DEFAULT_META_MODEL).trim() ||
+    TD_DEFAULT_META_MODEL;
+
+  const externalKey = nvidiaKey || deepseekKey || metaKey || dedicatedExtKey || sharedAiKey;
   const externalApiUrl =
     legacyExtUrl ||
-    (nvidiaKey ? nvidiaApiUrl : deepseekKey ? deepseekApiUrl : TD_DEFAULT_EXT_URL);
+    (nvidiaKey ? nvidiaApiUrl : deepseekKey ? deepseekApiUrl : metaKey ? metaApiUrl : TD_DEFAULT_EXT_URL);
   const externalModel =
     legacyExtModel ||
-    (nvidiaKey ? nvidiaModel : deepseekKey ? deepseekModel : TD_DEFAULT_EXT_MODEL);
+    (nvidiaKey ? nvidiaModel : deepseekKey ? deepseekModel : metaKey ? metaModel : TD_DEFAULT_EXT_MODEL);
   const externalFallbackModel = String(
     props.getProperty("TD_EXTERNAL_FALLBACK_MODEL") || ""
   ).trim();
@@ -122,6 +132,7 @@ function tdGetConfigInternal_() {
     .trim()
     .toLowerCase();
   const validModes = {
+    quad: 1,
     triple: 1,
     dual: 1,
     dual_reverse: 1,
@@ -140,6 +151,9 @@ function tdGetConfigInternal_() {
     nvidiaKey: nvidiaKey,
     nvidiaApiUrl: nvidiaApiUrl,
     nvidiaModel: nvidiaModel,
+    metaKey: metaKey,
+    metaApiUrl: metaApiUrl,
+    metaModel: metaModel,
     externalKey: externalKey,
     usingSharedAiKey: Boolean(!dedicatedExtKey && !dedicatedNvidiaKey && sharedAiKey),
     externalApiUrl: externalApiUrl,
@@ -152,7 +166,10 @@ function tdGetConfigInternal_() {
 function tdActionGetConfig_() {
   const cfg = tdGetConfigInternal_();
   const activeBrainCount =
-    (cfg.deepseekKey ? 1 : 0) + (cfg.nvidiaKey ? 1 : 0) + (cfg.geminiKey ? 1 : 0);
+    (cfg.deepseekKey ? 1 : 0) +
+    (cfg.nvidiaKey ? 1 : 0) +
+    (cfg.geminiKey ? 1 : 0) +
+    (cfg.metaKey ? 1 : 0);
   return {
     status: "ok",
     data: {
@@ -161,6 +178,7 @@ function tdActionGetConfig_() {
       geminiConfigured: Boolean(cfg.geminiKey),
       deepseekConfigured: Boolean(cfg.deepseekKey),
       nvidiaConfigured: Boolean(cfg.nvidiaKey),
+      metaConfigured: Boolean(cfg.metaKey),
       externalConfigured: Boolean(cfg.externalKey),
       usingSharedAiKey: cfg.usingSharedAiKey,
       model: cfg.geminiModel,
@@ -170,6 +188,8 @@ function tdActionGetConfig_() {
       deepseekModel: cfg.deepseekModel,
       nvidiaApiUrl: cfg.nvidiaApiUrl,
       nvidiaModel: cfg.nvidiaModel,
+      metaApiUrl: cfg.metaApiUrl,
+      metaModel: cfg.metaModel,
       externalApiUrl: cfg.externalApiUrl,
       externalModel: cfg.externalModel,
       externalFallbackModel: cfg.externalFallbackModel,
@@ -200,6 +220,12 @@ function tdActionSaveConfig_(payload) {
     props.setProperty("TD_NVIDIA_API_KEY", String(p.nvidiaKey).trim());
   }
 
+  if (p.clearMetaKey === true) {
+    props.deleteProperty("TD_META_API_KEY");
+  } else if (String(p.metaKey || "").trim()) {
+    props.setProperty("TD_META_API_KEY", String(p.metaKey).trim());
+  }
+
   if (p.clearExternalKey === true) {
     props.deleteProperty("TD_EXTERNAL_API_KEY");
   } else if (String(p.externalKey || "").trim()) {
@@ -219,6 +245,11 @@ function tdActionSaveConfig_(payload) {
   const nvModel = String(p.nvidiaModel || "").trim();
   if (nvModel) props.setProperty("TD_NVIDIA_MODEL", nvModel);
 
+  const mtUrl = String(p.metaApiUrl || "").trim();
+  if (mtUrl) props.setProperty("TD_META_API_URL", mtUrl);
+  const mtModel = String(p.metaModel || "").trim();
+  if (mtModel) props.setProperty("TD_META_MODEL", mtModel);
+
   const extUrl = String(p.externalApiUrl || "").trim();
   if (extUrl) props.setProperty("TD_EXTERNAL_API_URL", extUrl);
 
@@ -233,6 +264,7 @@ function tdActionSaveConfig_(payload) {
 
   const rawMode = String(p.mode || "").trim().toLowerCase();
   if (
+    rawMode === "quad" ||
     rawMode === "triple" ||
     rawMode === "dual" ||
     rawMode === "dual_reverse" ||
@@ -246,7 +278,7 @@ function tdActionSaveConfig_(payload) {
   return {
     status: "ok",
     data: pub,
-    message: "Pengaturan Tri-Brain (DeepSeek + NVIDIA + Gemini) tersimpan aman di Script Properties."
+    message: "Pengaturan Quad-Brain (DeepSeek + NVIDIA + Gemini + Meta Muse) tersimpan aman di Script Properties."
   };
 }
 
@@ -1207,6 +1239,27 @@ function tdIsQuotaError_(errMsg, httpCode) {
   );
 }
 
+function tdIsBillingError_(errMsg, httpCode) {
+  if (Number(httpCode) === 402) return true;
+  return /billing_not_configured|billing_error|billing issue|payment required/i.test(
+    String(errMsg || "")
+  );
+}
+
+function tdBrainCode_(brain) {
+  const b = String(brain || "").toLowerCase();
+  if (b === "deepseek") return "DS";
+  if (b === "nvidia") return "NV";
+  if (b === "gemini") return "GM";
+  if (b === "meta") return "MT";
+  return b.slice(0, 2).toUpperCase() || "AI";
+}
+
+function tdIsPanelConsensusMode_(modeStr) {
+  const m = String(modeStr || "").toLowerCase();
+  return m === "quad" || m === "triple";
+}
+
 function tdBuildOpenAiFetchRequest_(brain, label, apiKey, apiUrl, model, promptText, temperature) {
   const headers = {
     Authorization: "Bearer " + apiKey,
@@ -1290,6 +1343,7 @@ function tdParseParallelItemResponse_(spec, res) {
       ok: false,
       httpCode: code,
       isQuota: tdIsQuotaError_(errMsg, code),
+      isBilling: tdIsBillingError_(errMsg, code),
       latencyMs: Date.now() - t0,
       error: errMsg
     };
@@ -1388,7 +1442,10 @@ function tdExecuteParallelSpecs_(specs) {
   return out;
 }
 
-function tdRunTriplePanel_(cfg, promptText, schema, temperature, skipGeminiReason) {
+function tdRunTriplePanel_(cfg, promptText, schema, temperature, skipGeminiReason, promptMap) {
+  const promptFor = function (brainId) {
+    return (promptMap && promptMap[brainId]) ? promptMap[brainId] : promptText;
+  };
   const specs = [];
   if (cfg.deepseekKey) {
     specs.push(
@@ -1398,7 +1455,7 @@ function tdRunTriplePanel_(cfg, promptText, schema, temperature, skipGeminiReaso
         cfg.deepseekKey,
         cfg.deepseekApiUrl,
         cfg.deepseekModel,
-        promptText,
+        promptFor("deepseek"),
         temperature
       )
     );
@@ -1411,7 +1468,20 @@ function tdRunTriplePanel_(cfg, promptText, schema, temperature, skipGeminiReaso
         cfg.nvidiaKey,
         cfg.nvidiaApiUrl,
         cfg.nvidiaModel,
-        promptText,
+        promptFor("nvidia"),
+        temperature
+      )
+    );
+  }
+  if (cfg.metaKey) {
+    specs.push(
+      tdBuildOpenAiFetchRequest_(
+        "meta",
+        "Meta Muse",
+        cfg.metaKey,
+        cfg.metaApiUrl || TD_DEFAULT_META_URL,
+        cfg.metaModel || TD_DEFAULT_META_MODEL,
+        promptFor("meta"),
         temperature
       )
     );
@@ -1423,7 +1493,7 @@ function tdRunTriplePanel_(cfg, promptText, schema, temperature, skipGeminiReaso
       tdBuildGeminiFetchRequest_(
         cfg.geminiKey,
         cfg.geminiModel,
-        promptText,
+        promptFor("gemini"),
         schema,
         temperature
       )
@@ -1441,7 +1511,7 @@ function tdRunTriplePanel_(cfg, promptText, schema, temperature, skipGeminiReaso
 
   if (!specs.length && !skippedFromPrev.length) {
     throw new Error(
-      "Belum ada API Key aktif. Isi API Key DeepSeek, NVIDIA, atau Gemini di menu Model & API."
+      "Belum ada API Key aktif. Isi API Key DeepSeek, NVIDIA, Gemini, atau Meta Muse di menu Model & API."
     );
   }
 
@@ -1456,7 +1526,7 @@ function tdRunTriplePanel_(cfg, promptText, schema, temperature, skipGeminiReaso
       const retrySpec = tdBuildGeminiFetchRequest_(
         cfg.geminiKey,
         gErr.httpCode === 400 ? cfg.geminiModel : fbModel,
-        promptText,
+        promptFor("gemini"),
         gErr.httpCode === 400 ? null : schema,
         temperature
       );
@@ -1638,11 +1708,15 @@ function tdActionTestModels_(payload) {
   const gKey = String(p.geminiKey || "").trim() || cfg.geminiKey;
   const gPrimary = String(p.geminiModel || "").trim().replace(/^models\//i, "") || cfg.geminiModel;
 
+  const mtKey = String(p.metaKey || "").trim() || cfg.metaKey;
+  const mtUrl = String(p.metaApiUrl || "").trim() || cfg.metaApiUrl || TD_DEFAULT_META_URL;
+  const mtModel = String(p.metaModel || "").trim() || cfg.metaModel || TD_DEFAULT_META_MODEL;
+
   const pingPrompt = 'Balas HANYA dengan JSON persis ini: {"ok":true,"status":"ready"}';
   const results = [];
   let recommendedGeminiModel = null;
 
-  // Test DeepSeek + NVIDIA + Gemini utama secara paralel
+  // Test DeepSeek + NVIDIA + Gemini + Meta Muse secara paralel
   const specs = [];
   if (!dsKey) {
     results.push({
@@ -1683,6 +1757,19 @@ function tdActionTestModels_(payload) {
     specs.push(tdBuildGeminiFetchRequest_(gKey, gPrimary, pingPrompt, null, 0));
   }
 
+  if (!mtKey) {
+    results.push({
+      provider: "meta",
+      label: "Meta Muse",
+      model: mtModel,
+      ok: false,
+      latencyMs: 0,
+      message: "API Key Meta Muse belum diisi."
+    });
+  } else {
+    specs.push(tdBuildOpenAiFetchRequest_("meta", "Meta Muse", mtKey, mtUrl, mtModel, pingPrompt, 0));
+  }
+
   const parallelRes = tdExecuteParallelSpecs_(specs);
   parallelRes.forEach(function (r) {
     if (r.brain === "gemini" && r.ok) {
@@ -1694,9 +1781,12 @@ function tdActionTestModels_(payload) {
       model: r.model,
       ok: r.ok,
       isQuota: Boolean(r.isQuota),
+      isBilling: Boolean(r.isBilling),
       latencyMs: r.latencyMs,
       message: r.ok
         ? "Aktif & siap dipakai (" + r.latencyMs + " ms)"
+        : r.isBilling
+        ? "Billing belum aktif (HTTP 402): " + r.error
         : (r.isQuota ? "Out of Quota / 429: " : "") + r.error
     });
   });
@@ -1835,13 +1925,20 @@ function tdActionStrategist_(payload) {
   const cfg = tdGetConfigInternal_();
   const activeMode = String((payload && payload.mode) || cfg.mode || TD_DEFAULT_MODE).toLowerCase();
 
-  if (activeMode === "triple") {
+  if (tdIsPanelConsensusMode_(activeMode)) {
     const panelResults = tdRunTriplePanel_(cfg, prompt, schema, 0.3, "");
     const okBrains = panelResults.filter(function (r) { return r.ok && r.data; });
     const skippedBrains = panelResults
       .filter(function (r) { return !r.ok; })
       .map(function (r) {
-        return { brain: r.brain, label: r.label, model: r.model, isQuota: Boolean(r.isQuota), error: r.error };
+        return {
+          brain: r.brain,
+          label: r.label,
+          model: r.model,
+          isQuota: Boolean(r.isQuota),
+          isBilling: Boolean(r.isBilling),
+          error: r.error
+        };
       });
     const longVotes = okBrains.filter(function (r) {
       return String(r.data.direction || "").toLowerCase() === "long";
@@ -1857,6 +1954,60 @@ function tdActionStrategist_(payload) {
     primaryPlan.key_risks = tdDedupeStrings_(mergedRisks, 5);
     const geminiSkipped = skippedBrains.find(function (s) { return s.brain === "gemini" && s.isQuota; });
 
+    const strategistViews = panelResults.map(function (r) {
+      const code = tdBrainCode_(r.brain);
+      const claims = [];
+      if (r.ok && r.data) {
+        if (r.data.thesis) {
+          claims.push({
+            id: code + "-T",
+            brain: r.brain,
+            label: r.label,
+            kind: "thesis",
+            text: "[" + String(r.data.direction || "neutral").toUpperCase() + "] " + String(r.data.thesis).trim()
+          });
+        }
+        const findings = Array.isArray(r.data.key_findings) ? r.data.key_findings : [];
+        findings.slice(0, 3).forEach(function (f, idx) {
+          const clean = String(f || "").trim();
+          if (clean) {
+            claims.push({
+              id: code + "-" + (idx + 1),
+              brain: r.brain,
+              label: r.label,
+              kind: "finding",
+              text: clean
+            });
+          }
+        });
+        if (r.data.invalidation) {
+          claims.push({
+            id: code + "-R",
+            brain: r.brain,
+            label: r.label,
+            kind: "risk",
+            text: "Batal/risiko: " + String(r.data.invalidation).trim()
+          });
+        }
+      }
+      return {
+        brain: r.brain,
+        label: r.label,
+        model: r.model,
+        ok: r.ok,
+        isQuota: Boolean(r.isQuota),
+        isBilling: Boolean(r.isBilling),
+        error: r.error || "",
+        plan: r.ok ? r.data : null,
+        claims: claims
+      };
+    });
+
+    const claimCatalog = [];
+    strategistViews.forEach(function (sv) {
+      sv.claims.forEach(function (c) { claimCatalog.push(c); });
+    });
+
     return {
       status: "ok",
       data: {
@@ -1871,17 +2022,8 @@ function tdActionStrategist_(payload) {
           return { brain: r.brain, label: r.label, model: r.model, latencyMs: r.latencyMs };
         }),
         skippedBrains: skippedBrains,
-        strategistViews: panelResults.map(function (r) {
-          return {
-            brain: r.brain,
-            label: r.label,
-            model: r.model,
-            ok: r.ok,
-            isQuota: Boolean(r.isQuota),
-            error: r.error || "",
-            plan: r.ok ? r.data : null
-          };
-        }),
+        strategistViews: strategistViews,
+        claimCatalog: claimCatalog,
         attemptedErrors: skippedBrains.map(function (s) {
           return s.label + " (" + s.model + "): " + s.error;
         })
@@ -1904,12 +2046,177 @@ function tdActionStrategist_(payload) {
   };
 }
 
-function tdAggregateTripleJudge_(panelResults, isAudit, marketMetrics) {
+function tdExtractClaimCatalog_(strategistViews) {
+  const catalog = [];
+  (strategistViews || []).forEach(function (sv) {
+    if (!sv || !sv.ok) return;
+    if (Array.isArray(sv.claims) && sv.claims.length) {
+      sv.claims.forEach(function (c) {
+        if (c && c.id && c.text) catalog.push(c);
+      });
+      return;
+    }
+    const p = sv.plan || {};
+    const code = tdBrainCode_(sv.brain);
+    if (p.thesis) {
+      catalog.push({
+        id: code + "-T",
+        brain: sv.brain,
+        label: sv.label,
+        kind: "thesis",
+        text: "[" + String(p.direction || "neutral").toUpperCase() + "] " + String(p.thesis).trim()
+      });
+    }
+    const findings = Array.isArray(p.key_findings) ? p.key_findings : [];
+    findings.slice(0, 3).forEach(function (f, idx) {
+      const clean = String(f || "").trim();
+      if (clean) {
+        catalog.push({ id: code + "-" + (idx + 1), brain: sv.brain, label: sv.label, kind: "finding", text: clean });
+      }
+    });
+    if (p.invalidation) {
+      catalog.push({
+        id: code + "-R",
+        brain: sv.brain,
+        label: sv.label,
+        kind: "risk",
+        text: "Batal/risiko: " + String(p.invalidation).trim()
+      });
+    }
+  });
+  return catalog;
+}
+
+function tdBuildPeerCrossCheckBlock_(claimCatalog, currentBrain, strategistViews, fallbackPlan) {
+  const others = (claimCatalog || []).filter(function (c) { return c.brain !== currentBrain; });
+  if (!others.length) {
+    return "ANALISIS STRATEGIST:\n" + JSON.stringify(
+      strategistViews && strategistViews.length
+        ? strategistViews.filter(function (v) { return v.ok; }).map(function (v) {
+            return { ai: v.label, direction: v.plan && v.plan.direction, thesis: v.plan && v.plan.thesis, invalidation: v.plan && v.plan.invalidation };
+          })
+        : fallbackPlan
+    );
+  }
+  const lines = others.map(function (c) {
+    return "- [" + c.id + "] (" + c.label + " · " + c.kind + "): " + c.text;
+  });
+  return (
+    "KLAIM POIN-PER-POIN DARI AI LAIN (WAJIB KAMU CROSSCHECK SATU PER SATU!):\n" +
+    lines.join("\n") +
+    "\n\nTugas Cross-Check Silang:\n" +
+    "- Audit SETIAP poin ID di atas terhadap data angka nyata (harga, ATR, fundamental, IHSG, backtest, berita, kas RDN).\n" +
+    "- Untuk tiap ID, isi peer_reviews dengan verdict 'SETUJU' (terbukti oleh data), 'KOREKSI' (kurang tepat/kurang konteks/angka meleset), atau 'BANTAH' (bertentangan dengan data/risiko), lengkap dengan alasan singkat berbasis angka.\n" +
+    "- Tulis juga blind_spots (risiko/fakta yang terlewat oleh AI lain) dan revised_stance ('TETAP' atau 'UBAH' jika argumen AI lain membuatmu merevisi keputusan)."
+  );
+}
+
+function tdBuildCrossCheckMatrix_(claimCatalog, okBrains) {
+  const claimMap = {};
+  const claims = (claimCatalog || []).map(function (c) {
+    const entry = {
+      id: c.id,
+      brain: c.brain,
+      label: c.label,
+      kind: c.kind,
+      text: c.text,
+      reviews: [],
+      status: "BELUM_DICEK"
+    };
+    claimMap[String(c.id).toUpperCase()] = entry;
+    return entry;
+  });
+
+  const blindSpots = [];
+  const stanceRevisions = [];
+
+  (okBrains || []).forEach(function (r) {
+    const d = r.data || {};
+    const rev = Array.isArray(d.peer_reviews) ? d.peer_reviews : [];
+    rev.forEach(function (item) {
+      if (!item || !item.target_id) return;
+      const tid = String(item.target_id).toUpperCase().replace(/^\[|\]$/g, "").trim();
+      const target = claimMap[tid];
+      if (!target || target.brain === r.brain) return;
+      const rawV = String(item.verdict || "SETUJU").toUpperCase().trim();
+      const verdict = rawV.indexOf("BANTAH") !== -1
+        ? "BANTAH"
+        : rawV.indexOf("KOREKSI") !== -1 || rawV.indexOf("RAGU") !== -1
+        ? "KOREKSI"
+        : "SETUJU";
+      target.reviews.push({
+        reviewerBrain: r.brain,
+        reviewerLabel: r.label,
+        verdict: verdict,
+        note: String(item.note || "").trim()
+      });
+    });
+
+    if (Array.isArray(d.blind_spots)) {
+      d.blind_spots.forEach(function (bs) {
+        const clean = String(bs || "").trim();
+        if (clean) blindSpots.push("[" + r.label + "] " + clean);
+      });
+    }
+
+    const rs = String(d.revised_stance || "").toUpperCase().trim();
+    if (rs === "UBAH" || rs === "TETAP") {
+      stanceRevisions.push({
+        brain: r.brain,
+        label: r.label,
+        revisedStance: rs,
+        note: String(d.stance_note || "").trim()
+      });
+    }
+  });
+
+  let agreedCount = 0;
+  let correctedCount = 0;
+  let disputedCount = 0;
+  claims.forEach(function (c) {
+    const hasBantah = c.reviews.some(function (rv) { return rv.verdict === "BANTAH"; });
+    const hasKoreksi = c.reviews.some(function (rv) { return rv.verdict === "KOREKSI"; });
+    const hasSetuju = c.reviews.some(function (rv) { return rv.verdict === "SETUJU"; });
+    if (hasBantah) {
+      c.status = "DIPERDEBATKAN";
+      disputedCount++;
+    } else if (hasKoreksi) {
+      c.status = "DIKOREKSI";
+      correctedCount++;
+    } else if (hasSetuju) {
+      c.status = "SEPAKAT";
+      agreedCount++;
+    } else {
+      c.status = "BELUM_DICEK";
+    }
+  });
+
+  return {
+    claims: claims,
+    counts: {
+      totalClaims: claims.length,
+      agreedCount: agreedCount,
+      correctedCount: correctedCount,
+      disputedCount: disputedCount
+    },
+    blindSpots: tdDedupeStrings_(blindSpots, 6),
+    stanceRevisions: stanceRevisions
+  };
+}
+
+function tdAggregateTripleJudge_(panelResults, isAudit, marketMetrics, claimCatalog) {
   const okBrains = panelResults.filter(function (r) { return r.ok && r.data; });
   const skippedBrains = panelResults
     .filter(function (r) { return !r.ok; })
     .map(function (r) {
-      return { brain: r.brain, label: r.label, model: r.model, isQuota: Boolean(r.isQuota), error: r.error };
+      return {
+        brain: r.brain,
+        label: r.label,
+        model: r.model,
+        isQuota: Boolean(r.isQuota),
+        isBilling: Boolean(r.isBilling),
+        error: r.error
+      };
     });
 
   // Conservative verdict consensus across active AI brains
@@ -2046,6 +2353,7 @@ function tdAggregateTripleJudge_(panelResults, isAudit, marketMetrics) {
       return { brain: r.brain, label: r.label, model: r.model, latencyMs: r.latencyMs };
     }),
     skippedBrains: skippedBrains,
+    crossCheck: tdBuildCrossCheckMatrix_(claimCatalog || [], okBrains),
     judgeViews: panelResults.map(function (r) {
       return {
         brain: r.brain,
@@ -2053,6 +2361,7 @@ function tdAggregateTripleJudge_(panelResults, isAudit, marketMetrics) {
         model: r.model,
         ok: r.ok,
         isQuota: Boolean(r.isQuota),
+        isBilling: Boolean(r.isBilling),
         error: r.error || "",
         judge: r.ok ? r.data : null
       };
@@ -2110,64 +2419,89 @@ function tdActionCommitteeJudge_(payload) {
     }
   };
 
+  const claimCatalog = tdExtractClaimCatalog_(strategistViews);
+  const peerReviewJsonHint =
+    "- peer_reviews (array object, WAJIB audit setiap ID klaim AI lain): [{ target_id: string, target_ai: string, verdict: 'SETUJU'|'KOREKSI'|'BANTAH', note: string }]\n" +
+    "- revised_stance ('TETAP' | 'UBAH'), stance_note (string singkat jika mengubah/mempertahankan posisi setelah crosscheck), blind_spots (array string risiko yang terlewat AI lain)";
+  const peerReviewSchemaProps = {
+    peer_reviews: {
+      type: "ARRAY",
+      items: {
+        type: "OBJECT",
+        properties: {
+          target_id: { type: "STRING" },
+          target_ai: { type: "STRING" },
+          verdict: { type: "STRING", enum: ["SETUJU", "KOREKSI", "BANTAH"] },
+          note: { type: "STRING" }
+        },
+        required: ["target_id", "verdict", "note"]
+      }
+    },
+    revised_stance: { type: "STRING", enum: ["TETAP", "UBAH"] },
+    stance_note: { type: "STRING" },
+    blind_spots: { type: "ARRAY", items: { type: "STRING" } }
+  };
+
   if (isAudit) {
-    const auditPrompt =
-      "Kamu adalah Portfolio Risk Committee (Bull Advocate, Bear Advocate, Risk Officer) sekaligus Final Judge untuk mengaudit POSISI SAHAM EKSISTING user di pasar IDX (" +
-      symInfo.tvSymbol + ", Long-Only).\n" +
-      "Total ekuitas trading user: Rp " + capital.toLocaleString("id-ID") + ".\n" +
-      portfolioCtxLine + "\n" +
-      "POSISI SAHAM USER SAAT INI:\n" + JSON.stringify(existingPos) + "\n\n" +
-      "DATA METRIK, FUNDAMENTAL, REGIME IHSG & BACKTEST:\n" + JSON.stringify(compactData) + "\n\n" +
-      "HEADLINE BERITA TERBARU:\n" + (newsLines || "(tidak ada berita RSS)") + "\n\n" +
-      "ANALISIS STRATEGIST:\n" + JSON.stringify(
-        strategistViews.length
-          ? strategistViews.filter(function (v) { return v.ok; }).map(function (v) {
-              return { ai: v.label, direction: v.plan && v.plan.direction, thesis: v.plan && v.plan.thesis, invalidation: v.plan && v.plan.invalidation };
-            })
-          : plan
-      ) + "\n\n" +
-      "Aturan ketat Audit Posisi:\n" +
-      "- Jawab langsung pertanyaan inti user: HOLD (biarin aja), ADD_AVG_DOWN (average down terukur), ADD_AVG_UP (tambah saat tren kuat), TRIM (ambil profit/kurangi bobot), atau EXIT (cut loss / keluar penuh)?\n" +
-      "- JANGAN anjurkan ADD_AVG_DOWN jika tren masih patah/jatuh tajam, IHSG sedang DEFENSIVE di bawah SMA200 dengan risiko tinggi, kas RDN tidak cukup, atau bobot sudah mendekati/melewati 20% ekuitas.\n" +
-      "- Pakai HANYA angka nyata dari data di atas. Last close = " + market.metrics.last_close + " (" + market.metrics.date + "), ATR14 = " + market.metrics.atr14 + ", Avg Price user = " + existingPos.avg_price + ".\n" +
-      "- trailing_stop harus di bawah last_close (0.5-1.5 ATR). Target & add_price hanyalah referensi teknikal ATR (bukan ramalan pasti).\n" +
-      "- Berikan action_trigger yang jelas: kapan aksi dilakukan dan kondisi batalnya.\n\n" +
-      "Kembalikan SATU JSON object valid Bahasa Indonesia dengan key persis:\n" +
-      "- position_action ('HOLD' | 'ADD_AVG_DOWN' | 'ADD_AVG_UP' | 'TRIM' | 'EXIT')\n" +
-      "- avg_down_verdict (2-3 kalimat lugas menjawab: perlu average down/tambah lot atau biarkan saja, berbasis angka)\n" +
-      "- action_trigger (1-2 kalimat langkah konkret berikutnya & syarat kondisinya)\n" +
-      "- trailing_stop, add_price, target_1, target_2, trim_pct (number)\n" +
-      "- bull_case, bear_case, risk_officer_note, committee_text (string)\n" +
-      "- verdict ('GO' | 'GO SMALLER' | 'NO-GO'), decision ('long' | 'no trade')\n" +
-      "- p_win (number 0-1, estimasi kehati-hatian model), thesis, edge (maks 3 kalimat), other_side, invalidation\n" +
-      "- paid_risks (array string), unpaid_risks (array string), reasons (array 3-5 string berbasis angka)";
+    const buildAuditPromptFor = function (brainId) {
+      return (
+        "Kamu adalah Portfolio Risk Committee (Bull Advocate, Bear Advocate, Risk Officer) sekaligus Final Judge untuk mengaudit POSISI SAHAM EKSISTING user di pasar IDX (" +
+        symInfo.tvSymbol + ", Long-Only).\n" +
+        "Total ekuitas trading user: Rp " + capital.toLocaleString("id-ID") + ".\n" +
+        portfolioCtxLine + "\n" +
+        "POSISI SAHAM USER SAAT INI:\n" + JSON.stringify(existingPos) + "\n\n" +
+        "DATA METRIK, FUNDAMENTAL, REGIME IHSG & BACKTEST:\n" + JSON.stringify(compactData) + "\n\n" +
+        "HEADLINE BERITA TERBARU:\n" + (newsLines || "(tidak ada berita RSS)") + "\n\n" +
+        tdBuildPeerCrossCheckBlock_(claimCatalog, brainId, strategistViews, plan) + "\n\n" +
+        "Aturan ketat Audit Posisi:\n" +
+        "- Jawab langsung pertanyaan inti user: HOLD (biarin aja), ADD_AVG_DOWN (average down terukur), ADD_AVG_UP (tambah saat tren kuat), TRIM (ambil profit/kurangi bobot), atau EXIT (cut loss / keluar penuh)?\n" +
+        "- JANGAN anjurkan ADD_AVG_DOWN jika tren masih patah/jatuh tajam, IHSG sedang DEFENSIVE di bawah SMA200 dengan risiko tinggi, kas RDN tidak cukup, atau bobot sudah mendekati/melewati 20% ekuitas.\n" +
+        "- Pakai HANYA angka nyata dari data di atas. Last close = " + market.metrics.last_close + " (" + market.metrics.date + "), ATR14 = " + market.metrics.atr14 + ", Avg Price user = " + existingPos.avg_price + ".\n" +
+        "- trailing_stop harus di bawah last_close (0.5-1.5 ATR). Target & add_price hanyalah referensi teknikal ATR (bukan ramalan pasti).\n" +
+        "- Berikan action_trigger yang jelas: kapan aksi dilakukan dan kondisi batalnya.\n\n" +
+        "Kembalikan SATU JSON object valid Bahasa Indonesia dengan key persis:\n" +
+        "- position_action ('HOLD' | 'ADD_AVG_DOWN' | 'ADD_AVG_UP' | 'TRIM' | 'EXIT')\n" +
+        "- avg_down_verdict (2-3 kalimat lugas menjawab: perlu average down/tambah lot atau biarkan saja, berbasis angka)\n" +
+        "- action_trigger (1-2 kalimat langkah konkret berikutnya & syarat kondisinya)\n" +
+        "- trailing_stop, add_price, target_1, target_2, trim_pct (number)\n" +
+        "- bull_case, bear_case, risk_officer_note, committee_text (string)\n" +
+        "- verdict ('GO' | 'GO SMALLER' | 'NO-GO'), decision ('long' | 'no trade')\n" +
+        "- p_win (number 0-1, estimasi kehati-hatian model), thesis, edge (maks 3 kalimat), other_side, invalidation\n" +
+        "- paid_risks (array string), unpaid_risks (array string), reasons (array 3-5 string berbasis angka)\n" +
+        peerReviewJsonHint
+      );
+    };
+    const auditPrompt = buildAuditPromptFor("");
 
     const auditSchema = {
       type: "OBJECT",
-      properties: {
-        position_action: { type: "STRING", enum: ["HOLD", "ADD_AVG_DOWN", "ADD_AVG_UP", "TRIM", "EXIT"] },
-        avg_down_verdict: { type: "STRING" },
-        action_trigger: { type: "STRING" },
-        trailing_stop: { type: "NUMBER" },
-        add_price: { type: "NUMBER" },
-        target_1: { type: "NUMBER" },
-        target_2: { type: "NUMBER" },
-        trim_pct: { type: "NUMBER" },
-        bull_case: { type: "STRING" },
-        bear_case: { type: "STRING" },
-        risk_officer_note: { type: "STRING" },
-        committee_text: { type: "STRING" },
-        verdict: { type: "STRING", enum: ["GO", "GO SMALLER", "NO-GO"] },
-        decision: { type: "STRING", enum: ["long", "no trade"] },
-        p_win: { type: "NUMBER" },
-        thesis: { type: "STRING" },
-        edge: { type: "STRING" },
-        other_side: { type: "STRING" },
-        invalidation: { type: "STRING" },
-        paid_risks: { type: "ARRAY", items: { type: "STRING" } },
-        unpaid_risks: { type: "ARRAY", items: { type: "STRING" } },
-        reasons: { type: "ARRAY", items: { type: "STRING" } }
-      },
+      properties: Object.assign(
+        {
+          position_action: { type: "STRING", enum: ["HOLD", "ADD_AVG_DOWN", "ADD_AVG_UP", "TRIM", "EXIT"] },
+          avg_down_verdict: { type: "STRING" },
+          action_trigger: { type: "STRING" },
+          trailing_stop: { type: "NUMBER" },
+          add_price: { type: "NUMBER" },
+          target_1: { type: "NUMBER" },
+          target_2: { type: "NUMBER" },
+          trim_pct: { type: "NUMBER" },
+          bull_case: { type: "STRING" },
+          bear_case: { type: "STRING" },
+          risk_officer_note: { type: "STRING" },
+          committee_text: { type: "STRING" },
+          verdict: { type: "STRING", enum: ["GO", "GO SMALLER", "NO-GO"] },
+          decision: { type: "STRING", enum: ["long", "no trade"] },
+          p_win: { type: "NUMBER" },
+          thesis: { type: "STRING" },
+          edge: { type: "STRING" },
+          other_side: { type: "STRING" },
+          invalidation: { type: "STRING" },
+          paid_risks: { type: "ARRAY", items: { type: "STRING" } },
+          unpaid_risks: { type: "ARRAY", items: { type: "STRING" } },
+          reasons: { type: "ARRAY", items: { type: "STRING" } }
+        },
+        peerReviewSchemaProps
+      ),
       required: [
         "position_action", "avg_down_verdict", "action_trigger", "trailing_stop", "add_price", "target_1", "target_2",
         "bull_case", "bear_case", "risk_officer_note", "committee_text",
@@ -2176,9 +2510,15 @@ function tdActionCommitteeJudge_(payload) {
       ]
     };
 
-    if (activeMode === "triple") {
-      const panelAudit = tdRunTriplePanel_(cfg, auditPrompt, auditSchema, 0.2, skipGeminiReason);
-      const aggAudit = tdAggregateTripleJudge_(panelAudit, true, market.metrics);
+    if (tdIsPanelConsensusMode_(activeMode)) {
+      const promptMapAudit = {
+        deepseek: buildAuditPromptFor("deepseek"),
+        nvidia: buildAuditPromptFor("nvidia"),
+        gemini: buildAuditPromptFor("gemini"),
+        meta: buildAuditPromptFor("meta")
+      };
+      const panelAudit = tdRunTriplePanel_(cfg, auditPrompt, auditSchema, 0.2, skipGeminiReason, promptMapAudit);
+      const aggAudit = tdAggregateTripleJudge_(panelAudit, true, market.metrics, claimCatalog);
       return {
         status: "ok",
         data: Object.assign({ analysisMode: "audit_position" }, aggAudit)
@@ -2210,56 +2550,58 @@ function tdActionCommitteeJudge_(payload) {
     };
   }
 
-  const prompt =
-    "Kamu adalah Investment Committee independen (Bull Advocate, Bear Advocate, Risk Officer) sekaligus Final Risk Judge untuk saham IDX (" +
-    symInfo.tvSymbol + ", Long-Only).\n" +
-    "Tugasmu menguji secara kritis tesis Strategist — jangan asal setuju.\n" +
-    "Total ekuitas trading user: Rp " + capital.toLocaleString("id-ID") + ".\n" +
-    portfolioCtxLine + "\n" +
-    "DATA METRIK, FUNDAMENTAL, REGIME IHSG & BACKTEST:\n" + JSON.stringify(compactData) + "\n\n" +
-    "HEADLINE BERITA TERBARU:\n" + (newsLines || "(tidak ada berita RSS)") + "\n\n" +
-    "RENCANA STRATEGIST:\n" + JSON.stringify(
-      strategistViews.length
-        ? strategistViews.filter(function (v) { return v.ok; }).map(function (v) {
-            return { ai: v.label, direction: v.plan && v.plan.direction, thesis: v.plan && v.plan.thesis, invalidation: v.plan && v.plan.invalidation };
-          })
-        : plan
-    ) + "\n\n" +
-    "Aturan ketat:\n" +
-    "- Hanya boleh 'long' atau 'no trade' (IDX ritel long-only).\n" +
-    "- Pakai hanya angka dari data di atas. Last close = " + market.metrics.last_close + " (" + market.metrics.date + "), ATR14 = " + market.metrics.atr14 + ".\n" +
-    "- Level entry/stop/target hanyalah batas teknikal ATR terstruktur (bukan ramalan pasti). Pertimbangkan kas RDN & bobot portofolio user.\n" +
-    "- Jika setup buruk / data kurang / risiko tidak sepadan, pilih verdict 'NO-GO' dan decision 'no trade'.\n\n" +
-    "Kembalikan SATU JSON object valid Bahasa Indonesia dengan key persis:\n" +
-    "- bull_case, bear_case, risk_officer_note, committee_text (string)\n" +
-    "- action_trigger (1-2 kalimat langkah berikutnya & syarat harga/kondisi eksekusi)\n" +
-    "- verdict ('GO' | 'GO SMALLER' | 'NO-GO'), decision ('long' | 'no trade')\n" +
-    "- entry, stop, target (number Rupiah, atau null jika no trade)\n" +
-    "- p_win (number 0-1, estimasi kehati-hatian model), thesis, edge (maks 3 kalimat), other_side, invalidation\n" +
-    "- paid_risks (array string), unpaid_risks (array string), reasons (array 3-5 string berbasis angka)";
+  const buildNewTradePromptFor = function (brainId) {
+    return (
+      "Kamu adalah Investment Committee independen (Bull Advocate, Bear Advocate, Risk Officer) sekaligus Final Risk Judge untuk saham IDX (" +
+      symInfo.tvSymbol + ", Long-Only).\n" +
+      "Tugasmu menguji secara kritis tesis Strategist — jangan asal setuju.\n" +
+      "Total ekuitas trading user: Rp " + capital.toLocaleString("id-ID") + ".\n" +
+      portfolioCtxLine + "\n" +
+      "DATA METRIK, FUNDAMENTAL, REGIME IHSG & BACKTEST:\n" + JSON.stringify(compactData) + "\n\n" +
+      "HEADLINE BERITA TERBARU:\n" + (newsLines || "(tidak ada berita RSS)") + "\n\n" +
+      tdBuildPeerCrossCheckBlock_(claimCatalog, brainId, strategistViews, plan) + "\n\n" +
+      "Aturan ketat:\n" +
+      "- Hanya boleh 'long' atau 'no trade' (IDX ritel long-only).\n" +
+      "- Pakai hanya angka dari data di atas. Last close = " + market.metrics.last_close + " (" + market.metrics.date + "), ATR14 = " + market.metrics.atr14 + ".\n" +
+      "- Level entry/stop/target hanyalah batas teknikal ATR terstruktur (bukan ramalan pasti). Pertimbangkan kas RDN & bobot portofolio user.\n" +
+      "- Jika setup buruk / data kurang / risiko tidak sepadan, pilih verdict 'NO-GO' dan decision 'no trade'.\n\n" +
+      "Kembalikan SATU JSON object valid Bahasa Indonesia dengan key persis:\n" +
+      "- bull_case, bear_case, risk_officer_note, committee_text (string)\n" +
+      "- action_trigger (1-2 kalimat langkah berikutnya & syarat harga/kondisi eksekusi)\n" +
+      "- verdict ('GO' | 'GO SMALLER' | 'NO-GO'), decision ('long' | 'no trade')\n" +
+      "- entry, stop, target (number Rupiah, atau null jika no trade)\n" +
+      "- p_win (number 0-1, estimasi kehati-hatian model), thesis, edge (maks 3 kalimat), other_side, invalidation\n" +
+      "- paid_risks (array string), unpaid_risks (array string), reasons (array 3-5 string berbasis angka)\n" +
+      peerReviewJsonHint
+    );
+  };
+  const prompt = buildNewTradePromptFor("");
 
   const schema = {
     type: "OBJECT",
-    properties: {
-      bull_case: { type: "STRING" },
-      bear_case: { type: "STRING" },
-      risk_officer_note: { type: "STRING" },
-      committee_text: { type: "STRING" },
-      action_trigger: { type: "STRING" },
-      verdict: { type: "STRING", enum: ["GO", "GO SMALLER", "NO-GO"] },
-      decision: { type: "STRING", enum: ["long", "no trade"] },
-      entry: { type: "NUMBER", nullable: true },
-      stop: { type: "NUMBER", nullable: true },
-      target: { type: "NUMBER", nullable: true },
-      p_win: { type: "NUMBER" },
-      thesis: { type: "STRING" },
-      edge: { type: "STRING" },
-      other_side: { type: "STRING" },
-      invalidation: { type: "STRING" },
-      paid_risks: { type: "ARRAY", items: { type: "STRING" } },
-      unpaid_risks: { type: "ARRAY", items: { type: "STRING" } },
-      reasons: { type: "ARRAY", items: { type: "STRING" } }
-    },
+    properties: Object.assign(
+      {
+        bull_case: { type: "STRING" },
+        bear_case: { type: "STRING" },
+        risk_officer_note: { type: "STRING" },
+        committee_text: { type: "STRING" },
+        action_trigger: { type: "STRING" },
+        verdict: { type: "STRING", enum: ["GO", "GO SMALLER", "NO-GO"] },
+        decision: { type: "STRING", enum: ["long", "no trade"] },
+        entry: { type: "NUMBER", nullable: true },
+        stop: { type: "NUMBER", nullable: true },
+        target: { type: "NUMBER", nullable: true },
+        p_win: { type: "NUMBER" },
+        thesis: { type: "STRING" },
+        edge: { type: "STRING" },
+        other_side: { type: "STRING" },
+        invalidation: { type: "STRING" },
+        paid_risks: { type: "ARRAY", items: { type: "STRING" } },
+        unpaid_risks: { type: "ARRAY", items: { type: "STRING" } },
+        reasons: { type: "ARRAY", items: { type: "STRING" } }
+      },
+      peerReviewSchemaProps
+    ),
     required: [
       "bull_case", "bear_case", "risk_officer_note", "committee_text", "action_trigger",
       "verdict", "decision", "p_win", "thesis", "edge", "other_side",
@@ -2267,9 +2609,15 @@ function tdActionCommitteeJudge_(payload) {
     ]
   };
 
-  if (activeMode === "triple") {
-    const panelRes = tdRunTriplePanel_(cfg, prompt, schema, 0.2, skipGeminiReason);
-    const agg = tdAggregateTripleJudge_(panelRes, false, market.metrics);
+  if (tdIsPanelConsensusMode_(activeMode)) {
+    const promptMapNew = {
+      deepseek: buildNewTradePromptFor("deepseek"),
+      nvidia: buildNewTradePromptFor("nvidia"),
+      gemini: buildNewTradePromptFor("gemini"),
+      meta: buildNewTradePromptFor("meta")
+    };
+    const panelRes = tdRunTriplePanel_(cfg, prompt, schema, 0.2, skipGeminiReason, promptMapNew);
+    const agg = tdAggregateTripleJudge_(panelRes, false, market.metrics, claimCatalog);
     return {
       status: "ok",
       data: Object.assign({ analysisMode: "new_trade" }, agg)
