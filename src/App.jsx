@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useCallback, useMemo, useRef } from "react";
 import { AnimatePresence, motion } from "motion/react";
-import { LayoutGrid, ArrowLeftRight, TrendingUp } from "lucide-react";
+import { LayoutGrid, ArrowLeftRight, TrendingUp, ArrowLeft, ShieldCheck } from "lucide-react";
 import { STORAGE_KEYS } from "./config";
 import {
   getSavedCredentials,
@@ -39,6 +39,7 @@ import Topbar from "./components/Topbar";
 import OverviewTab from "./components/OverviewTab";
 import TransactionsTab from "./components/TransactionsTab";
 import PortfolioTab from "./components/PortfolioTab";
+import IdxTradingDeskPanel from "./components/IdxTradingDeskPanel";
 import BackupModal from "./components/BackupModal";
 import MorningGuardModal from "./components/MorningGuardModal";
 import DailyNetWorthPage from "./components/DailyNetWorthPage";
@@ -86,6 +87,7 @@ export default function App() {
     }
   });
   const [focusDeskRequest, setFocusDeskRequest] = useState(null);
+  const [deskVerdictBadge, setDeskVerdictBadge] = useState(null);
   const [zenLocked, setZenLocked] = useState(true);
   const [topbarHidden, setTopbarHidden] = useState(false);
   const lastScrollYRef = useRef(0);
@@ -1432,11 +1434,27 @@ export default function App() {
     });
   }
 
+  const deskPortfolioInfo = useMemo(() => {
+    if (activeTab !== "desk") return null;
+    const allPeriods = getUniqueStockPeriods(stockPortfolio, mutualFunds);
+    const latestP = allPeriods.length ? allPeriods[allPeriods.length - 1] : null;
+    const sum = latestP
+      ? computePeriodPortfolioSummary(stockPortfolio, latestP.key, mutualFunds)
+      : { stockHoldings: [], defensiveAset: 0, totalAset: 0 };
+    return {
+      stockHoldings: sum.stockHoldings || [],
+      latestPeriodLabel: latestP?.label || "",
+      defensiveAset: sum.defensiveAset || 0,
+      totalAset: sum.totalAset || 0
+    };
+  }, [activeTab, stockPortfolio, mutualFunds]);
+
   function handleAnalyzeInDeskFromGuard(symbol) {
     setMorningGuardOpen(false);
     setZenLocked(false);
-    setActiveTab("portfolio");
+    setActiveTab("desk");
     setFocusDeskRequest({ symbol, ts: Date.now() });
+    window.scrollTo?.(0, 0);
   }
 
   useEffect(() => {
@@ -1709,17 +1727,13 @@ export default function App() {
                 onUpsertStockPeriod={handleUpsertStockPeriod}
                 onUpsertStockPeriodsBatch={handleUpsertStockPeriodsBatch}
                 onReconcileCashRdn={handleReconcileCashRdn}
-                personalDeskProfile={personalDeskProfile}
-                onRunDeskAction={
-                  demoMode
-                    ? async () => {
-                        throw new Error(
-                          "Mode Demo: Koneksi AI & IDX Trading Desk dinonaktifkan agar kuota API Anda aman."
-                        );
-                      }
-                    : (deskPayload) => post(deskPayload)
-                }
-                focusDeskRequest={focusDeskRequest}
+                onOpenDesk={() => {
+                  playSoftClick();
+                  setZenLocked(false);
+                  setActiveTab("desk");
+                  window.scrollTo?.(0, 0);
+                }}
+                deskVerdictBadge={deskVerdictBadge}
                 onOpenMorningGuard={() => {
                   playSoftClick();
                   setMorningGuardOpen(true);
@@ -1734,6 +1748,79 @@ export default function App() {
                 }}
                 showToast={showToast}
               />
+            </motion.div>
+          )}
+
+          {activeTab === "desk" && (
+            <motion.div
+              key="desk"
+              initial={{ opacity: 0, y: 6 }}
+              animate={{ opacity: 1, y: 0 }}
+              exit={{ opacity: 0, y: -6 }}
+              transition={{ duration: 0.16 }}
+            >
+              <section className="td-fullpage" aria-label="Halaman IDX AI Trading Desk">
+                <div className="dnw-page-top">
+                  <div className="dnw-top-left">
+                    <button
+                      type="button"
+                      className="btn btn-ghost btn-sm"
+                      onClick={() => {
+                        playSoftClick();
+                        setActiveTab("portfolio");
+                      }}
+                    >
+                      <ArrowLeft size={14} />
+                      <span>Investasi</span>
+                    </button>
+                    <div>
+                      <h2 className="dnw-page-title">IDX AI Trading Desk</h2>
+                      <p className="dnw-sub muted">
+                        Meja Diskusi 5 Sisi · DeepSeek · NVIDIA · Gemini · Z.ai GLM · Kamu
+                      </p>
+                    </div>
+                  </div>
+
+                  <button
+                    type="button"
+                    className={"btn btn-ghost btn-sm " + (morningGuard.alerts.length > 0 ? "mg-btn-warn" : "")}
+                    onClick={() => {
+                      playSoftClick();
+                      setMorningGuardOpen(true);
+                    }}
+                    title="Buka Pengingat Jual & Likuiditas Pagi"
+                  >
+                    <ShieldCheck size={13} />
+                    <span>
+                      {morningGuard.alerts.length > 0
+                        ? `Guard (${morningGuard.alerts.length})`
+                        : "Morning Guard"}
+                    </span>
+                  </button>
+                </div>
+
+                <IdxTradingDeskPanel
+                  demoMode={demoMode}
+                  stockHoldings={deskPortfolioInfo?.stockHoldings || []}
+                  latestPeriodLabel={deskPortfolioInfo?.latestPeriodLabel || ""}
+                  defensiveAset={deskPortfolioInfo?.defensiveAset || 0}
+                  totalPortfolioValue={deskPortfolioInfo?.totalAset || 0}
+                  cashPosition={effectiveCashPosition}
+                  personalProfile={personalDeskProfile}
+                  focusSymbolRequest={focusDeskRequest}
+                  onRunDeskAction={
+                    demoMode
+                      ? async () => {
+                          throw new Error(
+                            "Mode Demo: Koneksi AI & IDX Trading Desk dinonaktifkan agar kuota API Anda aman."
+                          );
+                        }
+                      : (deskPayload) => post(deskPayload)
+                  }
+                  onVerdictChange={setDeskVerdictBadge}
+                  showToast={showToast}
+                />
+              </section>
             </motion.div>
           )}
 

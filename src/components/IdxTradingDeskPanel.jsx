@@ -15,6 +15,7 @@ import {
   CheckCircle2
 } from "lucide-react";
 import { formatRpWhole } from "../utils/formatters";
+import DeskRoundtable from "./DeskRoundtable";
 import {
   normalizeIdxTicker,
   computeIdxSizing,
@@ -2334,6 +2335,28 @@ export default function IdxTradingDeskPanel({
             </div>
           )}
 
+          {/* 5-SEAT ROUNDTABLE DISCUSSION (4 AI + KAMU) */}
+          <DeskRoundtable
+            symbol={symInfo.base}
+            tvSymbol={symInfo.tvSymbol}
+            analysisMode={analysisMode}
+            running={running}
+            stepLabel={stepLabel}
+            marketData={marketData}
+            plan={plan}
+            planMeta={planMeta}
+            judge={judge}
+            judgeMeta={judgeMeta}
+            finalVerdict={finalVerdict}
+            cfgState={cfgState}
+            existingHolding={existingHolding}
+            existingLots={existingLots}
+            existingWeightPct={existingWeightPct}
+            capitalNum={capitalNum}
+            cashRdnValue={cashRdnValue}
+            personalProfile={personalProfile}
+          />
+
           {/* INTERMEDIATE MARKET SNAPSHOT WHILE WAITING FOR AI JUDGE */}
           {marketData && !judge && (
             <div className="ed-ledger-sm">
@@ -2607,7 +2630,7 @@ export default function IdxTradingDeskPanel({
                   className={"td-result-tab" + (resultTab === "debate" ? " is-active" : "")}
                   onClick={() => setResultTab("debate")}
                 >
-                  Debat AI &amp; Berita
+                  Debat &amp; Berita
                 </button>
                 <button
                   type="button"
@@ -2864,124 +2887,9 @@ export default function IdxTradingDeskPanel({
                 </div>
               )}
 
-              {/* SUB-TAB 2: DEBAT AI & BERITA TERKINI */}
+              {/* SUB-TAB 2: BULL / BEAR / RISK & BERITA TERKINI */}
               {resultTab === "debate" && (
                 <div className="td-result-pane">
-                  {Array.isArray(judgeMeta?.judgeViews) && judgeMeta.judgeViews.length > 0 && (
-                    <div className="td-consensus-grid">
-                      {judgeMeta.judgeViews.map((jv) => {
-                        const voteText = jv.ok
-                          ? runAnalysisMode === "audit_position"
-                            ? jv.judge?.position_action || jv.judge?.verdict
-                            : jv.judge?.verdict
-                          : jv.isBilling
-                          ? "BILLING 402"
-                          : jv.isQuota
-                          ? "OUT OF QUOTA"
-                          : "SKIP";
-                        return (
-                          <div key={jv.brain} className={"td-brain-vote-card " + (!jv.ok ? "is-skipped" : "")}>
-                            <div className="td-brain-head">
-                              <strong>{jv.label}</strong>
-                              <span
-                                className={
-                                  "rule-pill " +
-                                  (!jv.ok
-                                    ? "rule-warn"
-                                    : voteText === "GO" || voteText === "HOLD" || String(voteText).startsWith("ADD")
-                                    ? "rule-profit"
-                                    : voteText === "GO SMALLER" || voteText === "TRIM"
-                                    ? "rule-warn"
-                                    : "rule-danger")
-                                }
-                              >
-                                {voteText}
-                              </span>
-                            </div>
-                            <div className="muted num-cell" style={{ fontSize: "0.7rem" }}>
-                              {shortModelLabel(jv.model)}
-                              {jv.ok && jv.judge?.p_win !== undefined
-                                ? " · p_win " + Math.round(Number(jv.judge.p_win) * 100) + "%"
-                                : ""}
-                              {jv.ok && jv.judge?.revised_stance === "UBAH" ? " · REVISI SIKAP" : ""}
-                            </div>
-                            <div className="muted" style={{ fontSize: "0.75rem", lineHeight: 1.45 }}>
-                              {jv.ok
-                                ? jv.judge?.avg_down_verdict || jv.judge?.thesis || "-"
-                                : jv.error || "Tidak tersedia"}
-                            </div>
-                          </div>
-                        );
-                      })}
-                    </div>
-                  )}
-
-                  {judgeMeta?.crossCheck?.claims?.length > 0 && (
-                    <div className="td-xcheck-panel">
-                      <div className="td-xcheck-head">
-                        <strong>Matriks Verifikasi Silang Poin-per-Poin</strong>
-                        <div className="btn-row">
-                          <span className="rule-pill rule-profit">
-                            Sepakat: {judgeMeta.crossCheck.counts?.agreedCount || 0}
-                          </span>
-                          <span className="rule-pill rule-warn">
-                            Dikoreksi: {judgeMeta.crossCheck.counts?.correctedCount || 0}
-                          </span>
-                          <span className="rule-pill rule-danger">
-                            Diperdebatkan: {judgeMeta.crossCheck.counts?.disputedCount || 0}
-                          </span>
-                        </div>
-                      </div>
-                      <div className="td-xcheck-list">
-                        {judgeMeta.crossCheck.claims.map((cl) => {
-                          const stTone =
-                            cl.status === "SEPAKAT"
-                              ? "rule-profit"
-                              : cl.status === "DIPERDEBATKAN"
-                              ? "rule-danger"
-                              : cl.status === "DIKOREKSI"
-                              ? "rule-warn"
-                              : "";
-                          return (
-                            <div key={cl.id} className="td-xcheck-card">
-                              <div className="td-xcheck-card-head">
-                                <span className="td-xcheck-id">[{cl.id}] {cl.label}</span>
-                                <span className={"rule-pill " + stTone}>{cl.status}</span>
-                              </div>
-                              <div className="td-xcheck-claim">{cl.text}</div>
-                              {cl.reviews?.length > 0 && (
-                                <div className="td-xcheck-reviews">
-                                  {cl.reviews.map((rv, rIdx) => (
-                                    <div key={`${cl.id}-${rv.reviewerBrain}-${rIdx}`} className="td-xcheck-rev">
-                                      <span
-                                        className={
-                                          "td-xcheck-badge is-" + String(rv.verdict || "").toLowerCase()
-                                        }
-                                      >
-                                        {rv.reviewerLabel}: {rv.verdict}
-                                      </span>
-                                      <span className="muted">{rv.note}</span>
-                                    </div>
-                                  ))}
-                                </div>
-                              )}
-                            </div>
-                          );
-                        })}
-                      </div>
-                      {judgeMeta.crossCheck.blindSpots?.length > 0 && (
-                        <div className="td-xcheck-blind">
-                          <strong>Risiko / Blind Spot yang Ditemukan Panel:</strong>
-                          <ul>
-                            {judgeMeta.crossCheck.blindSpots.map((bs, idx) => (
-                              <li key={idx} className="muted">{bs}</li>
-                            ))}
-                          </ul>
-                        </div>
-                      )}
-                    </div>
-                  )}
-
                   <div className="td-debate-grid">
                     <div className="td-debate-col is-bull">
                       <strong className="text-success">Bull Case</strong>

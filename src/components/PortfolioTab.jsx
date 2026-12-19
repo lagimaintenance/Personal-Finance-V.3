@@ -13,7 +13,8 @@ import {
   Award,
   Target,
   Activity,
-  Calendar
+  Calendar,
+  ArrowUpRight
 } from "lucide-react";
 import {
   formatRp,
@@ -39,7 +40,6 @@ import {
   computeNetWealthProjection
 } from "../utils/portfolioAnalytics";
 import { computeBudgetAndBurnRate } from "../utils/budgetAnalytics";
-import IdxTradingDeskPanel from "./IdxTradingDeskPanel";
 
 function getRuleBadgeClass(status) {
   if (status === "DANGER") return "rule-pill rule-danger";
@@ -63,9 +63,8 @@ export default function PortfolioTab({
   onUpsertStockPeriod,
   onUpsertStockPeriodsBatch,
   onReconcileCashRdn,
-  personalDeskProfile = null,
-  onRunDeskAction,
-  focusDeskRequest = null,
+  onOpenDesk,
+  deskVerdictBadge = null,
   onOpenMorningGuard,
   morningAlertCount = 0,
   onOpenDailyNetWorth,
@@ -83,8 +82,6 @@ export default function PortfolioTab({
   const [soaDrawerOpen, setSoaDrawerOpen] = useState(false);
   const [rulesOpen, setRulesOpen] = useState(false);
   const [behOpen, setBehOpen] = useState(false);
-  const [deskOpen, setDeskOpen] = useState(false);
-  const [deskVerdictBadge, setDeskVerdictBadge] = useState(null);
   const [attrOpen, setAttrOpen] = useState(false);
   const [rdnHistoryOpen, setRdnHistoryOpen] = useState(false);
 
@@ -105,12 +102,6 @@ export default function PortfolioTab({
 
   const chartCanvasRef = useRef(null);
   const chartRef = useRef(null);
-
-  useEffect(() => {
-    if (focusDeskRequest && focusDeskRequest.symbol) {
-      setDeskOpen(true);
-    }
-  }, [focusDeskRequest]);
 
   useEffect(() => {
     if (
@@ -1749,19 +1740,18 @@ export default function PortfolioTab({
         )}
       </div>
 
-      {/* EXPANDABLE 3: IDX AI TRADING DESK */}
+      {/* DEDICATED PAGE LINK: IDX AI TRADING DESK */}
       <div className="ed-disclosure">
         <button
           type="button"
-          className="ed-disclosure-trigger"
-          onClick={() => setDeskOpen((o) => !o)}
-          aria-expanded={deskOpen}
+          className="ed-disclosure-trigger td-entry-trigger"
+          onClick={() => onOpenDesk && onOpenDesk()}
         >
           <div className="accordion-left">
             <Scale size={15} className="td-accent-icon" />
             <span className="accordion-title">IDX AI Trading Desk</span>
             <span className="muted">
-              Multi-AI Audit · Risk Parity · Screener · Action Plan
+              Buka halaman penuh · Meja Diskusi 5 Sisi (4 AI + Kamu)
             </span>
           </div>
           <div className="accordion-right">
@@ -1803,29 +1793,11 @@ export default function PortfolioTab({
                 {deskVerdictBadge.symbol}: {deskVerdictBadge.verdict}
               </span>
             ) : (
-              <span className="rule-pill rule-profit">IDX Ready</span>
+              <span className="rule-pill rule-profit">Buka Meja</span>
             )}
-            {deskOpen ? <ChevronUp size={16} /> : <ChevronDown size={16} />}
+            <ArrowUpRight size={16} />
           </div>
         </button>
-
-        {deskOpen && (
-          <div className="ed-disclosure-body">
-            <IdxTradingDeskPanel
-              demoMode={demoMode}
-              stockHoldings={latestPeriodSummary?.stockHoldings || periodData.stockHoldings}
-              latestPeriodLabel={periods[periods.length - 1]?.label || activePeriodLabel}
-              defensiveAset={latestPeriodSummary?.defensiveAset || 0}
-              totalPortfolioValue={latestPeriodSummary?.totalAset || 0}
-              cashPosition={cashPosition}
-              personalProfile={personalDeskProfile}
-              focusSymbolRequest={focusDeskRequest}
-              onRunDeskAction={onRunDeskAction}
-              onVerdictChange={setDeskVerdictBadge}
-              showToast={showToast}
-            />
-          </div>
-        )}
       </div>
 
       {/* EXPANDABLE 3: TOTAL RETURN ATTRIBUTION PER TICKER */}
