@@ -865,3 +865,112 @@ test("computeNetWealthHistorySeries builds monthly breakdown from 2024 without d
   assert.equal(dailyCapped.windowDays, 90);
   assert.equal(dailyCapped.rows.length, 90);
 });
+
+test("isInternalRdnWithdrawTx excludes MF/bond redemptions while computeDailyNetWorthSeries balances same-day MF buy/sell & cat #6", () => {
+  const mfRedeemTx = {
+    _id: 11,
+    date: new Date("2026-12-18T14:00:00+07:00").getTime(),
+    type: 1,
+    id_category: 6,
+    desc: "Pencairan Reksa Dana Bibit",
+    amount: 500_000,
+    source: "RK BCA"
+  };
+  assert.equal(isInternalRdnWithdrawTx(mfRedeemTx), false);
+  assert.equal(
+    isInternalRdnWithdrawTx({ type: 1, id_category: 6, desc: "Pencairan Reksa Dana Bibit ke RDN" }),
+    false
+  );
+  assert.equal(
+    isInternalRdnWithdrawTx({ type: 1, id_category: 6, desc: "Pencairan SBN SR020" }),
+    false
+  );
+  assert.equal(
+    isInternalRdnWithdrawTx({ type: 1, id_category: 6, desc: "Pencairan RDN Stockbit" }),
+    true
+  );
+  assert.equal(
+    isInternalRdnWithdrawTx({ type: 1, id_category: 6, desc: "Tarik Dana Stockbit" }),
+    true
+  );
+
+  // Live cash: Bibit MF redemption credits BCA (+500k) and must NOT subtract from Cash RDN
+  const anchorMs = new Date("2026-12-01T12:00:00+07:00").getTime();
+  const liveCash = computeLiveCashState({
+    cashAnchors: {
+      BCA: { anchor_date_ms: anchorMs, anchor_amount: 4_000_000 },
+      RDN: { anchor_date_ms: anchorMs, anchor_amount: 500_000 }
+    },
+    transactions: [mfRedeemTx]
+  });
+  assert.equal(liveCash.effectiveCashPosition.saldo_bca, 4_500_000);
+  assert.equal(liveCash.effectiveCashPosition.cash_rdn, 500_000);
+
+  const mutualFunds = [
+    {
+      period_str: "Desember 2026",
+      name: "RDPU Pasar Uang",
+      unit: 1000,
+      avg_price: 2000,
+      current_price: 2000,
+      invested: 2_000_000,
+      market_value: 2_000_000
+    }
+  ];
+  // 2026-12-18 (today):
+  // - BCA buys MF 200k (cid 42)
+  // - RDN buys MF 300k (via RDN)
+  // - Sells MF 500k (Jual Reksa Dana) and receives 500k redemption payout to BCA (cid 6)
+  // Net cash delta = +500k (investIn) - 200k (BCA buy) - 300k (RDN buy) = 0
+  // Net MF delta   = max(200k, 0) + 300k - 500k = 0
+  // So yesterday's CASH_EST must stay exact: cash 5M, MF 2M, total 7M; incomeDelta = 0 and no "Masuk" label!
+  const transactions = [
+    {
+      _id: 10,
+      date: new Date("2026-12-18T10:00:00+07:00").getTime(),
+      type: 0,
+      id_category: 42,
+      desc: "Top Up Bibit BCA",
+      amount: 200_000,
+      source: "RK BCA"
+    },
+    mfRedeemTx
+  ];
+  const stockTransactions = [
+    {
+      period_str: "Desember 2026",
+      date_str: "18/12/2026",
+      category: "Beli Reksa Dana",
+      description: "Beli RDPU via RDN",
+      amount: 300_000
+    },
+    {
+      period_str: "Desember 2026",
+      date_str: "18/12/2026",
+      category: "Jual Reksa Dana",
+      description: "Jual RDPU Bibit",
+      amount: 500_000
+    }
+  ];
+
+  const res = computeDailyNetWorthSeries({
+    transactions,
+    mutualFunds,
+    stockTransactions,
+    cashPosition: { saldo_bca: 4_500_000, cash_rdn: 500_000, tagihan_cc: 0 },
+    days: 7,
+    todayYmd: "2026-12-18"
+  });
+
+  const todayRow = res.rows[0];
+  const yestRow = res.rows[1];
+  assert.equal(todayRow.dateYmd, "2026-12-18");
+  assert.equal(todayRow.totalAsetBersih, 7_000_000);
+  assert.equal(todayRow.incomeDelta, 0);
+  assert.doesNotMatch(todayRow.driverText, /Masuk/);
+  assert.equal(yestRow.dateYmd, "2026-12-17");
+  assert.equal(yestRow.cashBersih, 5_000_000);
+  assert.equal(yestRow.mfAset, 2_000_000);
+  assert.equal(yestRow.totalAsetBersih, 7_000_000);
+  assert.equal(todayRow.pnlRp, 0);
+});
