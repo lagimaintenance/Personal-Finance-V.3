@@ -2673,7 +2673,7 @@ export default function IdxTradingDeskPanel({
                 <input
                   type="number"
                   min="100000"
-                  step="100000"
+                  step="1"
                   className="num-cell"
                   value={capitalInput}
                   onChange={(e) => {
