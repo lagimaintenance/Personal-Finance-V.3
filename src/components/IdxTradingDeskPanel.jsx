@@ -560,6 +560,22 @@ export default function IdxTradingDeskPanel({
         existing_holding: existingPosPayload
       };
 
+      const isTransientDeskErr = (err) => {
+        const txt = String(err?.message || "");
+        if (/API Key|GEMINI_API_KEY|Belum ada API Key/i.test(txt)) return false;
+        return /fetch|timeout|network|500|502|503|504|429|UNAVAILABLE|Semua AI gagal|JSON/i.test(txt);
+      };
+
+      const runDeskStageWithRetry = async (reqPayload, retryLabel) => {
+        try {
+          return await onRunDeskAction(reqPayload);
+        } catch (stageErr) {
+          if (!isTransientDeskErr(stageErr)) throw stageErr;
+          setStepLabel(retryLabel);
+          return await onRunDeskAction(reqPayload);
+        }
+      };
+
       const isPanelMode = cfgMode === "quad" || cfgMode === "triple";
       setStepLabel(
         isPanelMode
@@ -570,36 +586,63 @@ export default function IdxTradingDeskPanel({
           ? "2/3 Otak 1 — Strategist mengaudit posisi & berita emiten..."
           : "2/3 Otak 1 — Strategist menyusun tesis (+ berita & auto-fallback)..."
       );
-      const sRes = await onRunDeskAction({
-        action: "td_strategist",
-        symbol: activeSym.base,
-        marketData: mData,
-        analysisMode: activeMode,
-        existingPosition: activeMode === "audit_position" ? existingPosPayload : null,
-        portfolioContext: portfolioContextPayload,
-        personalProfile,
-        mode: cfgMode
-      });
-      const planObj = sRes?.data?.plan || null;
-      const strategistViews = Array.isArray(sRes?.data?.strategistViews)
-        ? sRes.data.strategistViews
-        : [];
-      setPlan(planObj);
-      setPlanMeta({
-        provider: sRes?.data?.provider || "",
-        model: sRes?.data?.model || "",
-        usedSearch: Boolean(sRes?.data?.usedSearch),
-        fallbackUsed: Boolean(sRes?.data?.fallbackUsed),
-        activeBrains: Array.isArray(sRes?.data?.activeBrains) ? sRes.data.activeBrains : [],
-        skippedBrains: Array.isArray(sRes?.data?.skippedBrains) ? sRes.data.skippedBrains : [],
-        strategistViews,
-        geminiQuotaExhausted: Boolean(sRes?.data?.geminiQuotaExhausted),
-        geminiSkipReason: sRes?.data?.geminiSkipReason || "",
-        attemptedErrors: Array.isArray(sRes?.data?.attemptedErrors) ? sRes.data.attemptedErrors : []
-      });
+
+      let planObj = null;
+      let strategistViews = [];
+      let strategistErrMsg = "";
+      let sRes = null;
+      try {
+        sRes = await runDeskStageWithRetry(
+          {
+            action: "td_strategist",
+            symbol: activeSym.base,
+            marketData: mData,
+            analysisMode: activeMode,
+            existingPosition: activeMode === "audit_position" ? existingPosPayload : null,
+            portfolioContext: portfolioContextPayload,
+            personalProfile,
+            mode: cfgMode
+          },
+          "2/3 Koneksi AI tersendat — mengulang Strategist dengan model yang tersedia..."
+        );
+        planObj = sRes?.data?.plan || null;
+        strategistViews = Array.isArray(sRes?.data?.strategistViews)
+          ? sRes.data.strategistViews
+          : [];
+        setPlan(planObj);
+        setPlanMeta({
+          provider: sRes?.data?.provider || "",
+          model: sRes?.data?.model || "",
+          usedSearch: Boolean(sRes?.data?.usedSearch),
+          fallbackUsed: Boolean(sRes?.data?.fallbackUsed),
+          activeBrains: Array.isArray(sRes?.data?.activeBrains) ? sRes.data.activeBrains : [],
+          skippedBrains: Array.isArray(sRes?.data?.skippedBrains) ? sRes.data.skippedBrains : [],
+          strategistViews,
+          geminiQuotaExhausted: Boolean(sRes?.data?.geminiQuotaExhausted),
+          geminiSkipReason: sRes?.data?.geminiSkipReason || "",
+          attemptedErrors: Array.isArray(sRes?.data?.attemptedErrors) ? sRes.data.attemptedErrors : []
+        });
+      } catch (stratErr) {
+        if (!isTransientDeskErr(stratErr)) throw stratErr;
+        strategistErrMsg = stratErr?.message || "Strategist gagal dihubungi.";
+        setPlanMeta({
+          provider: "",
+          model: "",
+          usedSearch: false,
+          fallbackUsed: true,
+          activeBrains: [],
+          skippedBrains: [],
+          strategistViews: [],
+          geminiQuotaExhausted: false,
+          geminiSkipReason: "",
+          attemptedErrors: [`Strategist dilewati: ${strategistErrMsg}`]
+        });
+      }
 
       setStepLabel(
-        isPanelMode
+        strategistErrMsg
+          ? "3/3 Strategist dilewati, melanjutkan Komite dengan model yang tersedia..."
+          : isPanelMode
           ? activeMode === "audit_position"
             ? "3/3 Cross-Check Silang Poin-per-Poin & voting audit posisi..."
             : "3/3 Cross-Check Silang Poin-per-Poin & voting final..."
@@ -607,40 +650,90 @@ export default function IdxTradingDeskPanel({
           ? "3/3 Otak 2 — Komite memutuskan HOLD / AVG DOWN / TRIM / EXIT..."
           : "3/3 Otak 2 — Komite & Final Judge menguji tesis (+ auto-fallback)..."
       );
-      const jRes = await onRunDeskAction({
-        action: "td_committee_judge",
-        symbol: activeSym.base,
-        marketData: mData,
-        plan: planObj,
-        strategistViews,
-        geminiQuotaExhausted: Boolean(sRes?.data?.geminiQuotaExhausted),
-        geminiSkipReason: sRes?.data?.geminiSkipReason || "",
-        capital: activeCap,
-        analysisMode: activeMode,
-        existingPosition: activeMode === "audit_position" ? existingPosPayload : null,
-        portfolioContext: portfolioContextPayload,
-        personalProfile,
-        mode: cfgMode
-      });
-      setJudge(jRes?.data?.judge || null);
-      setJudgeMeta({
-        provider: jRes?.data?.provider || "",
-        model: jRes?.data?.model || "",
-        fallbackUsed: Boolean(jRes?.data?.fallbackUsed),
-        activeBrains: Array.isArray(jRes?.data?.activeBrains) ? jRes.data.activeBrains : [],
-        skippedBrains: Array.isArray(jRes?.data?.skippedBrains) ? jRes.data.skippedBrains : [],
-        judgeViews: Array.isArray(jRes?.data?.judgeViews) ? jRes.data.judgeViews : [],
-        crossCheck: jRes?.data?.crossCheck || null,
-        attemptedErrors: Array.isArray(jRes?.data?.attemptedErrors) ? jRes.data.attemptedErrors : []
-      });
-      setStepLabel("Selesai");
-      if (showToast) {
-        showToast(
-          (activeMode === "audit_position" ? "Audit posisi " : "Analisis IDX Desk ") +
-            activeSym.tvSymbol +
-            " selesai.",
-          "success"
-        );
+
+      let jRes = null;
+      let judgeErrMsg = "";
+      try {
+        const judgePayload = {
+          action: "td_committee_judge",
+          symbol: activeSym.base,
+          marketData: mData,
+          plan: planObj,
+          strategistViews,
+          geminiQuotaExhausted: strategistErrMsg
+            ? false
+            : Boolean(sRes?.data?.geminiQuotaExhausted),
+          geminiSkipReason: strategistErrMsg ? "" : sRes?.data?.geminiSkipReason || "",
+          capital: activeCap,
+          analysisMode: activeMode,
+          existingPosition: activeMode === "audit_position" ? existingPosPayload : null,
+          portfolioContext: portfolioContextPayload,
+          personalProfile,
+          mode: cfgMode
+        };
+        try {
+          jRes = await onRunDeskAction(judgePayload);
+        } catch (firstJudgeErr) {
+          if (!isTransientDeskErr(firstJudgeErr)) throw firstJudgeErr;
+          setStepLabel("3/3 Mengulang Komite dengan model yang tersedia (helium → hydrogen)...");
+          jRes = await onRunDeskAction({
+            ...judgePayload,
+            geminiQuotaExhausted: false,
+            geminiSkipReason: ""
+          });
+        }
+        setJudge(jRes?.data?.judge || null);
+        setJudgeMeta({
+          provider: jRes?.data?.provider || "",
+          model: jRes?.data?.model || "",
+          fallbackUsed: Boolean(jRes?.data?.fallbackUsed || strategistErrMsg),
+          activeBrains: Array.isArray(jRes?.data?.activeBrains) ? jRes.data.activeBrains : [],
+          skippedBrains: Array.isArray(jRes?.data?.skippedBrains) ? jRes.data.skippedBrains : [],
+          judgeViews: Array.isArray(jRes?.data?.judgeViews) ? jRes.data.judgeViews : [],
+          crossCheck: jRes?.data?.crossCheck || null,
+          attemptedErrors: Array.isArray(jRes?.data?.attemptedErrors) ? jRes.data.attemptedErrors : []
+        });
+      } catch (judgeErr) {
+        if (!planObj) throw judgeErr;
+        judgeErrMsg = judgeErr?.message || "Komite AI gagal dihubungi.";
+        setJudgeMeta({
+          provider: "",
+          model: "",
+          fallbackUsed: true,
+          activeBrains: [],
+          skippedBrains: [],
+          judgeViews: [],
+          crossCheck: null,
+          attemptedErrors: [`Komite AI dilewati: ${judgeErrMsg}`]
+        });
+      }
+
+      if (judgeErrMsg) {
+        setStepLabel("Selesai sebagian (Komite AI sedang tidak terjangkau)");
+        if (showToast) {
+          showToast(
+            `Ronde 1 ${activeSym.tvSymbol} tetap tampil; Komite AI gagal dihubungi.`,
+            "warning"
+          );
+        }
+      } else if (strategistErrMsg) {
+        setStepLabel("Selesai (dilanjutkan langsung ke Komite AI)");
+        if (showToast) {
+          showToast(
+            `Strategist gagal, analisis ${activeSym.tvSymbol} tetap dilanjutkan oleh Komite AI.`,
+            "warning"
+          );
+        }
+      } else {
+        setStepLabel("Selesai");
+        if (showToast) {
+          showToast(
+            (activeMode === "audit_position" ? "Audit posisi " : "Analisis IDX Desk ") +
+              activeSym.tvSymbol +
+              " selesai.",
+            "success"
+          );
+        }
       }
     } catch (err) {
       setStepLabel("");

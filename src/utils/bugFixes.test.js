@@ -1080,9 +1080,26 @@ test("TradingDesk Quad-Brain cross-check excludes self claims, builds SEPAKAT/DI
     "gemini-3.5-flash-lite"
   ]);
   assert.deepEqual(Array.from(ctx.tdBuildGeminiModelList_("gemini-4-hydrogen")), [
-    "gemini-4-hydrogen",
     "gemini-helium",
+    "gemini-4-hydrogen",
     "gemini-3.8-flash",
     "gemini-3.5-flash-lite"
   ]);
+  assert.deepEqual(Array.from(ctx.tdBuildGeminiModelList_("gemini-3.8-flash")), [
+    "gemini-helium",
+    "gemini-4-hydrogen",
+    "gemini-3.8-flash",
+    "gemini-3.5-flash-lite"
+  ]);
+  assert.deepEqual(Array.from(ctx.tdBuildGeminiModelList_("gemini-4-neon")), [
+    "gemini-4-neon",
+    "gemini-helium",
+    "gemini-4-hydrogen",
+    "gemini-3.8-flash",
+    "gemini-3.5-flash-lite"
+  ]);
+  assert.deepEqual(
+    ctx.tdExtractJsonObject_('```json\n{"ok":true,"arr":[1,2,],}\n```'),
+    { ok: true, arr: [1, 2] }
+  );
 });

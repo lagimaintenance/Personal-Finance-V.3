@@ -1051,17 +1051,34 @@ function tdExtractJsonObject_(rawText) {
     s = fenceM[1].trim();
   }
 
-  try {
-    const direct = JSON.parse(s);
-    if (direct && typeof direct === "object") return direct;
-  } catch (_) {}
+  const tryParseObj = function (candidate) {
+    try {
+      const parsed = JSON.parse(candidate);
+      if (parsed && typeof parsed === "object") return parsed;
+    } catch (_) {}
+    return null;
+  };
+
+  const direct = tryParseObj(s);
+  if (direct) return direct;
 
   const firstBrace = s.indexOf("{");
   const lastBrace = s.lastIndexOf("}");
   if (firstBrace !== -1 && lastBrace > firstBrace) {
     const sliced = s.slice(firstBrace, lastBrace + 1);
-    const parsed = JSON.parse(sliced);
-    if (parsed && typeof parsed === "object") return parsed;
+    const parsedSliced = tryParseObj(sliced);
+    if (parsedSliced) return parsedSliced;
+
+    // Repair ringan jika model menyelipkan trailing comma atau karakter kontrol mentah
+    const repaired = sliced
+      .replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F]/g, " ")
+      .replace(/,\s*([}\]])/g, "$1");
+    const parsedRepaired = tryParseObj(repaired);
+    if (parsedRepaired) return parsedRepaired;
+
+    // Lempar error JSON asli agar diagnostik posisi tetap jelas
+    const strictCheck = JSON.parse(sliced);
+    if (strictCheck && typeof strictCheck === "object") return strictCheck;
   }
 
   throw new Error("Respon model bukan JSON object valid.");
@@ -1263,7 +1280,8 @@ function tdIsPanelConsensusMode_(modeStr) {
   return m === "quad" || m === "triple";
 }
 
-function tdBuildOpenAiFetchRequest_(brain, label, apiKey, apiUrl, model, promptText, temperature) {
+function tdBuildOpenAiFetchRequest_(brain, label, apiKey, apiUrl, model, promptText, temperature, opts) {
+  const options = opts || {};
   const headers = {
     Authorization: "Bearer " + apiKey,
     "Content-Type": "application/json"
@@ -1285,6 +1303,9 @@ function tdBuildOpenAiFetchRequest_(brain, label, apiKey, apiUrl, model, promptT
   };
   if (!/reasoner/i.test(String(model || ""))) {
     body.temperature = typeof temperature === "number" ? temperature : 0.25;
+    if (!options.disableJsonMode && String(apiUrl || "").indexOf("api.deepseek.com") !== -1) {
+      body.response_format = { type: "json_object" };
+    }
   }
   return {
     brain: brain,
@@ -1449,7 +1470,93 @@ function tdRunTriplePanel_(cfg, promptText, schema, temperature, skipGeminiReaso
   const promptFor = function (brainId) {
     return (promptMap && promptMap[brainId]) ? promptMap[brainId] : promptText;
   };
+  const geminiModels = tdBuildGeminiModelList_(cfg.geminiModel);
+  const geminiPrimary = geminiModels[0] || TD_DEFAULT_GEMINI_MODEL;
+
+  const runGeminiChain = function (initialErr, skipModelSet) {
+    const seenSkip = skipModelSet || {};
+    const queue = [];
+    if (initialErr && initialErr.httpCode === 400 && initialErr.model) {
+      queue.push({ model: initialErr.model, schema: null });
+    }
+    for (let q = 0; q < geminiModels.length; q++) {
+      if (seenSkip[geminiModels[q]]) continue;
+      queue.push({ model: geminiModels[q], schema: schema });
+    }
+    let lastRes = initialErr || null;
+    let sawQuota = Boolean(initialErr && initialErr.isQuota);
+    const trail = initialErr ? [initialErr.model + ": " + initialErr.error] : [];
+    const retryStart = Date.now();
+    for (let r = 0; r < queue.length; r++) {
+      if (r > 0 && Date.now() - retryStart > 22000) break;
+      const attempt = queue[r];
+      try {
+        const retrySpec = tdBuildGeminiFetchRequest_(
+          cfg.geminiKey,
+          attempt.model,
+          promptFor("gemini"),
+          attempt.schema,
+          temperature
+        );
+        const retryRes = tdExecuteParallelSpecs_([retrySpec])[0];
+        if (retryRes && retryRes.ok) {
+          return retryRes;
+        }
+        if (retryRes) {
+          lastRes = retryRes;
+          if (retryRes.isQuota) sawQuota = true;
+          trail.push(retryRes.model + ": " + retryRes.error);
+          if (
+            !retryRes.isQuota &&
+            retryRes.httpCode !== 404 &&
+            retryRes.httpCode !== 503 &&
+            retryRes.httpCode !== 500 &&
+            retryRes.httpCode !== 502 &&
+            retryRes.httpCode !== 504 &&
+            retryRes.httpCode !== 0 &&
+            !(retryRes.httpCode >= 200 && retryRes.httpCode < 300)
+          ) {
+            break;
+          }
+        }
+      } catch (_) {}
+    }
+    if (!lastRes) return null;
+    const trailStr = trail.slice(-2).join(" -> ");
+    return {
+      brain: "gemini",
+      label: "Gemini",
+      model: lastRes.model,
+      ok: false,
+      httpCode: lastRes.httpCode,
+      isQuota: sawQuota,
+      error: sawQuota ? "Out of Quota (" + trailStr + ")" : trailStr
+    };
+  };
+
+  // Urutkan Gemini (helium -> hydrogen) lebih dulu agar aman bila fetchAll jatuh ke fallback sekuensial
   const specs = [];
+  const skippedFromPrev = [];
+  if (cfg.geminiKey && !skipGeminiReason) {
+    specs.push(
+      tdBuildGeminiFetchRequest_(
+        cfg.geminiKey,
+        geminiPrimary,
+        promptFor("gemini"),
+        schema,
+        temperature
+      )
+    );
+  } else if (cfg.geminiKey && skipGeminiReason) {
+    skippedFromPrev.push({
+      brain: "gemini",
+      label: "Gemini",
+      model: geminiPrimary,
+      ok: false,
+      isQuota: true,
+      error: skipGeminiReason
+    });
+  }
   if (cfg.deepseekKey) {
     specs.push(
       tdBuildOpenAiFetchRequest_(
@@ -1490,28 +1597,6 @@ function tdRunTriplePanel_(cfg, promptText, schema, temperature, skipGeminiReaso
     );
   }
 
-  const skippedFromPrev = [];
-  if (cfg.geminiKey && !skipGeminiReason) {
-    specs.push(
-      tdBuildGeminiFetchRequest_(
-        cfg.geminiKey,
-        cfg.geminiModel,
-        promptFor("gemini"),
-        schema,
-        temperature
-      )
-    );
-  } else if (cfg.geminiKey && skipGeminiReason) {
-    skippedFromPrev.push({
-      brain: "gemini",
-      label: "Gemini",
-      model: cfg.geminiModel,
-      ok: false,
-      isQuota: true,
-      error: skipGeminiReason
-    });
-  }
-
   if (!specs.length && !skippedFromPrev.length) {
     throw new Error(
       "Belum ada API Key aktif. Isi API Key DeepSeek, NVIDIA, Gemini, atau Z.ai di menu Model & API."
@@ -1520,95 +1605,96 @@ function tdRunTriplePanel_(cfg, promptText, schema, temperature, skipGeminiReaso
 
   const results = tdExecuteParallelSpecs_(specs).concat(skippedFromPrev);
 
-  // Jika Gemini gagal (400 schema / 404 / 429 / 503), coba rantai fallback prioritas (gemini-helium -> hydrogen -> 3.8-flash -> 3.5-flash-lite)
+  // Jika Gemini gagal (400 schema / 404 / 429 / 500-504 / JSON error), coba rantai prioritas: gemini-helium -> gemini-4-hydrogen -> gemini-3.8-flash -> gemini-3.5-flash-lite
   const gIdx = results.findIndex(function (r) { return r.brain === "gemini"; });
   if (gIdx !== -1 && !results[gIdx].ok && cfg.geminiKey && !skipGeminiReason) {
     const gErr = results[gIdx];
-    const isTransientGemErr =
+    const shouldRetryGem =
+      gErr.httpCode === 400 ||
       Boolean(gErr.isQuota) ||
       gErr.httpCode === 404 ||
-      gErr.httpCode === 503 ||
       gErr.httpCode === 500 ||
-      gErr.httpCode === 504;
-    const retryQueue = [];
-    if (gErr.httpCode === 400) {
-      retryQueue.push({ model: cfg.geminiModel, schema: null });
-    }
-    if (gErr.httpCode === 400 || isTransientGemErr || gErr.httpCode === 0) {
-      const gList = tdBuildGeminiModelList_(cfg.geminiModel);
-      for (let q = 0; q < gList.length; q++) {
-        if (gList[q] === gErr.model) continue;
-        retryQueue.push({ model: gList[q], schema: schema });
-      }
-    }
-    let lastGemRes = gErr;
-    let sawGemQuota = Boolean(gErr.isQuota);
-    const gemErrTrail = [gErr.model + ": " + gErr.error];
-    const gRetryStart = Date.now();
-    for (let r = 0; r < retryQueue.length; r++) {
-      if (r > 0 && Date.now() - gRetryStart > 22000) break;
-      const attempt = retryQueue[r];
-      try {
-        const retrySpec = tdBuildGeminiFetchRequest_(
-          cfg.geminiKey,
-          attempt.model,
-          promptFor("gemini"),
-          attempt.schema,
-          temperature
-        );
-        const retryRes = tdExecuteParallelSpecs_([retrySpec])[0];
-        if (retryRes && retryRes.ok) {
-          results[gIdx] = retryRes;
-          lastGemRes = retryRes;
-          break;
-        } else if (retryRes) {
-          lastGemRes = retryRes;
-          if (retryRes.isQuota) sawGemQuota = true;
-          gemErrTrail.push(retryRes.model + ": " + retryRes.error);
-          if (
-            !retryRes.isQuota &&
-            retryRes.httpCode !== 404 &&
-            retryRes.httpCode !== 503 &&
-            retryRes.httpCode !== 500 &&
-            retryRes.httpCode !== 504 &&
-            retryRes.httpCode !== 0
-          ) {
-            break;
-          }
-        }
-      } catch (_) {}
-    }
-    if (!results[gIdx].ok && lastGemRes !== gErr) {
-      const trailStr = gemErrTrail.slice(-2).join(" -> ");
-      results[gIdx] = {
-        brain: "gemini",
-        label: "Gemini",
-        model: lastGemRes.model,
-        ok: false,
-        httpCode: lastGemRes.httpCode,
-        isQuota: sawGemQuota,
-        error: sawGemQuota ? "Out of Quota (" + trailStr + ")" : trailStr
-      };
+      gErr.httpCode === 502 ||
+      gErr.httpCode === 503 ||
+      gErr.httpCode === 504 ||
+      gErr.httpCode === 0 ||
+      (gErr.httpCode >= 200 && gErr.httpCode < 300);
+    if (shouldRetryGem) {
+      const skipSet = {};
+      if (gErr.model) skipSet[gErr.model] = true;
+      const gFallback = runGeminiChain(gErr, skipSet);
+      if (gFallback) results[gIdx] = gFallback;
     }
   }
 
-  // Jika Z.ai (OpenRouter :free) kena rate-limit upstream (429/404/503), coba 1 fallback ke openrouter/free
+  // Retry 1x cepat untuk DeepSeek/NVIDIA bila JSON rusak (HTTP 200) atau error jaringan/5xx/400 response_format
+  const openAiRetries = [];
+  for (let i = 0; i < results.length; i++) {
+    const r = results[i];
+    if (r.ok || (r.brain !== "deepseek" && r.brain !== "nvidia")) continue;
+    const isJsonOrTransient =
+      (r.httpCode >= 200 && r.httpCode < 300) ||
+      r.httpCode === 500 ||
+      r.httpCode === 502 ||
+      r.httpCode === 503 ||
+      r.httpCode === 504 ||
+      r.httpCode === 0 ||
+      (r.brain === "deepseek" && r.httpCode === 400 && /response_format|json_object/i.test(String(r.error || "")));
+    if (!isJsonOrTransient) continue;
+    const retryOpts =
+      r.brain === "deepseek" && r.httpCode === 400 ? { disableJsonMode: true } : undefined;
+    openAiRetries.push({
+      idx: i,
+      spec: tdBuildOpenAiFetchRequest_(
+        r.brain,
+        r.label,
+        r.brain === "deepseek" ? cfg.deepseekKey : cfg.nvidiaKey,
+        r.brain === "deepseek" ? cfg.deepseekApiUrl : cfg.nvidiaApiUrl,
+        r.brain === "deepseek" ? cfg.deepseekModel : cfg.nvidiaModel,
+        promptFor(r.brain),
+        temperature,
+        retryOpts
+      )
+    });
+  }
+  if (openAiRetries.length) {
+    try {
+      const retryOuts = tdExecuteParallelSpecs_(openAiRetries.map(function (item) { return item.spec; }));
+      for (let k = 0; k < openAiRetries.length; k++) {
+        if (retryOuts[k] && retryOuts[k].ok) {
+          results[openAiRetries[k].idx] = retryOuts[k];
+        }
+      }
+    } catch (_) {}
+  }
+
+  // Jika Z.ai (OpenRouter :free) kena rate-limit upstream / 404 / 5xx / JSON rusak, coba 1 fallback ke openrouter/free
   const zIdx = results.findIndex(function (r) { return r.brain === "zai"; });
   if (
     zIdx !== -1 &&
     !results[zIdx].ok &&
     cfg.zaiKey &&
     String(cfg.zaiApiUrl || TD_DEFAULT_ZAI_URL).indexOf("openrouter.ai") !== -1 &&
-    String(cfg.zaiModel || TD_DEFAULT_ZAI_MODEL) !== TD_DEFAULT_ZAI_FALLBACK_MODEL &&
-    (results[zIdx].isQuota || results[zIdx].httpCode === 404 || results[zIdx].httpCode === 503)
+    (results[zIdx].isQuota ||
+      results[zIdx].httpCode === 404 ||
+      results[zIdx].httpCode === 500 ||
+      results[zIdx].httpCode === 502 ||
+      results[zIdx].httpCode === 503 ||
+      results[zIdx].httpCode === 504 ||
+      results[zIdx].httpCode === 0 ||
+      (results[zIdx].httpCode >= 200 && results[zIdx].httpCode < 300))
   ) {
+    const zRetryModel =
+      String(cfg.zaiModel || TD_DEFAULT_ZAI_MODEL) !== TD_DEFAULT_ZAI_FALLBACK_MODEL
+        ? TD_DEFAULT_ZAI_FALLBACK_MODEL
+        : String(cfg.zaiModel || TD_DEFAULT_ZAI_MODEL);
     try {
       const zRetrySpec = tdBuildOpenAiFetchRequest_(
         "zai",
         "Z.ai",
         cfg.zaiKey,
         cfg.zaiApiUrl || TD_DEFAULT_ZAI_URL,
-        TD_DEFAULT_ZAI_FALLBACK_MODEL,
+        zRetryModel,
         promptFor("zai"),
         temperature
       );
@@ -1619,7 +1705,16 @@ function tdRunTriplePanel_(cfg, promptText, schema, temperature, skipGeminiReaso
     } catch (_) {}
   }
 
-  const okResults = results.filter(function (r) { return r.ok; });
+  // Penyelamatan terakhir: jika semua AI lain gagal dan Gemini tadi sempat di-skip karena tahap sebelumnya, coba helium -> hydrogen sekarang
+  let okResults = results.filter(function (r) { return r.ok; });
+  if (!okResults.length && cfg.geminiKey && skipGeminiReason && gIdx !== -1) {
+    const rescued = runGeminiChain(null, {});
+    if (rescued) {
+      results[gIdx] = rescued;
+      okResults = results.filter(function (r) { return r.ok; });
+    }
+  }
+
   if (!okResults.length) {
     const errText = results
       .map(function (r) { return r.label + " (" + r.model + "): " + r.error; })
@@ -1657,7 +1752,14 @@ function tdDedupeStrings_(arr, limit) {
 function tdBuildGeminiModelList_(primaryModel) {
   const seen = {};
   const list = [];
-  const rawList = [primaryModel].concat(TD_GEMINI_FALLBACK_MODELS);
+  const cleanPrimary = String(primaryModel || "").trim().replace(/^models\//i, "");
+  const isStandardChainModel =
+    cleanPrimary && TD_GEMINI_FALLBACK_MODELS.indexOf(cleanPrimary) !== -1;
+  // Selalu prioritaskan gemini-helium lalu gemini-4-hydrogen; model kustom (mis. gemini-4-neon) tetap dicoba dulu
+  const rawList =
+    cleanPrimary && !isStandardChainModel
+      ? [cleanPrimary].concat(TD_GEMINI_FALLBACK_MODELS)
+      : TD_GEMINI_FALLBACK_MODELS.slice();
   for (let i = 0; i < rawList.length; i++) {
     const m = String(rawList[i] || "").trim().replace(/^models\//i, "");
     if (m && !seen[m]) {
