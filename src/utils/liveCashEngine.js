@@ -173,6 +173,7 @@ export function isInternalRdnWithdrawTx(tx, accountSettings = null) {
   const descLower = String(tx.desc || "").toLowerCase();
   if (
     Number(tx.id_category) === 6 &&
+    !/\bbibit\b|\bbareksa\b|\breksa\s*dana\b|\brdpu\b|\brdpt\b|\bobligasi\b|\bsbn\b/.test(descLower) &&
     (/\bwithdraw\b|\btarik\s*dana\b|\bpencairan\b/.test(descLower) || /\brdn\b|\bstockbit\b/.test(descLower))
   ) {
     return true;

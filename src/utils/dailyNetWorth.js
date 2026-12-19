@@ -65,6 +65,7 @@ export function formatShortDailyDate(ymd) {
 function createEmptyDayActivity() {
   return {
     extIncome: 0,
+    investIn: 0,
     consumptionSpend: 0,
     bibitBcaBuy: 0,
     dividends: 0,
@@ -72,7 +73,10 @@ function createEmptyDayActivity() {
     penalties: 0,
     stockBuyNet: 0,
     stockSellNet: 0,
-    mfDelta: 0,
+    mfBuyBcaTx: 0,
+    mfBuyNonRdnSt: 0,
+    mfBuyRdnSt: 0,
+    mfSellSt: 0,
     bondDelta: 0,
     tradeCount: 0,
     txCount: 0
@@ -194,10 +198,14 @@ export function computeDailyNetWorthSeries({
     } else if (/^(Jual\s+Obligasi|Redeem\s+Obligasi)$/i.test(cat)) {
       act.bondDelta -= amt;
     } else if (/^Beli\s+Reksa\s+Dana$/i.test(cat)) {
-      act.mfDelta += amt;
-      if (/\bvia\s+rdn\b/i.test(desc)) act.bibitBcaBuy += amt;
+      if (/\bvia\s+rdn\b/i.test(desc)) {
+        act.mfBuyRdnSt += amt;
+        act.bibitBcaBuy += amt;
+      } else {
+        act.mfBuyNonRdnSt += amt;
+      }
     } else if (/^Jual\s+Reksa\s+Dana$/i.test(cat)) {
-      act.mfDelta -= amt;
+      act.mfSellSt += amt;
     }
   });
 
@@ -212,13 +220,17 @@ export function computeDailyNetWorthSeries({
 
     if (Number(tx.type) === 1) {
       if (isInternalRdnWithdrawTx(tx, accountSettings) || cid === 1) return;
-      act.extIncome += amt;
+      if (cid === 6) {
+        act.investIn += amt;
+      } else {
+        act.extIncome += amt;
+      }
       act.txCount += 1;
     } else {
       if (isDepositRdnTx(tx, accountSettings)) return;
       if (cid === 42) {
         act.bibitBcaBuy += amt;
-        if (act.mfDelta === 0) act.mfDelta += amt;
+        act.mfBuyBcaTx += amt;
       } else {
         act.consumptionSpend += amt;
       }
@@ -298,9 +310,10 @@ export function computeDailyNetWorthSeries({
     }
     reverseList.push({ ...point, act });
 
-    // Exact cash change on ymd = external income - consumption + passive - stock/bond/MF cash outflows
+    // Exact cash change on ymd = external income + investment inflows - consumption + passive - stock/bond/MF cash outflows
     const exactCashDelta =
-      act.extIncome -
+      act.extIncome +
+      act.investIn -
       act.consumptionSpend -
       act.bibitBcaBuy +
       act.dividends +
@@ -310,9 +323,12 @@ export function computeDailyNetWorthSeries({
       act.stockSellNet -
       act.bondDelta;
 
+    const mfNetDelta =
+      Math.max(act.mfBuyBcaTx, act.mfBuyNonRdnSt) + act.mfBuyRdnSt - act.mfSellSt;
+
     fbCash = Math.round(fbCash - exactCashDelta);
     fbStock = Math.max(0, Math.round(fbStock - (act.stockBuyNet - act.stockSellNet)));
-    fbMf = Math.max(0, Math.round(fbMf - act.mfDelta));
+    fbMf = Math.max(0, Math.round(fbMf - mfNetDelta));
     fbBond = Math.max(0, Math.round(fbBond - act.bondDelta));
   }
 
