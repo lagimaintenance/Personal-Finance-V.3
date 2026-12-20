@@ -20,6 +20,7 @@ import { kirimPesanKeAgen, resetSesiAgen } from "../services/aiAgent";
 import { AI_CHAT_MODEL_OPTIONS, EXTERNAL_AI_PRESETS, STORAGE_KEYS } from "../config";
 import { formatRp, formatDateShort, getCategoryName } from "../utils/formatters";
 import { getAllocationMeta } from "../utils/liveCashEngine";
+import { AdvisorAvatar, AdvisorStack, inferAdvisorIdFromTag, resolveOwnerVariant, getOwnerFirstName } from "./AdvisorCast";
 
 const QUICK_PROMPTS = [
   "Audit pola trading & belanja ku, usulkan larangan pribadi",
@@ -351,7 +352,7 @@ function ActionConfirmationCard({ action, status, categories, transactions = [],
   );
 }
 
-function CouncilBreakdown({ council }) {
+function CouncilBreakdown({ council, ownerVariant = "rifqi" }) {
   const [expanded, setExpanded] = useState(false);
   if (!council || !Array.isArray(council.agents) || !council.agents.length) return null;
 
@@ -424,9 +425,17 @@ function CouncilBreakdown({ council }) {
           {council.agents.map((ag) => (
             <div key={`r1-${ag.brain}`} className="ai-council-item">
               <div className="ai-council-item-head">
-                <strong>
-                  {ag.label}
-                  {ag.role ? <span className="ai-council-role"> · {ag.role}</span> : null}
+                <strong className="adv-inline-label">
+                  <AdvisorAvatar
+                    id={ag.brain}
+                    ownerVariant={ownerVariant}
+                    size={22}
+                    ring={council.moderator?.brain === ag.brain}
+                  />
+                  <span>
+                    {ag.label}
+                    {ag.role ? <span className="ai-council-role"> · {ag.role}</span> : null}
+                  </span>
                 </strong>
                 <span className="muted">
                   {ag.model || ""}
@@ -451,9 +460,12 @@ function CouncilBreakdown({ council }) {
               {peerCrossChecks.map((cc) => (
                 <div key={`r2-${cc.brain}`} className="ai-council-item is-r2">
                   <div className="ai-council-item-head">
-                    <strong>
-                      {cc.label} mengaudit lainnya
-                      {cc.role ? <span className="ai-council-role"> · {cc.role}</span> : null}
+                    <strong className="adv-inline-label">
+                      <AdvisorAvatar id={cc.brain} ownerVariant={ownerVariant} size={20} />
+                      <span>
+                        {cc.label} mengaudit lainnya
+                        {cc.role ? <span className="ai-council-role"> · {cc.role}</span> : null}
+                      </span>
                     </strong>
                     <span className="muted">
                       {cc.latencyMs ? `${(cc.latencyMs / 1000).toFixed(1)}d` : ""}
@@ -917,7 +929,20 @@ export default function AiChatWidget({
         >
           <div className="ai-panel-header">
             <div className="ai-header-brand">
-              <Sparkles size={16} className="ai-brand-icon" />
+              {engine === "council" ? (
+                <AdvisorStack
+                  ids={["deepseek", "nvidia", "gemini", "zai"]}
+                  ownerVariant={resolveOwnerVariant(accountSettings)}
+                  size={24}
+                />
+              ) : (
+                <AdvisorAvatar
+                  id={engine}
+                  ownerVariant={resolveOwnerVariant(accountSettings)}
+                  size={30}
+                  ring
+                />
+              )}
               <div className="ai-brand-text">
                 <div className="ai-title">AI Wealth Advisor</div>
                 <div className="ai-subtitle" title={activeSubtitle}>
@@ -988,7 +1013,7 @@ export default function AiChatWidget({
                 onClick={() => handleSelectEngine("deepseek")}
                 title={`Pakai DeepSeek (${aiConfig?.deepseekModel || "deepseek-chat"})`}
               >
-                <span className={`ai-eng-dot ${aiConfig?.deepseekConfigured ? "ready" : ""}`} />
+                <AdvisorAvatar id="deepseek" size={18} className="ai-eng-avatar" />
                 DeepSeek
               </button>
               <button
@@ -997,7 +1022,7 @@ export default function AiChatWidget({
                 onClick={() => handleSelectEngine("nvidia")}
                 title={`Pakai NVIDIA (${aiConfig?.nvidiaModel || "nemotron"})`}
               >
-                <span className={`ai-eng-dot ${aiConfig?.nvidiaConfigured ? "ready" : ""}`} />
+                <AdvisorAvatar id="nvidia" size={18} className="ai-eng-avatar" />
                 NVIDIA
               </button>
               <button
@@ -1006,7 +1031,7 @@ export default function AiChatWidget({
                 onClick={() => handleSelectEngine("gemini")}
                 title={`Pakai Gemini (${aiConfig?.geminiModel || "gemini-helium"})`}
               >
-                <span className={`ai-eng-dot ${aiConfig?.geminiConfigured ? "ready" : "fallback"}`} />
+                <AdvisorAvatar id="gemini" size={18} className="ai-eng-avatar" />
                 Gemini
               </button>
               <button
@@ -1015,7 +1040,7 @@ export default function AiChatWidget({
                 onClick={() => handleSelectEngine("zai")}
                 title={`Pakai Z.ai via OpenRouter (${aiConfig?.zaiModel || "z-ai/glm-5.3:free"})`}
               >
-                <span className={`ai-eng-dot ${aiConfig?.zaiConfigured ? "ready" : ""}`} />
+                <AdvisorAvatar id="zai" size={18} className="ai-eng-avatar" />
                 Z.ai
               </button>
               <button
@@ -1024,7 +1049,7 @@ export default function AiChatWidget({
                 onClick={() => handleSelectEngine("council")}
                 title="4 AI berperan sesuai kelebihannya (DeepSeek Quant, NVIDIA Risiko, Gemini Konteks, Z.ai Bahasa) lalu saling crosscheck 3 ronde"
               >
-                <Users size={12} />
+                <AdvisorStack ids={["deepseek", "nvidia", "gemini", "zai"]} size={16} className="ai-eng-stack" />
                 4 AI Debat
               </button>
             </div>
@@ -1462,15 +1487,40 @@ export default function AiChatWidget({
           )}
 
           <div className="ai-messages">
-            {messages.map((m) => (
+            {messages.map((m) => {
+              const ownerVar = resolveOwnerVariant(accountSettings);
+              const ownerLabel = getOwnerFirstName(accountSettings);
+              const speakerId =
+                m.role === "ai"
+                  ? inferAdvisorIdFromTag(m.engineTag, engine === "council" ? "council" : engine)
+                  : "user";
+              return (
               <div key={m.id} className={`ai-bubble-wrap ${m.role}`}>
-                {m.role === "ai" && m.engineTag && (
-                  <div className="ai-bubble-engine">{m.engineTag}</div>
+                {m.role === "ai" && (
+                  <div className="ai-bubble-engine adv-bubble-head">
+                    {speakerId === "council" || m.council ? (
+                      <AdvisorStack
+                        ids={["deepseek", "nvidia", "gemini", "zai"]}
+                        ownerVariant={ownerVar}
+                        size={19}
+                        moderatorId={m.council?.moderator?.brain || ""}
+                      />
+                    ) : (
+                      <AdvisorAvatar id={speakerId} ownerVariant={ownerVar} size={20} />
+                    )}
+                    <span>{m.engineTag || "AI Wealth Advisor"}</span>
+                  </div>
+                )}
+                {m.role === "user" && (
+                  <div className="ai-bubble-engine adv-bubble-head is-user">
+                    <span>{ownerLabel}</span>
+                    <AdvisorAvatar id="user" ownerVariant={ownerVar} size={18} />
+                  </div>
                 )}
                 <div className={`ai-bubble ${m.role}`}>
                   <FormattedMessage text={m.text} />
                 </div>
-                {m.council && <CouncilBreakdown council={m.council} />}
+                {m.council && <CouncilBreakdown council={m.council} ownerVariant={ownerVar} />}
                 {m.action && (
                   <ActionConfirmationCard
                     action={m.action}
@@ -1482,10 +1532,16 @@ export default function AiChatWidget({
                   />
                 )}
               </div>
-            ))}
+              );
+            })}
 
             {loading && (
               <div className="ai-typing">
+                {engine === "council" ? (
+                  <AdvisorStack ids={["deepseek", "nvidia", "gemini", "zai"]} size={18} />
+                ) : (
+                  <AdvisorAvatar id={engine} size={20} thinking />
+                )}
                 <Loader2 size={14} className="spin" />
                 <span>
                   {engine === "council"
@@ -1535,7 +1591,7 @@ export default function AiChatWidget({
           title="AI Assistant"
           aria-label="AI Assistant"
         >
-          <Sparkles size={16} />
+          <AdvisorAvatar id={engine === "council" ? "deepseek" : engine} size={30} className="ai-fab-avatar" />
         </button>
       )}
     </div>

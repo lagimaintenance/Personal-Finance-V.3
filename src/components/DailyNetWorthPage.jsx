@@ -1,6 +1,6 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import Chart from "chart.js/auto";
-import { ArrowLeft, Calendar, RefreshCw, TrendingDown, TrendingUp } from "lucide-react";
+import { ArrowLeft, Calendar, RefreshCw, RotateCcw, TrendingDown, TrendingUp } from "lucide-react";
 import { formatCompactRp, formatRpWhole } from "../utils/formatters";
 import { playSoftClick } from "../utils/soundFx";
 
@@ -303,19 +303,40 @@ export default function DailyNetWorthPage({
         </div>
 
         {!isMonthly && !demoMode && onSyncDailyBackfill && (
-          <button
-            type="button"
-            className="btn btn-ghost btn-sm"
-            disabled={syncing}
-            onClick={() => {
-              playSoftClick();
-              onSyncDailyBackfill(Math.min(90, Math.max(35, windowDays)));
-            }}
-            title="Sinkronkan hingga 90 hari (3 bulan) penutupan harga saham Yahoo Finance IDX"
-          >
-            <RefreshCw size={14} className={syncing ? "spin" : ""} />
-            <span>{syncing ? "Menyinkronkan..." : "Sinkron Harga IDX"}</span>
-          </button>
+          <div className="dnw-top-actions">
+            <button
+              type="button"
+              className="btn btn-ghost btn-sm"
+              disabled={syncing}
+              onClick={() => {
+                playSoftClick();
+                onSyncDailyBackfill(Math.min(90, Math.max(35, windowDays)));
+              }}
+              title="Sinkronkan hingga 90 hari (3 bulan) penutupan harga saham Yahoo Finance IDX tanpa menimpa snapshot lama"
+            >
+              <RefreshCw size={14} className={syncing ? "spin" : ""} />
+              <span>{syncing ? "Menyinkronkan..." : "Sinkron Harga IDX"}</span>
+            </button>
+            <button
+              type="button"
+              className="btn btn-ghost btn-sm"
+              disabled={syncing}
+              onClick={() => {
+                playSoftClick();
+                const targetDays = Math.min(90, Math.max(35, windowDays));
+                const ok = window.confirm(
+                  `Hitung ulang seluruh snapshot masa lalu (${targetDays} hari) dari saldo Live terbaru & harga penutupan IDX?\n\nGunakan opsi ini setelah memperbaiki mutasi CC / RDN / Anchor agar grafik harian tidak loncat.`
+                );
+                if (ok) {
+                  onSyncDailyBackfill(targetDays, { forceOverwriteSnapshots: true });
+                }
+              }}
+              title="Hitung ulang seluruh snapshot lama dari posisi Live terbaru + harga penutupan IDX"
+            >
+              <RotateCcw size={14} />
+              <span>Hitung Ulang Snapshot</span>
+            </button>
+          </div>
         )}
       </div>
 

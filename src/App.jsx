@@ -529,16 +529,27 @@ export default function App() {
   ]);
 
   const handleSyncDailyBackfill = useCallback(
-    async (days = 35) => {
+    async (days = 35, opts = {}) => {
       if (demoMode) {
         showToast("Mode Demo: sinkronisasi Yahoo Finance dinonaktifkan.", "info");
         return;
       }
+      const forceOverwriteSnapshots = Boolean(opts && opts.forceOverwriteSnapshots);
       setSyncingDailyNw(true);
       try {
-        const res = await post({ action: "nw_backfill_daily", days });
+        const res = await post({
+          action: "nw_backfill_daily",
+          days,
+          forceOverwriteSnapshots
+        });
         if (Array.isArray(res?.data)) setNetWorthDaily(res.data);
-        showToast(res?.message || "Histori Aset Bersih harian diperbarui.", "success");
+        showToast(
+          res?.message ||
+            (forceOverwriteSnapshots
+              ? "Snapshot & histori Aset Bersih berhasil dihitung ulang."
+              : "Histori Aset Bersih harian diperbarui."),
+          "success"
+        );
       } catch (err) {
         showToast(err?.message || "Gagal menyinkronkan histori harian.", "error");
       } finally {
@@ -1820,6 +1831,7 @@ export default function App() {
                   }
                   onVerdictChange={setDeskVerdictBadge}
                   showToast={showToast}
+                  accountSettings={accountSettings}
                 />
               </section>
             </motion.div>
@@ -1865,6 +1877,7 @@ export default function App() {
         onSaveHoldCommitment={handleSaveHoldCommitment}
         onClearHoldCommitment={handleClearHoldCommitment}
         onAnalyzeInDesk={handleAnalyzeInDeskFromGuard}
+        accountSettings={accountSettings}
       />
 
       <BackupModal

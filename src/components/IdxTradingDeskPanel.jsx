@@ -1,4 +1,4 @@
-import React, { useMemo, useState, useEffect } from "react";
+import React, { useMemo, useState, useEffect, useRef } from "react";
 import {
   Play,
   Copy,
@@ -19,6 +19,7 @@ import {
 } from "lucide-react";
 import { formatRpWhole } from "../utils/formatters";
 import DeskRoundtable from "./DeskRoundtable";
+import { AdvisorStack, resolveOwnerVariant } from "./AdvisorCast";
 import { IDX_EDGE_WORKER_URL } from "../config";
 import {
   checkEdgeProxyHealth,
@@ -139,8 +140,11 @@ export default function IdxTradingDeskPanel({
   focusSymbolRequest = null,
   onRunDeskAction,
   onVerdictChange,
-  showToast
+  showToast,
+  accountSettings = null
 }) {
+  const roundtableRef = useRef(null);
+  const ownerVariant = resolveOwnerVariant(accountSettings);
   // 3-View Workspace: "desk" | "parity" | "screener"
   const [activeView, setActiveView] = useState("desk");
   const [resultTab, setResultTab] = useState("exec");
@@ -2940,7 +2944,9 @@ export default function IdxTradingDeskPanel({
           )}
 
           {/* 5-SEAT ROUNDTABLE DISCUSSION (4 AI + KAMU) */}
+          <div ref={roundtableRef}>
           <DeskRoundtable
+            accountSettings={accountSettings}
             symbol={symInfo.base}
             tvSymbol={symInfo.tvSymbol}
             analysisMode={analysisMode}
@@ -2960,6 +2966,7 @@ export default function IdxTradingDeskPanel({
             cashRdnValue={cashRdnValue}
             personalProfile={personalProfile}
           />
+          </div>
 
           {/* INTERMEDIATE MARKET SNAPSHOT WHILE WAITING FOR AI JUDGE */}
           {marketData && !judge && (
@@ -3260,9 +3267,28 @@ export default function IdxTradingDeskPanel({
                             Inti keputusan dalam 5 detik · detail penuh AI tetap tersimpan di bawah
                           </span>
                         </div>
-                        <span className="muted num-cell">
-                          {marketData?.metrics?.date || "-"}
-                        </span>
+                        <div className="td-quick-head-right">
+                          <button
+                            type="button"
+                            className="adv-verified-pill"
+                            onClick={() => {
+                              if (roundtableRef.current) {
+                                roundtableRef.current.scrollIntoView({ behavior: "smooth", block: "start" });
+                              }
+                            }}
+                            title="Lihat debat 4 Analis di meja Roundtable"
+                          >
+                            <AdvisorStack
+                              ids={["deepseek", "nvidia", "gemini", "zai"]}
+                              ownerVariant={ownerVariant}
+                              size={20}
+                            />
+                            <span>Diverifikasi 4 Analis</span>
+                          </button>
+                          <span className="muted num-cell">
+                            {marketData?.metrics?.date || "-"}
+                          </span>
+                        </div>
                       </div>
 
                       {/* 3 Traffic-Light Quick Check Cards */}

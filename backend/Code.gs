@@ -382,7 +382,8 @@ function doPost(e) {
 
     if (action === "nw_backfill_daily") {
       const days = Math.max(7, Math.min(90, Number(payload.days) || 35));
-      return jsonResponse_(handleNwBackfillDaily_(ss, days));
+      const forceOverwriteSnapshots = Boolean(payload.forceOverwriteSnapshots || payload.recalcSnapshots);
+      return jsonResponse_(handleNwBackfillDaily_(ss, days, forceOverwriteSnapshots));
     }
 
     return jsonResponse_({ status: "error", message: "Action tidak dikenali: " + action });
@@ -466,16 +467,22 @@ function handleNwSnapshotToday_(ss) {
   };
 }
 
-function handleNwBackfillDaily_(ss, days) {
+function handleNwBackfillDaily_(ss, days, forceOverwriteSnapshots) {
   if (typeof backfillNetWorthDaily_ !== "function") {
     return { status: "error", message: "Fungsi backfillNetWorthDaily_ belum tersedia." };
   }
-  const res = backfillNetWorthDaily_(ss, days || 35);
+  const forceFlag = Boolean(forceOverwriteSnapshots);
+  const res = backfillNetWorthDaily_(ss, days || 35, { forceOverwriteSnapshots: forceFlag });
+  const msg = forceFlag
+    ? "Berhasil menghitung ulang " + (res.totalRows || 0) + " hari histori" +
+      (res.overwrittenSnapshots > 0 ? " (termasuk " + res.overwrittenSnapshots + " snapshot lama)" : "") +
+      " dari saldo Live terbaru (Yahoo IDX)."
+    : "Berhasil menyusun " + (res.totalRows || 0) + " hari histori Aset Bersih (Yahoo IDX).";
   return {
     status: "ok",
     data: readNetWorthDaily_(ss),
     stats: res,
-    message: "Berhasil menyusun " + (res.totalRows || 0) + " hari histori Aset Bersih (Yahoo IDX)."
+    message: msg
   };
 }
 
@@ -3018,36 +3025,53 @@ function addCashTransfer_(ss, payload) {
   const existingRefs = {};
   const existingTransfers = [];
   existing.forEach(e => {
-    if (e.ref_no) existingRefs[e.ref_no] = true;
+    const refKey = String(e.ref_no || "").trim();
+    if (refKey) existingRefs[refKey] = true;
     const dayKey = Math.floor((e.date_ms + 7 * 3600 * 1000) / 86400000);
-    existingTransfers.push({ kind: e.kind, dayKey: dayKey, amount: e.amount });
+    existingTransfers.push({ kind: e.kind, dayKey: dayKey, amount: e.amount, refNo: refKey });
   });
 
+  const isOfficialTransferRef_ = function(refStr) {
+    const r = String(refStr || "").trim();
+    if (!r || r.length < 8) return false;
+    if (/^(CF_|MYBCA_CC_|MANUAL_|BCA_PDF_)/i.test(r)) return false;
+    if (/^SB_WD_\d{8}_\d+$/i.test(r)) return false;
+    return true;
+  };
+
   const toAppend = [];
-  items.forEach(it => {
+  items.forEach((it, idx) => {
     const dtMs = Number(it.date_ms) || Date.now();
     const kind = String(it.kind || "CC_PAYMENT").toUpperCase().trim();
     const amt = Math.round(Number(it.amount) || 0);
     if (amt <= 0) return;
-    const refNo = String(it.ref_no || ("CF_" + dtMs + "_" + amt)).trim();
+    const forceInsert = Boolean(it.force_insert || payload.force_insert);
+    let refNo = String(it.ref_no || ("CF_" + dtMs + "_" + amt + (idx > 0 ? ("_" + idx) : ""))).trim();
+    if (forceInsert && !it.ref_no && existingRefs[refNo]) {
+      refNo = refNo + "_" + Date.now().toString(36);
+    }
     const dayKey = Math.floor((dtMs + 7 * 3600 * 1000) / 86400000);
 
     const dupByRef = Boolean(existingRefs[refNo]);
-    const dupByWindow = existingTransfers.some(ex => {
+    const hasOfficialNew = isOfficialTransferRef_(refNo);
+    const dupByWindow = !forceInsert && existingTransfers.some(ex => {
       if (ex.kind !== kind || Math.abs(ex.amount - amt) >= 5) return false;
-      return Math.abs(ex.dayKey - dayKey) <= (kind === "CC_PAYMENT" ? 3 : 0);
+      // Distinct official bank / Stockbit reference numbers are ALWAYS separate transactions
+      if (hasOfficialNew && isOfficialTransferRef_(ex.refNo) && ex.refNo !== refNo) return false;
+      return Math.abs(ex.dayKey - dayKey) <= (kind === "CC_PAYMENT" ? 1 : 0);
     });
     if (dupByRef || dupByWindow) return;
     existingRefs[refNo] = true;
-    existingTransfers.push({ kind: kind, dayKey: dayKey, amount: amt });
+    existingTransfers.push({ kind: kind, dayKey: dayKey, amount: amt, refNo: refNo });
 
     const dateStr = Utilities.formatDate(new Date(dtMs), "Asia/Jakarta", "dd/MM/yyyy HH:mm") + " WIB";
+    const defaultDesc = kind === "RDN_WITHDRAW" ? "Withdraw RDN Stockbit -> BCA" : "Pelunasan Kartu Kredit BCA";
     toAppend.push([
       dtMs,
       dateStr,
       kind,
       amt,
-      String(it.desc || "Pelunasan Kartu Kredit BCA"),
+      String(it.desc || defaultDesc),
       refNo,
       String(it.source || "Manual Web")
     ]);
@@ -3063,7 +3087,7 @@ function addCashTransfer_(ss, payload) {
     status: "ok",
     inserted: toAppend.length,
     data: readCashTransfers_(ss),
-    message: toAppend.length > 0 ? (toAppend.length + " mutasi pelunasan CC dicatat.") : "Mutasi pelunasan sudah tercatat sebelumnya."
+    message: toAppend.length > 0 ? (toAppend.length + " mutasi transfer kas dicatat.") : "Mutasi transfer kas sudah tercatat sebelumnya."
   };
 }
 
@@ -3179,7 +3203,45 @@ function isWithdrawRdnTxServer_(tx, settings) {
   const rdnAcc = String((settings && settings.rdn_account_no) || "").replace(/\D/g, "");
   if (rdnAcc && d.replace(/[\s-]/g, "").indexOf(rdnAcc) !== -1) return true;
   if (/withdraw\s+rdn|tarik\s+dana\s+rdn|pencairan\s+rdn/i.test(d)) return true;
+  if (/\bbibit\b|\bbareksa\b|\breksa\s*dana\b|\brdpu\b|\brdpt\b|\bobligasi\b|\bsbn\b/.test(d)) return false;
   return Number(tx.id_category) === 6 && /\brdn\b|\bstockbit\b|\bwithdraw\b|\btarik\s*dana\b/i.test(d);
+}
+
+function extractRdnWdRefServer_(rawStr) {
+  const s = String(rawStr || "").trim();
+  if (!s) return "";
+  const mDesc = s.match(/WD\s+Ref:\s*([A-Za-z0-9_-]+)/i);
+  if (mDesc && !/^\d{8}_\d+$/.test(mDesc[1])) return mDesc[1].toUpperCase();
+  const mSb = s.match(/^SB_WD_([A-Za-z0-9_-]+)$/i);
+  if (mSb && !/^\d{8}_\d+$/.test(mSb[1])) return mSb[1].toUpperCase();
+  return "";
+}
+
+function consumeMatchingWdEntryServer_(pool, flagKey, dayNum, amt, refToken) {
+  const sameAmt = item => Math.abs(item.amt - amt) < 5;
+  const refsConflict = item => Boolean(refToken && item.ref && item.ref !== refToken);
+
+  if (refToken) {
+    for (let i = 0; i < pool.length; i++) {
+      if (!pool[i][flagKey] && pool[i].ref === refToken && sameAmt(pool[i])) {
+        pool[i][flagKey] = true;
+        return true;
+      }
+    }
+  }
+  for (let i = 0; i < pool.length; i++) {
+    if (!pool[i][flagKey] && !refsConflict(pool[i]) && pool[i].dayNum === dayNum && sameAmt(pool[i])) {
+      pool[i][flagKey] = true;
+      return true;
+    }
+  }
+  for (let i = 0; i < pool.length; i++) {
+    if (!pool[i][flagKey] && !refsConflict(pool[i]) && Math.abs(pool[i].dayNum - dayNum) === 1 && sameAmt(pool[i])) {
+      pool[i][flagKey] = true;
+      return true;
+    }
+  }
+  return false;
 }
 
 function computeLiveCashPositionServer_(anchors, fallbackPos, transactions, stockTransactions, cashTransfers, settings) {
@@ -3194,15 +3256,19 @@ function computeLiveCashPositionServer_(anchors, fallbackPos, transactions, stoc
   if (anchors && anchors.BCA && anchors.BCA.anchor_date_ms > 0) {
     const ms = anchors.BCA.anchor_date_ms;
     let delta = 0;
-    const bcaWdSigs = {};
+    const bcaWdPool = [];
     txs.forEach(tx => {
       const dt = Number(tx.date) || 0;
       if (dt <= ms || isCcTxServer_(tx) || isCashOnlyTxServer_(tx) || isRdnOnlyTxServer_(tx)) return;
       const amt = Number(tx.amount) || 0;
       delta += Number(tx.type) === 1 ? amt : -amt;
       if (isWithdrawRdnTxServer_(tx, settings) && amt > 0) {
-        const dayKey = Math.floor((dt + 7 * 3600 * 1000) / 86400000);
-        bcaWdSigs[dayKey + "|" + Math.round(amt)] = true;
+        bcaWdPool.push({
+          dayNum: Math.floor((dt + 7 * 3600 * 1000) / 86400000),
+          amt: Math.round(amt),
+          ref: extractRdnWdRefServer_(tx.ref_no) || extractRdnWdRefServer_(tx.desc),
+          matchedByCf: false
+        });
       }
     });
     cfs.forEach(cf => {
@@ -3212,9 +3278,9 @@ function computeLiveCashPositionServer_(anchors, fallbackPos, transactions, stoc
       } else if (cf.kind === "RDN_WITHDRAW") {
         const amt = Math.round(cf.amount);
         const dayNum = Math.floor((cf.date_ms + 7 * 3600 * 1000) / 86400000);
-        if (!bcaWdSigs[dayNum + "|" + amt] && !bcaWdSigs[(dayNum - 1) + "|" + amt] && !bcaWdSigs[(dayNum + 1) + "|" + amt]) {
+        const cfRef = extractRdnWdRefServer_(cf.ref_no) || extractRdnWdRefServer_(cf.desc);
+        if (!consumeMatchingWdEntryServer_(bcaWdPool, "matchedByCf", dayNum, amt, cfRef)) {
           delta += cf.amount;
-          bcaWdSigs[dayNum + "|" + amt] = true;
         }
       }
     });
@@ -3224,7 +3290,7 @@ function computeLiveCashPositionServer_(anchors, fallbackPos, transactions, stoc
   if (anchors && anchors.RDN && anchors.RDN.anchor_date_ms > 0) {
     const ms = anchors.RDN.anchor_date_ms;
     let delta = 0;
-    const stockWdSigs = {};
+    const countedWdPool = [];
 
     txs.forEach(tx => {
       if ((Number(tx.date) || 0) <= ms) return;
@@ -3249,8 +3315,13 @@ function computeLiveCashPositionServer_(anchors, fallbackPos, transactions, stoc
         delta += amt;
       } else if (/^(Tarik\s+Dana|Withdraw)$/i.test(cat) || /\bWithdraw\s+RDN\b/i.test(desc)) {
         delta -= amt;
-        const dayKey = Math.floor((dt + 7 * 3600 * 1000) / 86400000);
-        stockWdSigs[dayKey + "|" + Math.round(amt)] = true;
+        countedWdPool.push({
+          dayNum: Math.floor((dt + 7 * 3600 * 1000) / 86400000),
+          amt: Math.round(amt),
+          ref: extractRdnWdRefServer_(desc),
+          matchedByTx: false,
+          matchedByCf: false
+        });
       }
     });
 
@@ -3260,9 +3331,16 @@ function computeLiveCashPositionServer_(anchors, fallbackPos, transactions, stoc
       const amt = Math.round(Number(tx.amount) || 0);
       if (amt <= 0) return;
       const dayNum = Math.floor((dt + 7 * 3600 * 1000) / 86400000);
-      if (!stockWdSigs[dayNum + "|" + amt] && !stockWdSigs[(dayNum - 1) + "|" + amt] && !stockWdSigs[(dayNum + 1) + "|" + amt]) {
+      const txRef = extractRdnWdRefServer_(tx.ref_no) || extractRdnWdRefServer_(tx.desc);
+      if (!consumeMatchingWdEntryServer_(countedWdPool, "matchedByTx", dayNum, amt, txRef)) {
         delta -= amt;
-        stockWdSigs[dayNum + "|" + amt] = true;
+        countedWdPool.push({
+          dayNum: dayNum,
+          amt: amt,
+          ref: txRef,
+          matchedByTx: true,
+          matchedByCf: false
+        });
       }
     });
 
@@ -3271,9 +3349,9 @@ function computeLiveCashPositionServer_(anchors, fallbackPos, transactions, stoc
       const amt = Math.round(Number(cf.amount) || 0);
       if (amt <= 0) return;
       const dayNum = Math.floor((cf.date_ms + 7 * 3600 * 1000) / 86400000);
-      if (!stockWdSigs[dayNum + "|" + amt] && !stockWdSigs[(dayNum - 1) + "|" + amt] && !stockWdSigs[(dayNum + 1) + "|" + amt]) {
+      const cfRef = extractRdnWdRefServer_(cf.ref_no) || extractRdnWdRefServer_(cf.desc);
+      if (!consumeMatchingWdEntryServer_(countedWdPool, "matchedByCf", dayNum, amt, cfRef)) {
         delta -= amt;
-        stockWdSigs[dayNum + "|" + amt] = true;
       }
     });
 

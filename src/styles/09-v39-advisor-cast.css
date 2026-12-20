@@ -1,0 +1,305 @@
+/* ==========================================================================
+   09 — v3.9 ADVISOR CAST VISUAL IDENTITY SYSTEM
+   Flat-Business-People Editorial Vector Avatars, Stacks & Mini-Scenes
+   ========================================================================== */
+
+.adv-avatar {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 999px;
+  overflow: hidden;
+  flex-shrink: 0;
+  background: var(--adv-tint, var(--bg-subtle));
+  border: 1px solid color-mix(in srgb, var(--adv-accent, var(--border-strong)) 35%, transparent);
+  box-shadow: 0 2px 6px -2px rgba(0, 0, 0, 0.32);
+  transition: transform 0.16s var(--ease-ui), box-shadow 0.16s var(--ease-ui);
+}
+
+[data-theme="light"] .adv-avatar {
+  box-shadow: 0 2px 6px -2px rgba(15, 23, 42, 0.14);
+}
+
+.adv-avatar.has-ring {
+  border: 1.5px solid var(--adv-accent, var(--accent-green));
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--adv-accent, var(--accent-green)) 22%, transparent);
+}
+
+.adv-avatar.is-thinking {
+  animation: advPulseRing 1.4s ease-in-out infinite;
+}
+
+.adv-avatar-svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+@keyframes advPulseRing {
+  0%, 100% {
+    box-shadow: 0 0 0 1px color-mix(in srgb, var(--adv-accent, var(--accent-green)) 35%, transparent);
+  }
+  50% {
+    box-shadow: 0 0 0 4px color-mix(in srgb, var(--adv-accent, var(--accent-green)) 24%, transparent);
+  }
+}
+
+.adv-stack {
+  display: inline-flex;
+  align-items: center;
+  flex-shrink: 0;
+}
+
+.adv-stack-item {
+  border: 1.5px solid var(--bg-card);
+  margin-left: -6px;
+}
+
+.adv-stack-item:first-child {
+  margin-left: 0;
+}
+
+.adv-inline-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.45rem;
+}
+
+/* Login Screen 5-Person Editorial Cast Header */
+.adv-login-stage {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.5rem;
+  margin: 0.85rem 0 1.05rem;
+  padding: 0.8rem 0.75rem 0.65rem;
+  border-radius: var(--radius-md);
+  background: color-mix(in srgb, var(--bg-subtle) 65%, transparent);
+  border: 1px solid var(--border-hairline);
+  position: relative;
+  overflow: hidden;
+}
+
+.adv-login-stage::after {
+  content: "";
+  position: absolute;
+  left: 12%;
+  right: 12%;
+  bottom: 26px;
+  height: 1px;
+  background: linear-gradient(90deg, transparent, var(--border-strong), transparent);
+  pointer-events: none;
+}
+
+.adv-login-cast-row {
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+  gap: 0.35rem;
+  position: relative;
+  z-index: 1;
+}
+
+.adv-login-side {
+  opacity: 0.88;
+}
+
+.adv-login-mid {
+  opacity: 0.96;
+}
+
+.adv-login-center {
+  transform: translateY(-2px);
+}
+
+.adv-login-caption {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  font-size: 0.69rem;
+  font-weight: 600;
+  letter-spacing: 0.03em;
+  color: var(--text-muted);
+}
+
+.adv-login-sep {
+  opacity: 0.45;
+}
+
+/* Morning Guard Briefing Strip */
+.adv-mg-brief {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  padding: 0.65rem 0.8rem;
+  margin-bottom: 0.75rem;
+  border-radius: var(--radius-md);
+  background: color-mix(in srgb, var(--bg-subtle) 65%, transparent);
+  border: 1px solid var(--border-hairline);
+}
+
+.adv-mg-brief.has-alerts {
+  border-left: 3px solid var(--warning);
+}
+
+.adv-mg-brief.is-calm {
+  border-left: 3px solid var(--success);
+}
+
+.adv-mg-brief-copy {
+  display: flex;
+  flex-direction: column;
+  gap: 0.12rem;
+  min-width: 0;
+}
+
+.adv-mg-brief-copy strong {
+  font-size: 0.78rem;
+  font-weight: 700;
+  color: var(--text);
+}
+
+.adv-mg-brief-copy span {
+  font-size: 0.72rem;
+  color: var(--text-muted);
+  line-height: 1.35;
+}
+
+/* Monthly Story Slide Host Pill */
+.story-host-strip {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.65rem;
+  padding: 0.42rem 0.65rem;
+  margin-bottom: 0.55rem;
+  border-radius: var(--radius-pill);
+  background: color-mix(in srgb, var(--bg-subtle) 65%, transparent);
+  border: 1px solid var(--border-hairline);
+}
+
+.story-host-left {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5rem;
+  min-width: 0;
+}
+
+.story-host-meta {
+  display: flex;
+  align-items: baseline;
+  gap: 0.35rem;
+  flex-wrap: wrap;
+}
+
+.story-host-meta strong {
+  font-size: 0.75rem;
+  font-weight: 700;
+  color: var(--text);
+}
+
+.story-host-meta span {
+  font-size: 0.69rem;
+  color: var(--text-muted);
+}
+
+/* Trading Desk 5-Second Card — Clickable "Diverifikasi 4 Analis" Micro-Badge */
+.td-quick-head-right {
+  display: flex;
+  align-items: center;
+  gap: 0.65rem;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+}
+
+.adv-verified-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.42rem;
+  padding: 0.22rem 0.6rem 0.22rem 0.28rem;
+  border-radius: var(--radius-pill);
+  border: 1px solid var(--border);
+  background: var(--bg-subtle);
+  color: var(--text-secondary);
+  font-size: 0.71rem;
+  font-weight: 600;
+  cursor: pointer;
+  transition: border-color 0.16s ease, background-color 0.16s ease, transform 0.14s var(--ease-ui);
+}
+
+.adv-verified-pill:hover {
+  border-color: var(--accent-green-border);
+  background: var(--accent-green-soft);
+  color: var(--text);
+  transform: translateY(-1px);
+}
+
+/* AI Chat Header, Engine Tabs, FAB & Message Bubble Cast Avatars */
+.ai-eng-avatar {
+  margin-right: 0.12rem;
+}
+
+.ai-eng-stack .adv-stack-item {
+  margin-left: -5px;
+}
+
+.ai-fab-avatar {
+  border-color: rgba(255, 255, 255, 0.45);
+  box-shadow: none;
+}
+
+.adv-bubble-head {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.38rem;
+  margin-bottom: 0.22rem;
+}
+
+.adv-bubble-head.is-user {
+  justify-content: flex-end;
+  opacity: 0.85;
+}
+
+/* Empty State Owner Coffee Scene */
+.adv-empty-scene {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 0.35rem;
+  padding: 1.5rem 1rem;
+  text-align: center;
+}
+
+.adv-empty-art {
+  color: var(--text);
+  margin-bottom: 0.15rem;
+}
+
+.adv-empty-svg {
+  display: block;
+}
+
+.adv-empty-title {
+  font-size: 0.88rem;
+  font-weight: 700;
+  color: var(--text);
+}
+
+.adv-empty-sub {
+  font-size: 0.76rem;
+  max-width: 300px;
+  line-height: 1.4;
+}
+
+@media (max-width: 640px) {
+  .td-quick-head-right {
+    width: 100%;
+    justify-content: space-between;
+  }
+
+  .adv-login-stage {
+    margin: 0.65rem 0 0.85rem;
+    padding: 0.65rem 0.5rem 0.55rem;
+  }
+}

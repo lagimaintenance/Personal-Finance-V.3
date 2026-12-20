@@ -28,6 +28,7 @@ import { normalizeBudgets } from "./budgetAnalytics.js";
 import { buildMonthlyRecapData, downloadMonthlyRecapPdf } from "./monthlyRecapPdf.js";
 import { buildDemoDataset } from "./demoDataset.js";
 import { computeDailyNetWorthSeries } from "./dailyNetWorth.js";
+import { resolveOwnerVariant, getOwnerFirstName, inferAdvisorIdFromTag } from "./advisorCast.js";
 import {
   buildStrategistPromptAndSchema,
   buildJudgePromptAndSchema,
@@ -1220,4 +1221,61 @@ test("TradingDesk Quad-Brain cross-check excludes self claims, builds SEPAKAT/DI
   assert.equal(localAgg.crossCheck.counts.agreedCount, 1);
   assert.equal(localAgg.crossCheck.counts.correctedCount, 1);
   assert.equal(localAgg.crossCheck.counts.disputedCount, 0);
+});
+
+
+test("v3.8.1 computeLiveCashState preserves consecutive-day & same-day same-amount RDN_WITHDRAW & CC_PAYMENT", () => {
+  const anchorMs = new Date("2026-11-30T23:59:59+07:00").getTime();
+  const transfers = [
+    // Dec 16: 1jt WD + 1jt CC
+    { date_ms: new Date("2026-12-16T11:04:00+07:00").getTime(), kind: "RDN_WITHDRAW", amount: 1_000_000, ref_no: "SB_WD_46437527" },
+    { date_ms: new Date("2026-12-16T11:05:00+07:00").getTime(), kind: "CC_PAYMENT", amount: 1_000_000, ref_no: "9527120261216110450" },
+    // Dec 17: ANOTHER 1jt WD + 1jt CC, plus 3jt WD + 3jt CC on the same day!
+    { date_ms: new Date("2026-12-17T11:19:00+07:00").getTime(), kind: "RDN_WITHDRAW", amount: 1_000_000, ref_no: "SB_WD_46495565" },
+    { date_ms: new Date("2026-12-17T11:19:30+07:00").getTime(), kind: "CC_PAYMENT", amount: 1_000_000, ref_no: "9527120261217111943" },
+    { date_ms: new Date("2026-12-17T14:00:00+07:00").getTime(), kind: "RDN_WITHDRAW", amount: 3_000_000, ref_no: "SB_WD_46495599" },
+    { date_ms: new Date("2026-12-17T14:01:00+07:00").getTime(), kind: "CC_PAYMENT", amount: 3_000_000, ref_no: "9527120261217140100" },
+    // Same-day duplicate amount (another 1jt WD on Dec 17 with distinct ref)
+    { date_ms: new Date("2026-12-17T16:00:00+07:00").getTime(), kind: "RDN_WITHDRAW", amount: 1_000_000, ref_no: "SB_WD_46499999" }
+  ];
+
+  // Case A: STOCK_TRANSACTIONS mirrors only 2 of the 4 withdrawals (Dec 16 1jt + Dec 17 3jt)
+  const stockTxsPartial = [
+    { period_str: "Desember 2026", date_str: "16/12/2026", category: "Tarik Dana", description: "Withdraw RDN ke BCA (WD Ref: 46437527)", amount: 1_000_000 },
+    { period_str: "Desember 2026", date_str: "17/12/2026", category: "Tarik Dana", description: "Withdraw RDN ke BCA (WD Ref: 46495599)", amount: 3_000_000 }
+  ];
+
+  const res = computeLiveCashState({
+    cashAnchors: {
+      BCA: { anchor_date_ms: anchorMs, anchor_amount: 7_500_000 },
+      RDN: { anchor_date_ms: anchorMs, anchor_amount: 10_000_000 },
+      CC: { anchor_date_ms: anchorMs, anchor_amount: 14_000_000 }
+    },
+    cashTransfers: transfers,
+    stockTransactions: stockTxsPartial,
+    transactions: []
+  });
+
+  // Total RDN_WITHDRAW = 1 + 1 + 3 + 1 = 6jt; Total CC_PAYMENT = 1 + 1 + 3 = 5jt
+  // BCA: 7.5jt + 6jt - 5jt = 8.5jt
+  // RDN: 10jt - 6jt = 4jt (no suppression AND no double-count!)
+  // CC: 14jt - 5jt = 9jt
+  assert.equal(res.effectiveCashPosition.saldo_bca, 8_500_000);
+  assert.equal(res.effectiveCashPosition.cash_rdn, 4_000_000);
+  assert.equal(res.effectiveCashPosition.tagihan_cc, 9_000_000);
+});
+
+
+test("v3.9 AdvisorCast resolves Rifqi vs Laura owner variant and AI speaker tags accurately", () => {
+  assert.equal(resolveOwnerVariant({ owner_name: "Rifqi Hasperi" }), "rifqi");
+  assert.equal(resolveOwnerVariant({ owner_name: "Laura Vida Renata" }), "laura");
+  assert.equal(resolveOwnerVariant(null, "https://script.google.com/macros/s/AKfycbyTD2DKe2zZ2_23oFnS8XgVIZJaKWHj4lNOwztdD_oT65cflBUREwPtIJ2eeAunasg98A/exec"), "laura");
+  assert.equal(resolveOwnerVariant(null, "https://script.google.com/macros/s/AKfycbyiF7q5xhn0UyPSAvhhxjKen11PBJE9r2nDBJZq09wfVP5X1w9oK-l1GP14qLEBOuaF/exec"), "rifqi");
+  assert.equal(getOwnerFirstName({ owner_name: "Laura Vida Renata" }), "Laura");
+  assert.equal(getOwnerFirstName({ owner_name: "" }), "Kamu");
+  assert.equal(inferAdvisorIdFromTag("Panel 4 AI (DeepSeek + NVIDIA + Gemini + Z.ai)"), "council");
+  assert.equal(inferAdvisorIdFromTag("DeepSeek · deepseek-chat"), "deepseek");
+  assert.equal(inferAdvisorIdFromTag("NVIDIA · nemotron"), "nvidia");
+  assert.equal(inferAdvisorIdFromTag("Gemini · gemini-helium"), "gemini");
+  assert.equal(inferAdvisorIdFromTag("Z.ai · glm-5.3"), "zai");
 });

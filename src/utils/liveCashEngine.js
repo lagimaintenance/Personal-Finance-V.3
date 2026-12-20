@@ -256,6 +256,54 @@ function toWibDayKey(ms) {
   return String(Math.floor((n + 7 * 3600 * 1000) / 86400000));
 }
 
+/**
+ * Extracts canonical Stockbit withdrawal reference token (e.g. "46495565") from ref_no or description.
+ * Returns "" for synthetic/fallback refs (e.g. "SB_WD_20261217_1000000" or "CF_...").
+ */
+export function extractRdnWithdrawRef(rawStr) {
+  const s = String(rawStr || "").trim();
+  if (!s) return "";
+  const mDesc = s.match(/WD\s+Ref:\s*([A-Za-z0-9_-]+)/i);
+  if (mDesc && !/^\d{8}_\d+$/.test(mDesc[1])) return mDesc[1].toUpperCase();
+  const mSb = s.match(/^SB_WD_([A-Za-z0-9_-]+)$/i);
+  if (mSb && !/^\d{8}_\d+$/.test(mSb[1])) return mSb[1].toUpperCase();
+  return "";
+}
+
+function consumeMatchingWithdrawEntry(pool, flagKey, dayNum, amt, refToken) {
+  const sameAmt = (item) => Math.abs(item.amt - amt) < 5;
+  const refsConflict = (item) => Boolean(refToken && item.ref && item.ref !== refToken);
+
+  // Priority 1: Exact official ref match + same amount
+  if (refToken) {
+    const exactRef = pool.find((item) => !item[flagKey] && item.ref === refToken && sameAmt(item));
+    if (exactRef) {
+      exactRef[flagKey] = true;
+      return true;
+    }
+  }
+
+  // Priority 2: Exact same WIB calendar day + same amount (without conflicting official refs)
+  const sameDay = pool.find(
+    (item) => !item[flagKey] && !refsConflict(item) && item.dayNum === dayNum && sameAmt(item)
+  );
+  if (sameDay) {
+    sameDay[flagKey] = true;
+    return true;
+  }
+
+  // Priority 3: ±1 day settlement lag + same amount (ONLY when no conflicting official refs)
+  const nearDay = pool.find(
+    (item) => !item[flagKey] && !refsConflict(item) && Math.abs(item.dayNum - dayNum) === 1 && sameAmt(item)
+  );
+  if (nearDay) {
+    nearDay[flagKey] = true;
+    return true;
+  }
+
+  return false;
+}
+
 export function normalizeCashAnchors(rawAnchors) {
   const out = { BCA: null, RDN: null, CC: null };
   if (!rawAnchors) return out;
@@ -323,7 +371,7 @@ export function computeLiveCashState({
     let outflow = 0;
     let ccPaid = 0;
     let txCount = 0;
-    const txRdnWdSigs = new Set();
+    const txRdnWdPool = [];
 
     (transactions || []).forEach((tx) => {
       const dt = Number(tx.date) || 0;
@@ -334,7 +382,12 @@ export function computeLiveCashState({
       if (Number(tx.type) === 1) {
         inflow += amt;
         if (isInternalRdnWithdrawTx(tx, accountSettings)) {
-          txRdnWdSigs.add(`${toWibDayKey(dt)}|${Math.round(amt)}`);
+          txRdnWdPool.push({
+            dayNum: Number(toWibDayKey(dt)),
+            amt: Math.round(amt),
+            ref: extractRdnWithdrawRef(tx.ref_no) || extractRdnWithdrawRef(tx.desc),
+            matchedByCf: false
+          });
         }
       } else {
         outflow += amt;
@@ -350,13 +403,11 @@ export function computeLiveCashState({
       } else if (cf.kind === "RDN_WITHDRAW") {
         const dayNum = Number(toWibDayKey(cf.date_ms));
         const amt = Math.round(cf.amount);
-        const alreadyInTx =
-          txRdnWdSigs.has(`${dayNum}|${amt}`) ||
-          txRdnWdSigs.has(`${dayNum - 1}|${amt}`) ||
-          txRdnWdSigs.has(`${dayNum + 1}|${amt}`);
+        const cfRef = extractRdnWithdrawRef(cf.ref_no) || extractRdnWithdrawRef(cf.desc);
+        // 1-to-1 match ONLY against legacy TRANSACT rows; consecutive-day / same-day CASH_TRANSFERS never block each other
+        const alreadyInTx = consumeMatchingWithdrawEntry(txRdnWdPool, "matchedByCf", dayNum, amt, cfRef);
         if (!alreadyInTx) {
           inflow += cf.amount;
-          txRdnWdSigs.add(`${dayNum}|${amt}`);
           txCount++;
         }
       }
@@ -404,7 +455,7 @@ export function computeLiveCashState({
     let bibitRdnTotal = 0;
     let withdrawTotal = 0;
     let eventCount = 0;
-    const stockWdSigs = new Set();
+    const countedWdPool = [];
 
     (transactions || []).forEach((tx) => {
       const dt = Number(tx.date) || 0;
@@ -444,7 +495,13 @@ export function computeLiveCashState({
       } else if (/^(Tarik\s+Dana|Withdraw)$/i.test(cat) || /\bWithdraw\s+RDN\b/i.test(desc)) {
         withdrawTotal += amt;
         eventCount++;
-        stockWdSigs.add(`${toWibDayKey(dt)}|${Math.round(amt)}`);
+        countedWdPool.push({
+          dayNum: Number(toWibDayKey(dt)),
+          amt: Math.round(amt),
+          ref: extractRdnWithdrawRef(desc),
+          matchedByTx: false,
+          matchedByCf: false
+        });
       }
     });
 
@@ -455,13 +512,17 @@ export function computeLiveCashState({
       const amt = Math.round(Number(tx.amount) || 0);
       if (amt <= 0) return;
       const dayNum = Number(toWibDayKey(dt));
-      const alreadyCounted =
-        stockWdSigs.has(`${dayNum}|${amt}`) ||
-        stockWdSigs.has(`${dayNum - 1}|${amt}`) ||
-        stockWdSigs.has(`${dayNum + 1}|${amt}`);
+      const txRef = extractRdnWithdrawRef(tx.ref_no) || extractRdnWithdrawRef(tx.desc);
+      const alreadyCounted = consumeMatchingWithdrawEntry(countedWdPool, "matchedByTx", dayNum, amt, txRef);
       if (!alreadyCounted) {
         withdrawTotal += amt;
-        stockWdSigs.add(`${dayNum}|${amt}`);
+        countedWdPool.push({
+          dayNum,
+          amt,
+          ref: txRef,
+          matchedByTx: true,
+          matchedByCf: false
+        });
         eventCount++;
       }
     });
@@ -471,13 +532,11 @@ export function computeLiveCashState({
       const amt = Math.round(cf.amount);
       if (amt <= 0) return;
       const dayNum = Number(toWibDayKey(cf.date_ms));
-      const alreadyCounted =
-        stockWdSigs.has(`${dayNum}|${amt}`) ||
-        stockWdSigs.has(`${dayNum - 1}|${amt}`) ||
-        stockWdSigs.has(`${dayNum + 1}|${amt}`);
+      const cfRef = extractRdnWithdrawRef(cf.ref_no) || extractRdnWithdrawRef(cf.desc);
+      // 1-to-1 cross-source dedup against STOCK_TRANSACTIONS & legacy TRANSACT only
+      const alreadyCounted = consumeMatchingWithdrawEntry(countedWdPool, "matchedByCf", dayNum, amt, cfRef);
       if (!alreadyCounted) {
         withdrawTotal += amt;
-        stockWdSigs.add(`${dayNum}|${amt}`);
         eventCount++;
       }
     });

@@ -24,6 +24,7 @@ import {
   History
 } from "lucide-react";
 import { playSoftClick } from "../utils/soundFx";
+import { OwnerCoffeeEmptyScene, resolveOwnerVariant } from "./AdvisorCast";
 import {
   formatRp,
   formatCompactRp,
@@ -3001,7 +3002,13 @@ export default function TransactionsTab({
       {/* MOBILE BOX-FREE TRANSACTION LIST (<= 640px) */}
       <div className="tx-mobile-list">
         {!pageSlice.length ? (
-          <div className="ed-empty text-center">Tidak ada transaksi.</div>
+          <div className="ed-empty text-center">
+            <OwnerCoffeeEmptyScene
+              ownerVariant={resolveOwnerVariant(accountSettings)}
+              title="Belum ada transaksi di filter ini"
+              subtitle="Coba ubah filter bulan/sumber atau catat transaksi baru."
+            />
+          </div>
         ) : (
           pageSlice.map((tx) => (
             <MobileTransactionItem
@@ -3058,7 +3065,11 @@ export default function TransactionsTab({
               {!pageSlice.length ? (
                 <tr>
                   <td colSpan="9" className="text-center muted">
-                    Tidak ada transaksi.
+                    <OwnerCoffeeEmptyScene
+                      ownerVariant={resolveOwnerVariant(accountSettings)}
+                      title="Belum ada transaksi di filter ini"
+                      subtitle="Coba ubah filter bulan/sumber atau catat transaksi baru."
+                    />
                   </td>
                 </tr>
               ) : (

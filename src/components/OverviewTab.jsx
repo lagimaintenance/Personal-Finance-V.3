@@ -771,7 +771,8 @@ export default function OverviewTab({
         kind: "CC_PAYMENT",
         amount: Math.round(Number(ccPayAmount)),
         desc: "Pelunasan Kartu Kredit BCA",
-        source: "Manual Web"
+        source: "Manual Web",
+        force_insert: true
       });
       setCcPayAmount("");
       setCcPayOpen(false);
@@ -2057,6 +2058,7 @@ export default function OverviewTab({
             storyData={storyData}
             initialMasked={isMasked}
             maskFn={mask}
+            accountSettings={accountSettings}
           />
         )}
       </AnimatePresence>

@@ -1,5 +1,5 @@
 /* ==========================================================================
-   Personal Finance v3.8 — Modular CSS Entry Manifest
+   Personal Finance v3.9 — Modular CSS Entry Manifest
    Cascade order strictly preserved across modular sheets inside src/styles/.
    ========================================================================== */
 @import "./styles/01-tokens.css";
@@ -10,3 +10,4 @@
 @import "./styles/06-v35-workspaces.css";
 @import "./styles/07-roundtable-and-desk-v37.css";
 @import "./styles/08-v38-overhaul.css";
+@import "./styles/09-v39-advisor-cast.css";

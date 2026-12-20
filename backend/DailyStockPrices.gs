@@ -539,7 +539,8 @@ function fetchYahooDailySeriesBatch_(symbols, rangeStr) {
   return seriesBySym;
 }
 
-function backfillNetWorthDaily_(ss, days) {
+function backfillNetWorthDaily_(ss, days, options) {
+  const forceOverwriteSnapshots = Boolean(options && options.forceOverwriteSnapshots);
   const lookbackDays = Math.max(7, Math.min(90, Number(days) || 35));
   const now = new Date();
   const todayYmd = Utilities.formatDate(now, "Asia/Jakarta", "yyyy-MM-dd");
@@ -725,6 +726,7 @@ function backfillNetWorthDaily_(ss, days) {
   let curBondAset = livePf.bondAset;
 
   const existingMap = readExistingNetWorthDailyMap_(ss);
+  let overwrittenSnapshots = 0;
 
   for (let k = 0; k < lookbackDays; k++) {
     const dYmd = nwAddDaysYmd_(todayYmd, -k);
@@ -741,9 +743,11 @@ function backfillNetWorthDaily_(ss, days) {
     }
 
     const rowTotal = Math.round(curCashBersih + dayStockAset + curMfAset + curBondAset);
-    const keepExistingSnap = k > 0 && existingMap[dYmd] && existingMap[dYmd].source === "SNAPSHOT";
+    const hadPastSnap = k > 0 && existingMap[dYmd] && existingMap[dYmd].source === "SNAPSHOT";
+    const keepExistingSnap = !forceOverwriteSnapshots && hadPastSnap;
 
     if (!keepExistingSnap) {
+      if (forceOverwriteSnapshots && hadPastSnap) overwrittenSnapshots++;
       existingMap[dYmd] = {
         date_ymd: dYmd,
         total_aset_bersih: rowTotal,
@@ -770,5 +774,5 @@ function backfillNetWorthDaily_(ss, days) {
   }
 
   writeNetWorthDailyMap_(ss, existingMap);
-  return { totalRows: Object.keys(existingMap).length, tickers: allTickers.length };
+  return { totalRows: Object.keys(existingMap).length, tickers: allTickers.length, overwrittenSnapshots: overwrittenSnapshots };
 }

@@ -363,3 +363,22 @@ textarea,
     transform: translateY(0);
   }
 }
+
+/* 6. Daily Net Worth Header Action Group (Sinkron Harga IDX + Hitung Ulang Snapshot) */
+.dnw-top-actions {
+  display: flex;
+  align-items: center;
+  gap: 0.45rem;
+  flex-wrap: wrap;
+}
+
+@media (max-width: 640px) {
+  .dnw-top-actions {
+    width: 100%;
+  }
+
+  .dnw-top-actions .btn {
+    flex: 1 1 auto;
+    justify-content: center;
+  }
+}

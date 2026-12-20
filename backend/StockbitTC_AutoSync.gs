@@ -1600,6 +1600,10 @@ function upsertStockWithdrawalSafe_(ss, wd) {
       const exDesc = String(existing[i][3] || "");
       const exAmt = Number(existing[i][4]) || 0;
       if (wd.refNo && exDesc.indexOf(wd.refNo) !== -1) return "SKIPPED";
+      const exRefMatch = exDesc.match(/WD\s+Ref:\s*([A-Za-z0-9_-]+)/i);
+      const exWdRef = exRefMatch ? exRefMatch[1].trim() : "";
+      // Distinct official Stockbit withdrawal refs on the same day with identical amount are separate withdrawals
+      if (wd.refNo && exWdRef && exWdRef !== wd.refNo) continue;
       if (exDate === wd.dateStr && Math.abs(exAmt - wd.amount) < 5 && /withdraw|tarik/i.test(`${existing[i][2]} ${exDesc}`)) {
         return "SKIPPED";
       }
@@ -1628,6 +1632,11 @@ function recordRdnWithdrawalTransfer_(ss, wd) {
   }
 
   const refClean = `SB_WD_${wd.refNo || (wd.isoDate.replace(/-/g, "") + "_" + amt)}`;
+  const isOfficialWdRefSb_ = function(r) {
+    const s = String(r || "").trim();
+    return /^SB_WD_[A-Za-z0-9_-]{4,}$/i.test(s) && !/^SB_WD_\d{8}_\d+$/i.test(s);
+  };
+  const hasOfficialNew = isOfficialWdRefSb_(refClean);
   const dayKey = Math.floor((wd.ts + 7 * 3600 * 1000) / 86400000);
 
   const lastRow = sheet.getLastRow();
@@ -1639,7 +1648,9 @@ function recordRdnWithdrawalTransfer_(ss, wd) {
       const exAmt = Math.round(Number(vals[i][3]) || 0);
       const exDay = Math.floor(((Number(vals[i][0]) || 0) + 7 * 3600 * 1000) / 86400000);
       if (exRef && exRef === refClean) return "SKIPPED";
-      if (exKind === "RDN_WITHDRAW" && Math.abs(exDay - dayKey) <= 3 && Math.abs(exAmt - amt) < 5) {
+      // Distinct official Stockbit withdrawal references are ALWAYS separate withdrawals
+      if (hasOfficialNew && isOfficialWdRefSb_(exRef) && exRef !== refClean) continue;
+      if (exKind === "RDN_WITHDRAW" && Math.abs(exDay - dayKey) <= 1 && Math.abs(exAmt - amt) < 5) {
         return "SKIPPED";
       }
     }
@@ -1658,7 +1669,9 @@ function recordRdnWithdrawalTransfer_(ss, wd) {
     const txVals = txSheet.getRange(2, 1, txSheet.getLastRow() - 1, txColCount).getValues();
     for (let i = 0; i < txVals.length; i++) {
       const r = txVals[i];
-      if (idxRef !== -1 && String(r[idxRef] || "").trim() === refClean) return "SKIPPED";
+      const txRef = idxRef !== -1 ? String(r[idxRef] || "").trim() : "";
+      if (txRef && txRef === refClean) return "SKIPPED";
+      if (hasOfficialNew && isOfficialWdRefSb_(txRef) && txRef !== refClean) continue;
       const exType = idxType !== -1 ? Number(r[idxType]) : 0;
       const exAmt = idxAmt !== -1 ? Math.round(Number(r[idxAmt]) || 0) : 0;
       const rawDt = idxDate !== -1 ? r[idxDate] : 0;
@@ -1668,7 +1681,7 @@ function recordRdnWithdrawalTransfer_(ss, wd) {
       if (
         exType === 1 &&
         Math.abs(exAmt - amt) < 5 &&
-        Math.abs(exDay - dayKey) <= 3 &&
+        Math.abs(exDay - dayKey) <= 1 &&
         /\bwithdraw\b|\brdn\b|\bstockbit\b/.test(exDesc)
       ) {
         return "SKIPPED";

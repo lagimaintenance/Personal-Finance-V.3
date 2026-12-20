@@ -1161,6 +1161,11 @@ function recordCcPaymentTransferBca_(ss, txDateMs, amountIdr, refNo, descLabel) 
   }
 
   const refClean = String(refNo || ('MYBCA_CC_' + txDateMs + '_' + amt)).trim();
+  const isOfficialBcaRef_ = function(r) {
+    const s = String(r || '').trim();
+    return s.length >= 8 && !/^(CF_|MYBCA_CC_|MANUAL_|BCA_PDF_)/i.test(s);
+  };
+  const hasOfficialNew = isOfficialBcaRef_(refClean);
   const dayKey = Math.floor((txDateMs + 7 * 3600 * 1000) / 86400000);
   const lastRow = sheet.getLastRow();
   if (lastRow >= 2) {
@@ -1171,7 +1176,9 @@ function recordCcPaymentTransferBca_(ss, txDateMs, amountIdr, refNo, descLabel) 
       const exAmt = Math.round(Number(vals[i][3]) || 0);
       const exDay = Math.floor(((Number(vals[i][0]) || 0) + 7 * 3600 * 1000) / 86400000);
       if (exRef && exRef === refClean) return;
-      if (exKind === 'CC_PAYMENT' && Math.abs(exDay - dayKey) <= 3 && Math.abs(exAmt - amt) < 5) return;
+      // Distinct official myBCA bank references are ALWAYS separate payments (even same-day / consecutive-day same amount)
+      if (hasOfficialNew && isOfficialBcaRef_(exRef) && exRef !== refClean) continue;
+      if (exKind === 'CC_PAYMENT' && Math.abs(exDay - dayKey) <= 1 && Math.abs(exAmt - amt) < 5) return;
     }
   }
 

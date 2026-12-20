@@ -2,6 +2,7 @@ import React, { useEffect, useMemo, useState } from "react";
 import { ChevronDown, ChevronUp, MessageSquare, User } from "lucide-react";
 import { formatRpWhole } from "../utils/formatters";
 import { playSoftClick } from "../utils/soundFx";
+import { AdvisorAvatar, resolveOwnerVariant, getOwnerFirstName } from "./AdvisorCast";
 
 const SEAT_DEFS = [
   { id: "deepseek", code: "DS", label: "DeepSeek", shortLabel: "DeepSeek", accent: "#14b8a6" },
@@ -114,8 +115,11 @@ export default function DeskRoundtable({
   existingWeightPct = 0,
   capitalNum = 0,
   cashRdnValue = 0,
-  personalProfile = null
+  personalProfile = null,
+  accountSettings = null
 }) {
+  const ownerVariant = resolveOwnerVariant(accountSettings);
+  const ownerChairLabel = getOwnerFirstName(accountSettings).toUpperCase().slice(0, 7);
   const [selectedSeat, setSelectedSeat] = useState("all");
   const [dialogueOpen, setDialogueOpen] = useState(false);
 
@@ -724,27 +728,52 @@ export default function DeskRoundtable({
             <path d="M430 352 L380 364 L388 369 L430 359 L472 369 L480 364 Z" className="rt-chair-base" />
             <circle cx="384" cy="369" r="3.5" className="rt-hair" />
             <circle cx="476" cy="369" r="3.5" className="rt-hair" />
-            {/* Shoulders & leaning arms above low-back chair */}
-            <path
-              d="M380 302 c0 -28 18 -46 50 -46 32 0 50 18 50 46z"
-              fill="#b45309"
-              className="rt-suit"
-            />
-            <path d="M419 258 h22 l-4 14 h-14z" className="rt-skin-shade" />
-            {/* Natural ear hints & head back silhouette */}
-            <circle cx="411" cy="240" r="3.5" className="rt-skin-shade" />
-            <circle cx="449" cy="240" r="3.5" className="rt-skin-shade" />
-            <path
-              d="M411 242 c0 -15 8 -24 19 -24 11 0 19 9 19 24 0 12 -6 20 -19 20 -13 0 -19 -8 -19 -20z"
-              className="rt-hair"
-            />
+            {/* Dynamic Owner Back Silhouette: Rifqi (midnight-navy suit + short swept hair) vs Laura (warm amber blazer + flowing dark-chestnut hair) */}
+            {ownerVariant === "laura" ? (
+              <>
+                <path
+                  d="M382 302 c0 -26 17 -44 48 -44 31 0 48 18 48 44z"
+                  fill="#b45309"
+                  className="rt-suit"
+                />
+                <path d="M421 258 h18 l-3 12 h-12z" className="rt-skin-shade" />
+                <path
+                  d="M407 242 c0 -16 9 -25 23 -25 14 0 23 9 23 25 2 18 0 36 -5 46 h-36 c-5 -10 -7 -28 -5 -46z"
+                  fill="#3b231d"
+                />
+                <path
+                  d="M416 226 q14 -5 28 0"
+                  fill="none"
+                  stroke="#6b4234"
+                  strokeWidth="2.2"
+                  strokeLinecap="round"
+                  opacity="0.55"
+                />
+              </>
+            ) : (
+              <>
+                <path
+                  d="M380 302 c0 -28 18 -46 50 -46 32 0 50 18 50 46z"
+                  fill="#00223d"
+                  className="rt-suit"
+                />
+                <path d="M417 256 h26 l-5 8 h-16z" fill="#fff9ee" opacity="0.9" />
+                <path d="M419 258 h22 l-4 14 h-14z" className="rt-skin-shade" />
+                <circle cx="411" cy="240" r="3.5" className="rt-skin-shade" />
+                <circle cx="449" cy="240" r="3.5" className="rt-skin-shade" />
+                <path
+                  d="M411 242 c0 -15 8 -24 19 -24 11 0 19 9 19 24 0 12 -6 20 -19 20 -13 0 -19 -8 -19 -20z"
+                  fill="#07171c"
+                />
+              </>
+            )}
             {/* Sleek curved executive backrest */}
             <path
               d="M388 292 c0 -10 8 -16 20 -16 h44 c12 0 20 6 20 16 l-6 46 c-1 7 -6 11 -13 11 h-46 c-7 0 -12 -4 -13 -11z"
               className="rt-chair-user"
             />
             <text x="430" y="319" textAnchor="middle" className="rt-chair-user-lbl">
-              KAMU
+              {ownerChairLabel}
             </text>
           </g>
 
@@ -888,9 +917,7 @@ export default function DeskRoundtable({
                 return (
                   <div key={cl.id} className={`rt-msg is-${speakerMeta.id || "default"}`}>
                     <div className="rt-msg-head">
-                      <span className={`rt-avatar is-${speakerMeta.id || "default"}`}>
-                        {speakerMeta.code}
-                      </span>
+                      <AdvisorAvatar id={speakerMeta.id || "deepseek"} ownerVariant={ownerVariant} size={26} />
                       <strong>{cl.label || speakerMeta.label}</strong>
                       <span className="rt-msg-tag">
                         [{cl.id}] {kindToIndonesian(cl.kind)}
@@ -912,9 +939,7 @@ export default function DeskRoundtable({
                               key={`${cl.id}-${rv.reviewerBrain}-${idx}`}
                               className={`rt-reply is-${rMeta.id || "default"}`}
                             >
-                              <span className={`rt-avatar-sm is-${rMeta.id || "default"}`}>
-                                {rMeta.code}
-                              </span>
+                              <AdvisorAvatar id={rMeta.id || "deepseek"} ownerVariant={ownerVariant} size={20} />
                               <div className="rt-reply-content">
                                 <div className="rt-reply-head">
                                   <strong>{rv.reviewerLabel || rMeta.label}</strong>
@@ -952,7 +977,7 @@ export default function DeskRoundtable({
                     return (
                       <div key={`jv-${jv.brain}`} className={`rt-msg is-${m.id}`}>
                         <div className="rt-msg-head">
-                          <span className={`rt-avatar is-${m.id}`}>{m.code}</span>
+                          <AdvisorAvatar id={m.id || "deepseek"} ownerVariant={ownerVariant} size={26} />
                           <strong>{jv.label}</strong>
                           <span className={`rt-pill ${getToneClass(vTxt)}`}>{vTxt}</span>
                         </div>
