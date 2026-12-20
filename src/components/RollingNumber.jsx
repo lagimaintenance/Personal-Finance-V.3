@@ -70,10 +70,20 @@ export default function RollingNumber({
       ? maskFn(formatter ? formatter(numVal) : String(Math.round(numVal)))
       : rawFormatted;
 
+  const combined = `${prefix}${finalText}`;
+  const rpMatch = !masked ? combined.match(/^([+\-−]?)(Rp\s+)(.+)$/) : null;
+
   return (
     <span className={`num-cell ${className}`}>
-      {prefix}
-      {finalText}
+      {rpMatch ? (
+        <>
+          {rpMatch[1] && <span className="rp-sign">{rpMatch[1]}</span>}
+          <span className="rp-prefix">{rpMatch[2].trim()}</span>
+          <span className="rp-digits">{rpMatch[3]}</span>
+        </>
+      ) : (
+        combined
+      )}
     </span>
   );
 }

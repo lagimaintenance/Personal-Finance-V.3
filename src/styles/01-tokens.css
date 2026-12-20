@@ -1,0 +1,101 @@
+/* ==========================================================================
+   01 — UNIFIED DESIGN TOKENS (v3.8 Personal Finance Design System)
+   Single source of truth for palette, surfaces, typography, radii & motion.
+   ========================================================================== */
+:root {
+  /* Typography */
+  --font-sans: "Plus Jakarta Sans", -apple-system, BlinkMacSystemFont, sans-serif;
+  --font-display: "Plus Jakarta Sans", -apple-system, BlinkMacSystemFont, sans-serif;
+  --font-mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+
+  /* 3-Level Dark Surface Hierarchy (Calm, Deep, Low-Noise) */
+  --bg: #09090b;
+  --bg-elevated: rgba(17, 17, 21, 0.88);
+  --bg-card: #121216;
+  --bg-subtle: #19191f;
+  --bg-hover: rgba(255, 255, 255, 0.04);
+
+  /* Quiet Borders & Hairlines */
+  --border: rgba(255, 255, 255, 0.075);
+  --border-hairline: rgba(255, 255, 255, 0.055);
+  --border-strong: rgba(255, 255, 255, 0.14);
+  --surface-border-hover: rgba(255, 255, 255, 0.18);
+
+  /* Text Hierarchy (3 clear contrast tiers) */
+  --text: #fafafa;
+  --text-secondary: #c8c8d0;
+  --text-muted: #8a8a96;
+
+  /* Green · Black · White Core Accent + Alert & Subtle Accents */
+  --accent-green: #10b981;
+  --accent-green-soft: rgba(16, 185, 129, 0.12);
+  --accent-green-border: rgba(16, 185, 129, 0.34);
+  --accent-blue: #38bdf8;
+  --accent-blue-soft: rgba(56, 189, 248, 0.12);
+  --accent-amber: #eab308;
+  --accent-amber-soft: rgba(234, 179, 8, 0.12);
+
+  --primary-bg: #10b981;
+  --primary-fg: #052e16;
+  --primary-hover: #34d399;
+
+  --success: #10b981;
+  --success-soft: rgba(16, 185, 129, 0.13);
+  --danger: #ef4444;
+  --danger-soft: rgba(239, 68, 68, 0.13);
+  --warning: #eab308;
+  --warning-soft: rgba(234, 179, 8, 0.13);
+
+  /* Strict 3-Tier Radius Scale */
+  --radius-sm: 8px;
+  --radius-md: 14px;
+  --radius-pill: 999px;
+  --radius: var(--radius-md);
+
+  /* Depth, Motion & Focus */
+  --shadow: 0 12px 32px -14px rgba(0, 0, 0, 0.68);
+  --surface-glow: 0 1px 0 rgba(255, 255, 255, 0.04) inset;
+  --hero-ambient-glow: radial-gradient(62% 75% at 50% 0%, rgba(16, 185, 129, 0.075) 0%, rgba(16, 185, 129, 0) 72%);
+  --focus-ring: 0 0 0 2px var(--accent-green-soft), 0 0 0 3px var(--accent-green-border);
+  --ease-ui: cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+[data-theme="light"] {
+  --bg: #f6f6f8;
+  --bg-elevated: rgba(255, 255, 255, 0.88);
+  --bg-card: #ffffff;
+  --bg-subtle: #efeff3;
+  --bg-hover: rgba(15, 23, 42, 0.035);
+
+  --border: rgba(15, 23, 42, 0.08);
+  --border-hairline: rgba(15, 23, 42, 0.055);
+  --border-strong: rgba(15, 23, 42, 0.15);
+  --surface-border-hover: rgba(15, 23, 42, 0.2);
+
+  --text: #0f0f13;
+  --text-secondary: #3f3f46;
+  --text-muted: #6e6e7a;
+
+  --accent-green: #059669;
+  --accent-green-soft: rgba(5, 150, 105, 0.1);
+  --accent-green-border: rgba(5, 150, 105, 0.34);
+  --accent-blue: #0284c7;
+  --accent-blue-soft: rgba(2, 132, 199, 0.1);
+  --accent-amber: #ca8a04;
+  --accent-amber-soft: rgba(202, 138, 4, 0.11);
+
+  --primary-bg: #059669;
+  --primary-fg: #ffffff;
+  --primary-hover: #047857;
+
+  --success: #059669;
+  --success-soft: rgba(5, 150, 105, 0.11);
+  --danger: #dc2626;
+  --danger-soft: rgba(220, 38, 38, 0.11);
+  --warning: #b45309;
+  --warning-soft: rgba(180, 83, 9, 0.11);
+
+  --shadow: 0 8px 24px -10px rgba(15, 23, 42, 0.08);
+  --surface-glow: 0 1px 0 rgba(255, 255, 255, 0.9) inset;
+  --hero-ambient-glow: radial-gradient(62% 75% at 50% 0%, rgba(5, 150, 105, 0.065) 0%, rgba(5, 150, 105, 0) 72%);
+}

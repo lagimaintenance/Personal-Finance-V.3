@@ -12,7 +12,10 @@ import {
   ShieldCheck,
   Search,
   Layers,
-  CheckCircle2
+  CheckCircle2,
+  ChevronDown,
+  ChevronUp,
+  FileText
 } from "lucide-react";
 import { formatRpWhole } from "../utils/formatters";
 import DeskRoundtable from "./DeskRoundtable";
@@ -35,6 +38,7 @@ import {
   combineVerdicts,
   renderIdxPineScript
 } from "../utils/tradingLaws";
+import { buildHumanDeskSummary } from "../utils/deskSummary";
 
 const MODE_OPTIONS = [
   {
@@ -141,6 +145,7 @@ export default function IdxTradingDeskPanel({
   const [activeView, setActiveView] = useState("desk");
   const [resultTab, setResultTab] = useState("exec");
   const [lawsFilter, setLawsFilter] = useState("all");
+  const [showFullAiDetail, setShowFullAiDetail] = useState(false);
 
   const totalStockMarketValue = useMemo(() => {
     return (stockHoldings || []).reduce((acc, h) => acc + (Number(h.market_value) || 0), 0);
@@ -523,6 +528,7 @@ export default function IdxTradingDeskPanel({
     setRunAnalysisMode(activeMode);
     setRunning(true);
     setResultTab("exec");
+    setShowFullAiDetail(false);
     setPlan(null);
     setPlanMeta(null);
     setJudge(null);
@@ -1318,6 +1324,45 @@ export default function IdxTradingDeskPanel({
     }
     return null;
   }, [judge, finalVerdict, runAnalysisMode, posAudit, posLawsEval, sizing, symInfo.base, finalLots]);
+
+  const humanSummary = useMemo(() => {
+    if (!judge || !finalVerdict) return null;
+    return buildHumanDeskSummary({
+      symbol: symInfo.base,
+      analysisMode: runAnalysisMode,
+      finalVerdict,
+      finalLots,
+      finalPositionRp,
+      finalRiskRp,
+      marketData,
+      posAudit,
+      posLawsEval,
+      sizing,
+      lawsEval,
+      cashRdnValue,
+      capitalNum,
+      portfolioConcentration,
+      judge,
+      plan
+    });
+  }, [
+    judge,
+    finalVerdict,
+    symInfo.base,
+    runAnalysisMode,
+    finalLots,
+    finalPositionRp,
+    finalRiskRp,
+    marketData,
+    posAudit,
+    posLawsEval,
+    sizing,
+    lawsEval,
+    cashRdnValue,
+    capitalNum,
+    portfolioConcentration,
+    plan
+  ]);
 
   const pineCode = useMemo(() => {
     if (!judge || !finalVerdict) return "";
@@ -2674,6 +2719,7 @@ export default function IdxTradingDeskPanel({
                   type="number"
                   min="100000"
                   step="1"
+                  inputMode="numeric"
                   className="num-cell"
                   value={capitalInput}
                   onChange={(e) => {
@@ -2981,10 +3027,7 @@ export default function IdxTradingDeskPanel({
                       {finalVerdict}
                     </span>
                     <strong className="td-verdict-title">
-                      {symInfo.tvSymbol} ·{" "}
-                      {runAnalysisMode === "audit_position"
-                        ? "Audit Posisi"
-                        : String(judge.decision || "no trade").toUpperCase()}
+                      {symInfo.tvSymbol} · {humanSummary?.actionTitle || (runAnalysisMode === "audit_position" ? "Audit Posisi" : String(judge.decision || "no trade").toUpperCase())}
                     </strong>
                   </div>
                   <button
@@ -2998,45 +3041,42 @@ export default function IdxTradingDeskPanel({
                   </button>
                 </div>
 
-                <p className="td-verdict-thesis">{judge.thesis}</p>
+                <p className="td-verdict-thesis">
+                  {humanSummary?.tldr || judge.thesis}
+                </p>
 
                 <div className="td-verdict-footer">
-                  {judge.action_trigger && (
-                    <span className="td-verdict-action">
-                      <strong>Langkah berikutnya:</strong> {judge.action_trigger}
-                    </span>
-                  )}
                   <span className="td-verdict-meta num-cell">
-                    Close {marketData?.metrics?.date || "-"} ({marketData?.source || "Yahoo Finance"}) · Kas RDN{" "}
+                    Close {formatRpWhole(marketData?.metrics?.last_close || 0)} ({marketData?.metrics?.date || "-"}) · Kas RDN{" "}
                     {formatRpWhole(cashRdnValue)}
                     {plan?.horizon ? ` · Horizon ${plan.horizon}` : ""}
                   </span>
                 </div>
               </div>
 
-              {/* AUDIT AVERAGE-DOWN CALLOUT (ONLY IN AUDIT MODE) */}
-              {runAnalysisMode === "audit_position" && posAudit && posLawsEval && (
-                <div className="td-audit-callout">
-                  <div>
-                    <strong>Keputusan Average Down / Posisi:</strong> 
-                    <span>{judge.avg_down_verdict || judge.thesis}</span>
+              {/* COMPACT HARD-RULE / SIMULATION CALLOUT (ONLY WHEN TRIGGERED) */}
+              {runAnalysisMode === "audit_position" &&
+                posAudit &&
+                posLawsEval &&
+                (posLawsEval.overrideNote ||
+                  (posLawsEval.finalAction.startsWith("ADD") && posLawsEval.numbers.finalAddLots > 0)) && (
+                  <div className="td-audit-callout">
                     {posLawsEval.overrideNote && (
-                      <div className="text-danger mt-1">
+                      <div className="text-danger">
                         <strong>Proteksi Hard Rule:</strong> {posLawsEval.overrideNote}
                       </div>
                     )}
+                    {posLawsEval.finalAction.startsWith("ADD") &&
+                      posLawsEval.numbers.finalAddLots > 0 && (
+                        <div className="td-sim-avg-pill num-cell">
+                          Simulasi Tambah <strong>+{posLawsEval.numbers.finalAddLots} lot</strong> @{" "}
+                          {formatRpWhole(posAudit.addPrice)} (
+                          {formatRpWhole(posLawsEval.numbers.finalAddValueRp)}) → Avg Baru{" "}
+                          <strong>{formatRpWhole(posLawsEval.numbers.finalProjectedAvg)}</strong>
+                        </div>
+                      )}
                   </div>
-                  {posLawsEval.finalAction.startsWith("ADD") &&
-                    posLawsEval.numbers.finalAddLots > 0 && (
-                      <div className="td-sim-avg-pill num-cell">
-                        Simulasi Tambah <strong>+{posLawsEval.numbers.finalAddLots} lot</strong> @ 
-                        {formatRpWhole(posAudit.addPrice)} (
-                        {formatRpWhole(posLawsEval.numbers.finalAddValueRp)}) → Avg Baru 
-                        <strong>{formatRpWhole(posLawsEval.numbers.finalProjectedAvg)}</strong>
-                      </div>
-                    )}
-                </div>
-              )}
+                )}
 
               {/* 5 KEY LEVEL BOXES (ALWAYS VISIBLE AT A GLANCE) */}
               {runAnalysisMode === "audit_position" && posAudit && posLawsEval && (
@@ -3173,7 +3213,7 @@ export default function IdxTradingDeskPanel({
                   className={"td-result-tab" + (resultTab === "exec" ? " is-active" : "")}
                   onClick={() => setResultTab("exec")}
                 >
-                  Eksekusi &amp; Data
+                  Ringkasan &amp; Eksekusi
                 </button>
                 <button
                   type="button"
@@ -3207,18 +3247,175 @@ export default function IdxTradingDeskPanel({
                 </button>
               </div>
 
-              {/* SUB-TAB 1: EKSEKUSI & DATA PASAR */}
+              {/* SUB-TAB 1: RINGKASAN CEPAT (5 DETIK) + DETAIL LENGKAP AI (COLLAPSIBLE) */}
               {resultTab === "exec" && (
                 <div className="td-result-pane">
-                  {/* 5-PART DECISION BRIEFING: CLEAN EDITORIAL LAYOUT */}
-                  <div className="td-brief-card">
-                    <div className="td-brief-head">
-                      <h3>Ringkasan Analisis</h3>
-                      <span className="muted num-cell">
-                        Data {marketData?.metrics?.date || "-"} · {marketData?.source || "Yahoo Finance"}
-                      </span>
+                  {/* A. KARTU RINGKASAN CEPAT — SCANNABLE, TANPA JARGON BERAT */}
+                  {humanSummary && (
+                    <div className="td-quick-card">
+                      <div className="td-quick-head">
+                        <div>
+                          <h3>Ringkasan Cepat</h3>
+                          <span className="muted">
+                            Inti keputusan dalam 5 detik · detail penuh AI tetap tersimpan di bawah
+                          </span>
+                        </div>
+                        <span className="muted num-cell">
+                          {marketData?.metrics?.date || "-"}
+                        </span>
+                      </div>
+
+                      {/* 3 Traffic-Light Quick Check Cards */}
+                      <div className="td-qcheck-grid">
+                        {humanSummary.checks.map((ck, idx) => (
+                          <div key={idx} className={"td-qcheck-item is-" + ck.tone}>
+                            <div className="td-qcheck-top">
+                              <span className="td-qcheck-lbl">{ck.label}</span>
+                              <span className={"td-qcheck-dot is-" + ck.tone} aria-hidden="true" />
+                            </div>
+                            <strong className="td-qcheck-status num-cell">{ck.status}</strong>
+                            <p className="td-qcheck-detail num-cell">{ck.detail}</p>
+                          </div>
+                        ))}
+                      </div>
+
+                      {/* Visual Horizontal Price Map (Stop -> Live -> Target 1 -> Target 2) */}
+                      {humanSummary.priceMap && (
+                        <div className="td-pmap-card">
+                          <div className="td-pmap-head">
+                            <span className="td-qcheck-lbl">Peta Harga (Stop → Sekarang → Target)</span>
+                            <span className="td-pmap-span num-cell">
+                              {humanSummary.priceMap.downsidePct !== null && (
+                                <span className="text-danger">
+                                  Risiko {humanSummary.priceMap.downsidePct}%
+                                </span>
+                              )}
+                              {humanSummary.priceMap.downsidePct !== null &&
+                                humanSummary.priceMap.upsidePct !== null && <span> · </span>}
+                              {humanSummary.priceMap.upsidePct !== null && (
+                                <span className="text-success">
+                                  Potensi +{humanSummary.priceMap.upsidePct}%
+                                </span>
+                              )}
+                            </span>
+                          </div>
+
+                          <div className="td-pmap-track" aria-hidden="true">
+                            {humanSummary.priceMap.stopPct < humanSummary.priceMap.livePct && (
+                              <div
+                                className="td-pmap-zone is-risk"
+                                style={{
+                                  left: `${humanSummary.priceMap.stopPct}%`,
+                                  width: `${Math.max(2, humanSummary.priceMap.livePct - humanSummary.priceMap.stopPct)}%`
+                                }}
+                              />
+                            )}
+                            {humanSummary.priceMap.targetPct > humanSummary.priceMap.livePct && (
+                              <div
+                                className="td-pmap-zone is-reward"
+                                style={{
+                                  left: `${humanSummary.priceMap.livePct}%`,
+                                  width: `${Math.max(2, humanSummary.priceMap.targetPct - humanSummary.priceMap.livePct)}%`
+                                }}
+                              />
+                            )}
+                            {humanSummary.priceMap.markers.map((mk) => (
+                              <span
+                                key={mk.id}
+                                className={"td-pmap-pin is-" + mk.tone}
+                                style={{ left: `${mk.pct}%` }}
+                                title={`${mk.label}: ${formatRpWhole(mk.price)}`}
+                              />
+                            ))}
+                          </div>
+
+                          <div className="td-pmap-legend num-cell">
+                            {humanSummary.priceMap.markers.map((mk) => (
+                              <div key={mk.id} className={"td-pmap-chip is-" + mk.tone}>
+                                <span className="td-pmap-chip-lbl">{mk.label}</span>
+                                <strong>{formatRpWhole(mk.price)}</strong>
+                                {mk.id !== "live" && (
+                                  <span className="td-pmap-chip-diff">
+                                    {mk.diffPct > 0 ? "+" : ""}
+                                    {mk.diffPct}%
+                                  </span>
+                                )}
+                              </div>
+                            ))}
+                          </div>
+                        </div>
+                      )}
+
+                      {/* 2-Column Practical Action Steps & Cautions */}
+                      <div className="td-qaction-grid">
+                        <div className="td-qaction-box">
+                          <div className="td-qcheck-lbl">Langkah Praktis</div>
+                          <ul className="td-qlist num-cell">
+                            {humanSummary.steps.map((st, idx) => (
+                              <li key={idx}>{st}</li>
+                            ))}
+                          </ul>
+                        </div>
+
+                        <div className="td-qaction-box">
+                          <div className="td-qcheck-lbl">Perlu Diwaspadai</div>
+                          <ul className="td-qlist is-caution num-cell">
+                            {humanSummary.cautions.map((ct, idx) => (
+                              <li key={idx}>{ct}</li>
+                            ))}
+                          </ul>
+                        </div>
+                      </div>
+
+                      {humanSummary.newsHighlight && (
+                        <div className="td-qnews-strip">
+                          <span className="td-qcheck-lbl">Katalis / Berita Terkini:</span>{" "}
+                          <span>{humanSummary.newsHighlight}</span>
+                        </div>
+                      )}
                     </div>
-                    <div className="td-brief-list">
+                  )}
+
+                  {/* B. DETAIL LENGKAP RESPON AI (100% UTUH — TERLIPAT SECARA DEFAULT) */}
+                  <div className="td-brief-card td-detail-collapsible">
+                    <button
+                      type="button"
+                      className={"td-detail-toggle" + (showFullAiDetail ? " is-open" : "")}
+                      onClick={() => setShowFullAiDetail((v) => !v)}
+                      aria-expanded={showFullAiDetail}
+                    >
+                      <span className="td-detail-toggle-left">
+                        <FileText size={14} />
+                        <strong>Detail Lengkap Respon AI &amp; Angka Teknis</strong>
+                        <span className="muted">
+                          (Tesis penuh, SMA/RSI/ATR, Sisi Lawan, &amp; Rencana Aksi)
+                        </span>
+                      </span>
+                      <span className="td-detail-toggle-right">
+                        <span>{showFullAiDetail ? "Sembunyikan" : "Buka Detail"}</span>
+                        {showFullAiDetail ? <ChevronUp size={14} /> : <ChevronDown size={14} />}
+                      </span>
+                    </button>
+
+                    {showFullAiDetail && (
+                      <div className="td-brief-list td-detail-body">
+                        {(judge.thesis || judge.avg_down_verdict) && (
+                          <div className="td-brief-row">
+                            <div className="td-brief-lbl">
+                              <span className="td-brief-num">00</span>
+                              <span>Tesis Penuh AI</span>
+                              <span className="td-src-tag is-ai">AI</span>
+                            </div>
+                            <div className="td-brief-body">
+                              {judge.thesis && <p className="td-brief-p">{judge.thesis}</p>}
+                              {judge.avg_down_verdict && judge.avg_down_verdict !== judge.thesis && (
+                                <p className="td-brief-p muted">
+                                  <strong>Audit Average Down:</strong> {judge.avg_down_verdict}
+                                </p>
+                              )}
+                            </div>
+                          </div>
+                        )}
                       <div className="td-brief-row">
                         <div className="td-brief-lbl">
                           <span className="td-brief-num">01</span>
@@ -3327,7 +3524,8 @@ export default function IdxTradingDeskPanel({
                           )}
                         </div>
                       </div>
-                    </div>
+                      </div>
+                    )}
                   </div>
                   {execPlan && execPlan.active && (
                     <div className="td-subbox">

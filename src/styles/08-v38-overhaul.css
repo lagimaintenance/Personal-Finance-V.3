@@ -1,0 +1,365 @@
+/* ==========================================================================
+   08 — v3.8 COHESIVE VISUAL OVERHAUL
+   1. Geometric Display Typography (Montserrat / Century Gothic) + Subtle Rp Prefix
+   2. De-Boxed 3-Level Surfaces, Whitespace Rhythm & Single Ambient Focal Glow
+   3. Strict 3-Tier Radii (8px / 14px / 999px) & Soft-Tinted Status Pills
+   4. Segmented Control Rails for Filters, Modes & Sub-Tabs
+   5. Mobile-First Touch Comfort (44px Rows) & Native-Feel Bottom Sheet Modals
+   ========================================================================== */
+
+/* 1. TYPOGRAPHY: Plus Jakarta Sans body + Montserrat/Century Gothic headings & numbers */
+body {
+  font-family: var(--font-sans);
+  background-color: var(--bg);
+  color: var(--text);
+  text-rendering: optimizeLegibility;
+}
+
+h1, h2, h3,
+.brand-title,
+.ov-hero-amount,
+.ed-val,
+.mini-stat-val,
+.kpi-val,
+.td-verdict-title,
+.dnw-hero-val,
+.ms-big-num {
+  font-family: var(--font-display);
+  letter-spacing: -0.025em;
+}
+
+.ov-hero-amount,
+.ed-val,
+.mini-stat-val,
+.kpi-val,
+.dnw-hero-val {
+  font-variant-numeric: tabular-nums lining-nums;
+}
+
+/* Refined Rp Prefix — keeps full un-abbreviated numbers crisp & scannable */
+.rp-prefix {
+  font-family: var(--font-sans);
+  font-size: 0.58em;
+  font-weight: 500;
+  color: var(--text-muted);
+  margin-right: 0.24em;
+  letter-spacing: 0.01em;
+  vertical-align: 0.1em;
+  user-select: text;
+}
+
+.rp-sign {
+  font-weight: 600;
+  margin-right: 0.04em;
+}
+
+.rp-digits {
+  font-family: var(--font-display);
+  font-variant-numeric: tabular-nums lining-nums;
+}
+
+.ov-hero-amount .rp-prefix {
+  font-size: 0.44em;
+  font-weight: 600;
+  margin-right: 0.28em;
+  vertical-align: 0.22em;
+  opacity: 0.85;
+}
+
+/* Crisp 3-tier Kicker & Label Typography */
+.ed-lbl,
+.kpi-label,
+.td-qcheck-lbl,
+.ai-dna-kicker {
+  font-size: 0.68rem;
+  font-weight: 700;
+  letter-spacing: 0.07em;
+  text-transform: uppercase;
+  color: var(--text-muted);
+}
+
+/* 2. DE-BOXED SURFACES, PROXIMITY RHYTHM & FOCAL AMBIENT GLOW */
+.container,
+.ed-canvas,
+.ov-canvas-v33 {
+  gap: 1.35rem;
+}
+
+.ov-kpi-tile,
+.ed-metric-card,
+.td-level-box,
+.td-qcheck-item,
+.td-qaction-box,
+.td-pmap-card {
+  gap: 0.2rem;
+}
+
+/* Single Focal Point Ambient Emerald Glow (Hero & Verdict only — other cards stay calm) */
+.ov-hero-band,
+.td-verdict-banner {
+  position: relative;
+  background-image: var(--hero-ambient-glow);
+}
+
+/* Reduce Heavy Nested Borders ("kotak di dalam kotak") */
+.card,
+.ed-card,
+.td-quick-card,
+.td-brief-card,
+.td-subbox,
+.ai-panel,
+.modal-card,
+.pf-beh-card {
+  border-radius: var(--radius-md);
+  border-color: var(--border);
+  background: var(--bg-card);
+}
+
+/* Inner boxes inside primary cards use quiet tint + whisper hairline instead of harsh frames */
+.td-quick-card .td-qcheck-item,
+.td-quick-card .td-pmap-card,
+.td-quick-card .td-qaction-box,
+.card .td-level-box,
+.ed-card .td-level-box,
+.td-result-shell .td-level-box,
+.ai-memory-drawer .ai-dna-box,
+.ai-memory-drawer .ai-mem-item {
+  border-color: var(--border-hairline);
+  background: color-mix(in srgb, var(--bg-subtle) 58%, transparent);
+  box-shadow: none;
+}
+
+[data-theme="light"] .td-quick-card .td-qcheck-item,
+[data-theme="light"] .td-quick-card .td-pmap-card,
+[data-theme="light"] .td-quick-card .td-qaction-box,
+[data-theme="light"] .td-result-shell .td-level-box,
+[data-theme="light"] .ai-memory-drawer .ai-dna-box,
+[data-theme="light"] .ai-memory-drawer .ai-mem-item {
+  background: color-mix(in srgb, var(--bg-subtle) 72%, #ffffff);
+  border-color: var(--border-hairline);
+}
+
+.td-quick-card .td-qcheck-item.is-ok { border-left: 3px solid var(--success); }
+.td-quick-card .td-qcheck-item.is-warn { border-left: 3px solid var(--warning); }
+.td-quick-card .td-qcheck-item.is-danger { border-left: 3px solid var(--danger); }
+
+.td-brief-row + .td-brief-row {
+  border-top: 1px solid var(--border-hairline);
+}
+
+/* 3. STRICT 3-TIER RADII (8px Controls, 14px Cards/Modals, 999px Pills) */
+.btn,
+.btn-sm,
+.icon-btn,
+input[type="text"],
+input[type="number"],
+input[type="password"],
+input[type="date"],
+input[type="datetime-local"],
+input[type="url"],
+input[type="search"],
+select,
+textarea,
+.td-pmap-chip {
+  border-radius: var(--radius-sm);
+}
+
+.td-verdict-banner,
+.td-audit-callout,
+.td-level-box,
+.td-qcheck-item,
+.td-pmap-card,
+.td-qaction-box,
+.ov-kpi-tile,
+.ed-edit-strip {
+  border-radius: var(--radius-md);
+}
+
+.rule-pill,
+.td-verdict-badge,
+.td-src-tag,
+.ai-mem-pill,
+.ai-model-pill,
+.ed-live-chip,
+.ai-mini-chip {
+  border-radius: var(--radius-pill);
+}
+
+/* Soft-Tinted Status Pills (High contrast, zero thick harsh outlines) */
+.rule-pill {
+  padding: 0.18rem 0.56rem;
+  font-size: 0.67rem;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  border: 1px solid transparent;
+}
+
+.rule-ok,
+.rule-profit {
+  background: var(--success-soft);
+  color: var(--success);
+  border-color: color-mix(in srgb, var(--success) 24%, transparent);
+}
+
+.rule-warn {
+  background: var(--warning-soft);
+  color: var(--warning);
+  border-color: color-mix(in srgb, var(--warning) 26%, transparent);
+}
+
+.rule-danger {
+  background: var(--danger-soft);
+  color: var(--danger);
+  border-color: color-mix(in srgb, var(--danger) 26%, transparent);
+}
+
+.rule-watch {
+  background: var(--accent-blue-soft);
+  color: var(--accent-blue);
+  border-color: color-mix(in srgb, var(--accent-blue) 24%, transparent);
+}
+
+/* 4. SLEEK SEGMENTED CONTROL RAILS (Filters, AI Engines, Desk Modes & Sub-Tabs) */
+.td-mode-pills,
+.td-result-tabs,
+.ai-engine-switch,
+.ed-scope-switch,
+.seg-toggle {
+  background: var(--bg-subtle);
+  padding: 3px;
+  border-radius: var(--radius-pill);
+  border: 1px solid var(--border-hairline);
+  gap: 2px;
+}
+
+.td-mode-pill,
+.td-result-tab,
+.ai-eng-btn,
+.ed-scope-btn,
+.seg-toggle button {
+  border-radius: var(--radius-pill);
+  border-color: transparent;
+  background: transparent;
+  color: var(--text-muted);
+  font-weight: 600;
+  transition: background-color 0.16s ease, color 0.16s ease, box-shadow 0.16s ease;
+}
+
+.td-mode-pill.is-active,
+.td-result-tab.is-active,
+.ai-eng-btn.active,
+.ed-scope-btn.active,
+.seg-toggle button.active {
+  background: var(--bg-card);
+  color: var(--text);
+  border-color: var(--border);
+  box-shadow: 0 2px 8px -3px rgba(0, 0, 0, 0.45);
+}
+
+[data-theme="light"] .td-mode-pill.is-active,
+[data-theme="light"] .td-result-tab.is-active,
+[data-theme="light"] .ai-eng-btn.active,
+[data-theme="light"] .ed-scope-btn.active,
+[data-theme="light"] .seg-toggle button.active {
+  box-shadow: 0 2px 8px -3px rgba(15, 23, 42, 0.14);
+}
+
+/* Clean Monochrome Secondary Buttons — Reserve Green strictly for Primary CTA & Positive Indicators */
+.btn:not(.btn-primary):not(.btn-danger):not(.btn-danger-solid) {
+  background: var(--bg-subtle);
+  border: 1px solid var(--border);
+  color: var(--text);
+}
+
+.btn:not(.btn-primary):not(.btn-danger):not(.btn-danger-solid):hover:not(:disabled) {
+  background: var(--bg-hover);
+  border-color: var(--surface-border-hover);
+}
+
+/* Clean Table Hairlines & Frosted Sticky Headers */
+.data-table th {
+  background: color-mix(in srgb, var(--bg-card) 92%, transparent);
+  backdrop-filter: blur(10px);
+  -webkit-backdrop-filter: blur(10px);
+  border-bottom: 1px solid var(--border);
+  color: var(--text-muted);
+  padding-top: 0.72rem;
+  padding-bottom: 0.72rem;
+}
+
+.data-table td {
+  border-bottom: 1px solid var(--border-hairline);
+}
+
+/* 5. MOBILE-FIRST TOUCH COMFORT (44px Rows) & NATIVE BOTTOM-SHEET MODALS */
+@media (max-width: 768px) {
+  .ed-row,
+  .utility-menu-btn,
+  .tx-mobile-card,
+  .td-detail-toggle {
+    min-height: 44px;
+  }
+
+  .td-result-tabs {
+    border-radius: 12px;
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    -webkit-overflow-scrolling: touch;
+    scrollbar-width: none;
+  }
+
+  .td-result-tabs::-webkit-scrollbar {
+    display: none;
+  }
+
+  .td-result-tab {
+    white-space: nowrap;
+    flex-shrink: 0;
+  }
+
+  .ov-hero-amount .rp-prefix {
+    font-size: 0.48em;
+    margin-right: 0.22em;
+  }
+}
+
+@media (max-width: 640px) {
+  .modal-backdrop {
+    align-items: flex-end;
+    padding: 0;
+  }
+
+  .modal-backdrop .modal-card {
+    width: 100%;
+    max-width: 100%;
+    margin: 0;
+    border-radius: 18px 18px 0 0;
+    border-bottom: none;
+    max-height: 88dvh;
+    padding-bottom: calc(1.1rem + env(safe-area-inset-bottom, 0px));
+    position: relative;
+    animation: pfSheetSlideUp 0.22s var(--ease-ui);
+  }
+
+  .modal-backdrop .modal-card::before {
+    content: "";
+    display: block;
+    width: 38px;
+    height: 4px;
+    border-radius: 999px;
+    background: var(--border-strong);
+    margin: -0.25rem auto 0.75rem;
+    opacity: 0.7;
+  }
+}
+
+@keyframes pfSheetSlideUp {
+  from {
+    opacity: 0.6;
+    transform: translateY(22px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}

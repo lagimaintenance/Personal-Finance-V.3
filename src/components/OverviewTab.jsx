@@ -1050,7 +1050,20 @@ export default function OverviewTab({
                     }
                     aria-label="Aset Bersih — ketuk dua kali untuk dekripsi atau enkripsi"
                   >
-                    {shownHeroStr}
+                    {(() => {
+                      const rpHero =
+                        !isMasked && cryptoPhase === "idle"
+                          ? String(shownHeroStr || "").match(/^([+\-−]?)(Rp\s+)(.+)$/)
+                          : null;
+                      if (!rpHero) return shownHeroStr;
+                      return (
+                        <>
+                          {rpHero[1] && <span className="rp-sign">{rpHero[1]}</span>}
+                          <span className="rp-prefix">{rpHero[2].trim()}</span>
+                          <span className="rp-digits">{rpHero[3]}</span>
+                        </>
+                      );
+                    })()}
                   </button>
 
                   {zenLocked && (
