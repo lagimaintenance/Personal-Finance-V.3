@@ -132,10 +132,14 @@ async function fetchTimed(url, init, ms = 24000) {
   try { return await fetch(url, { ...init, signal: ac.signal }); } finally { clearTimeout(t); }
 }
 
-async function callGeminiOne(key, model, prompt, schema, temp) {
+async function callGeminiOne(key, model, prompt, schema, temp, maxTokens = 2600) {
   const t0 = Date.now();
-  const genConfig = { temperature: temp, responseMimeType: "application/json" };
-  if (/^gemini-helium$|^gemini-4-hydrogen$/i.test(model)) genConfig.thinkingConfig = { thinkingLevel: "medium" };
+  const genConfig = {
+    temperature: temp,
+    maxOutputTokens: maxTokens,
+    responseMimeType: "application/json"
+  };
+  if (/^gemini-helium$|^gemini-4-hydrogen$/i.test(model)) genConfig.thinkingConfig = { thinkingLevel: "low" };
   if (schema) genConfig.responseSchema = schema;
   try {
     const res = await fetchTimed(
@@ -145,7 +149,7 @@ async function callGeminiOne(key, model, prompt, schema, temp) {
         headers: { "Content-Type": "application/json", "x-goog-api-key": key },
         body: JSON.stringify({ contents: [{ role: "user", parts: [{ text: prompt }] }], generationConfig: genConfig })
       },
-      22000
+      16000
     );
     const raw = await res.text();
     if (!res.ok) {
@@ -161,7 +165,7 @@ async function callGeminiOne(key, model, prompt, schema, temp) {
   }
 }
 
-async function callGeminiChain(env, prompt, schema, temp) {
+async function callGeminiChain(env, prompt, schema, temp, maxTokens = 2600) {
   const key = String(env.GEMINI_API_KEY || "").trim();
   const models = geminiList(env.GEMINI_MODEL);
   if (!key) return { brain: "gemini", label: "Gemini", model: models[0], ok: false, httpCode: 0, isQuota: false, isBilling: false, latencyMs: 0, error: "GEMINI_API_KEY belum diisi." };
@@ -170,11 +174,11 @@ async function callGeminiChain(env, prompt, schema, temp) {
   const trail = [];
   const t0 = Date.now();
   for (let i = 0; i < models.length; i++) {
-    if (i > 0 && Date.now() - t0 > 28000) break;
-    let r = await callGeminiOne(key, models[i], prompt, schema, temp);
+    if (i > 0 && Date.now() - t0 > 24000) break;
+    let r = await callGeminiOne(key, models[i], prompt, schema, temp, maxTokens);
     if (r.ok) return r;
     if (r.httpCode === 400 && schema) {
-      r = await callGeminiOne(key, models[i], prompt, null, temp);
+      r = await callGeminiOne(key, models[i], prompt, null, temp, maxTokens);
       if (r.ok) return r;
     }
     last = r;
@@ -186,7 +190,14 @@ async function callGeminiChain(env, prompt, schema, temp) {
   return { brain: "gemini", label: "Gemini", model: last?.model || models[0], ok: false, httpCode: last?.httpCode || 0, isQuota: sawQuota, isBilling: Boolean(last?.isBilling), latencyMs: Date.now() - t0, error: sawQuota ? `Out of Quota (${msg})` : msg };
 }
 
-async function callOpenAiOne(brain, key, url, model, prompt, temp, noJsonMode = false) {
+function parseAffordableTokens(errMsg) {
+  const m = String(errMsg || "").match(/can only afford\s+(\d+)/i);
+  if (!m) return null;
+  const n = Number(m[1]);
+  return Number.isFinite(n) && n > 0 ? n : null;
+}
+
+async function callOpenAiOne(brain, key, url, model, prompt, temp, noJsonMode = false, maxTokens = 2600) {
   const t0 = Date.now();
   const headers = { Authorization: `Bearer ${key}`, "Content-Type": "application/json" };
   if (url.includes("openrouter.ai")) {
@@ -199,6 +210,7 @@ async function callOpenAiOne(brain, key, url, model, prompt, temp, noJsonMode = 
       { role: "system", content: "Kamu adalah analis quant saham IDX. Jawab HANYA dengan SATU JSON object valid dalam Bahasa Indonesia tanpa teks tambahan di luar JSON." },
       { role: "user", content: prompt }
     ],
+    max_tokens: maxTokens,
     stream: false
   };
   if (!/reasoner/i.test(String(model || ""))) {
@@ -206,7 +218,7 @@ async function callOpenAiOne(brain, key, url, model, prompt, temp, noJsonMode = 
     if (!noJsonMode && url.includes("api.deepseek.com")) body.response_format = { type: "json_object" };
   }
   try {
-    const res = await fetchTimed(url, { method: "POST", headers, body: JSON.stringify(body) }, 24000);
+    const res = await fetchTimed(url, { method: "POST", headers, body: JSON.stringify(body) }, 18000);
     const raw = await res.text();
     if (!res.ok) {
       const error = errMsgFrom(raw, res.status);
@@ -220,8 +232,8 @@ async function callOpenAiOne(brain, key, url, model, prompt, temp, noJsonMode = 
   }
 }
 
-async function runBrain(brain, env, prompt, schema, temp) {
-  if (brain === "gemini") return callGeminiChain(env, prompt, schema, temp);
+async function runBrain(brain, env, prompt, schema, temp, maxTokens = 2600) {
+  if (brain === "gemini") return callGeminiChain(env, prompt, schema, temp, maxTokens);
   const spec = {
     deepseek: [env.DEEPSEEK_API_KEY, env.DEEPSEEK_API_URL || DEFAULTS.deepseekUrl, env.DEEPSEEK_MODEL || DEFAULTS.deepseekModel],
     nvidia: [env.TD_NVIDIA_API_KEY, env.NVIDIA_API_URL || DEFAULTS.nvidiaUrl, env.NVIDIA_MODEL || DEFAULTS.nvidiaModel],
@@ -232,16 +244,26 @@ async function runBrain(brain, env, prompt, schema, temp) {
   const url = String(spec[1] || "").trim();
   const model = String(spec[2] || "").trim();
   if (!key) return { brain, label: brainLabel(brain), model, ok: false, httpCode: 0, isQuota: false, isBilling: false, latencyMs: 0, error: `${brainLabel(brain)} API Key belum diisi.` };
-  let r = await callOpenAiOne(brain, key, url, model, prompt, temp);
-  if (r.ok || r.isBilling) return r;
+  let r = await callOpenAiOne(brain, key, url, model, prompt, temp, false, maxTokens);
+  if (r.ok) return r;
+  if (r.isBilling) {
+    const affordable = parseAffordableTokens(r.error);
+    if (affordable && affordable >= 700) {
+      const reducedTokens = Math.max(512, Math.min(maxTokens - 256, affordable - 300));
+      if (reducedTokens < maxTokens) {
+        return callOpenAiOne(brain, key, url, model, prompt, temp, false, reducedTokens);
+      }
+    }
+    return r;
+  }
   if (brain === "zai" && url.includes("openrouter.ai") && (r.isQuota || r.httpCode === 404 || r.httpCode >= 500 || r.httpCode === 0 || (r.httpCode >= 200 && r.httpCode < 300))) {
-    return callOpenAiOne(brain, key, url, DEFAULTS.zaiFallback, prompt, temp);
+    return callOpenAiOne(brain, key, url, DEFAULTS.zaiFallback, prompt, temp, false, maxTokens);
   }
   if (brain === "deepseek" && r.httpCode === 400 && /response_format|json_object/i.test(r.error)) {
-    return callOpenAiOne(brain, key, url, model, prompt, temp, true);
+    return callOpenAiOne(brain, key, url, model, prompt, temp, true, maxTokens);
   }
   if (r.httpCode >= 500 || r.httpCode === 0 || (r.httpCode >= 200 && r.httpCode < 300)) {
-    return callOpenAiOne(brain, key, url, model, prompt, temp);
+    return callOpenAiOne(brain, key, url, model, prompt, temp, false, maxTokens);
   }
   return r;
 }
@@ -283,7 +305,9 @@ export default {
         return jsonResp({ status: "error", message: "Parameter brain/prompt tidak valid." }, 400, origin);
       }
       const temp = Math.max(0, Math.min(1, Number.isFinite(Number(body.temperature)) ? Number(body.temperature) : 0.25));
-      const result = await runBrain(brain, env, prompt, body.schema || null, temp);
+      const reqMaxTokens = Number(body.max_tokens);
+      const maxTokens = Number.isFinite(reqMaxTokens) ? Math.max(512, Math.min(4096, Math.round(reqMaxTokens))) : 2600;
+      const result = await runBrain(brain, env, prompt, body.schema || null, temp, maxTokens);
       return jsonResp({ status: result.ok ? "ok" : "error", data: result, message: result.ok ? undefined : result.error }, result.ok ? 200 : 502, origin);
     } catch (err) {
       console.error(JSON.stringify({ message: "worker_error", error: err instanceof Error ? err.message : String(err) }));

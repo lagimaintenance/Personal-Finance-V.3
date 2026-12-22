@@ -2262,6 +2262,7 @@ function buildOpenAiChatSpec_(brainId, providerLabel, apiKey, apiUrl, modelName,
   const body = {
     model: modelName,
     messages: fullMessages,
+    max_tokens: 2600,
     stream: false
   };
   if (!/reasoner/i.test(String(modelName || ""))) {

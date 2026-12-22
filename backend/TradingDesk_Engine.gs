@@ -1245,7 +1245,8 @@ function tdExecuteGeminiRequest_(apiKey, cleanModel, promptText, useSearchGround
     ":generateContent";
 
   const genConfig = {
-    temperature: typeof temperature === "number" ? temperature : 0.25
+    temperature: typeof temperature === "number" ? temperature : 0.25,
+    maxOutputTokens: 2600
   };
   if (/^gemini-helium$|^gemini-4-hydrogen$/i.test(String(cleanModel || ""))) {
     genConfig.thinkingConfig = { thinkingLevel: "medium" };
@@ -1360,6 +1361,7 @@ function tdCallExternalProvider_(apiKey, apiUrl, model, promptText, temperature)
       },
       { role: "user", content: promptText }
     ],
+    max_tokens: 2600,
     stream: false
   };
   if (!/reasoner/i.test(String(model || ""))) {
@@ -1444,6 +1446,7 @@ function tdBuildOpenAiFetchRequest_(brain, label, apiKey, apiUrl, model, promptT
       },
       { role: "user", content: promptText }
     ],
+    max_tokens: 2600,
     stream: false
   };
   if (!/reasoner/i.test(String(model || ""))) {
@@ -1474,6 +1477,7 @@ function tdBuildGeminiFetchRequest_(apiKey, cleanModel, promptText, responseSche
     ":generateContent";
   const genConfig = {
     temperature: typeof temperature === "number" ? temperature : 0.25,
+    maxOutputTokens: 2600,
     responseMimeType: "application/json"
   };
   if (/^gemini-helium$|^gemini-4-hydrogen$/i.test(String(cleanModel || ""))) {

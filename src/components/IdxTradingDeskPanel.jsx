@@ -602,17 +602,26 @@ export default function IdxTradingDeskPanel({
       };
 
       // Jalankan semua agen secara paralel (jeda mikro 120ms agar GAS stabil); begitu 2 agen cepat selesai,
-      // beri tenggang 4.5 detik untuk agen lambat. Jika baru <2 agen yang berhasil, tunggu & retry 1 gelombang
-      // agen non-billing agar minimal 2 AI ikut saling cross-check.
+      // beri tenggang 8.5 detik agar Z.ai/Gemini yang lebih lambat sempat masuk. Jika baru <2 agen berhasil,
+      // tunggu rantai fallback Edge Proxy lalu retry 1 gelombang agen non-billing agar minimal 2 AI cross-check.
+      const formatFallbackErr = (msg) => {
+        const s = String(msg || "Gagal dihubungi.");
+        if (/more credits,\s*or fewer max_tokens/i.test(s) && !/worker\/idx-ai-proxy/i.test(s)) {
+          return `${s} (Tip: redeploy worker/idx-ai-proxy.js di Cloudflare agar max_tokens otomatis dibatasi, atau pakai NVIDIA NIM Direct)`;
+        }
+        return s;
+      };
+
       const runQuorumWave = (brains, makePayload, onBrainUpdate, opts = {}) =>
         new Promise((resolve) => {
           const targetQuorum = Math.min(opts.quorumMin ?? 2, opts.totalMax ?? brains.length);
           const existingOk = opts.existingOk ?? 0;
-          const GRACE_AFTER_QUORUM_MS = opts.graceMs ?? 4500;
-          const SINGLE_WAIT_MS = opts.singleWaitMs ?? 35000;
-          const HARD_WAIT_MS = opts.hardWaitMs ?? 45000;
+          const GRACE_AFTER_QUORUM_MS = opts.graceMs ?? 8500;
+          const SINGLE_WAIT_MS = opts.singleWaitMs ?? 48000;
+          const HARD_WAIT_MS = opts.hardWaitMs ?? 56000;
           const STAGGER_MS = opts.staggerMs ?? 120;
 
+          const waveController = typeof AbortController !== "undefined" ? new AbortController() : null;
           const map = new Map();
           const timers = [];
           let okCount = existingOk;
@@ -636,6 +645,14 @@ export default function IdxTradingDeskPanel({
             if (done) return;
             done = true;
             clearTimers();
+            if (waveController && !waveController.signal.aborted) {
+              try {
+                waveController.abort();
+              } catch {
+                /* ignore */
+              }
+            }
+            const graceLabel = `${(GRACE_AFTER_QUORUM_MS / 1000).toFixed(1).replace(/\.0$/, "")}s`;
             const entries = brains.map((brain) => {
               if (map.has(brain)) return map.get(brain);
               return {
@@ -648,7 +665,7 @@ export default function IdxTradingDeskPanel({
                 isBilling: false,
                 error:
                   okCount >= targetQuorum
-                    ? "Lambat (> 4.5s setelah 2 agen siap) — dilewati"
+                    ? `Lambat (> ${graceLabel} setelah ${targetQuorum} agen siap) — dilewati`
                     : "Timeout menunggu respons"
               };
             });
@@ -662,7 +679,7 @@ export default function IdxTradingDeskPanel({
             const launch = () => {
               if (done) return;
               Promise.resolve()
-                .then(() => makePayload(brain))
+                .then(() => makePayload(brain, waveController?.signal))
                 .then((res) => ({ ok: true, res }))
                 .catch((err) => ({ ok: false, err }))
                 .then((outcome) => {
@@ -678,7 +695,7 @@ export default function IdxTradingDeskPanel({
                     };
                     okCount += 1;
                   } else {
-                    const errMsg = outcome.err?.message || "Gagal dihubungi.";
+                    const errMsg = formatFallbackErr(outcome.err?.message || "Gagal dihubungi.");
                     entry = {
                       brain,
                       label,
@@ -720,9 +737,9 @@ export default function IdxTradingDeskPanel({
           quorumMin: Math.min(2, brains.length),
           totalMax: brains.length,
           existingOk: 0,
-          graceMs: 4500,
-          singleWaitMs: 35000,
-          hardWaitMs: 45000,
+          graceMs: 8500,
+          singleWaitMs: 48000,
+          hardWaitMs: 56000,
           staggerMs: 120
         });
         const ok1 = wave1.filter((e) => e.ok);
@@ -749,9 +766,9 @@ export default function IdxTradingDeskPanel({
           quorumMin: Math.min(2, brains.length),
           totalMax: brains.length,
           existingOk: ok1.length,
-          graceMs: 3500,
-          singleWaitMs: 25000,
-          hardWaitMs: 28000,
+          graceMs: 7000,
+          singleWaitMs: 45000,
+          hardWaitMs: 50000,
           staggerMs: 150
         });
         wave2.forEach((e) => merged.set(e.brain, e));
@@ -772,7 +789,7 @@ export default function IdxTradingDeskPanel({
       });
       const useFastParallel = isPanelMode && configuredBrains.length >= 2;
 
-      const runEdgeOrGasBrain = async (stage, brain, gasPayload) => {
+      const runEdgeOrGasBrain = async (stage, brain, gasPayload, signal) => {
         if (edgeReady && liveEdge?.configured?.[brain]) {
           try {
             const built =
@@ -803,7 +820,9 @@ export default function IdxTradingDeskPanel({
               brain,
               prompt: built.prompt,
               schema: built.schema,
-              temperature: stage === "strategist" ? 0.3 : 0.2
+              temperature: stage === "strategist" ? 0.3 : 0.2,
+              maxTokens: 2600,
+              signal
             });
             return {
               data:
@@ -826,7 +845,10 @@ export default function IdxTradingDeskPanel({
                     }
             };
           } catch (edgeErr) {
-            if (!edgeErr?.edgeFallback && !/Failed to fetch|NetworkError|abort/i.test(String(edgeErr?.message || ""))) {
+            if (signal?.aborted || edgeErr?.name === "AbortError") {
+              throw edgeErr;
+            }
+            if (!edgeErr?.edgeFallback && !/Failed to fetch|NetworkError/i.test(String(edgeErr?.message || ""))) {
               throw edgeErr;
             }
           }
@@ -882,7 +904,7 @@ export default function IdxTradingDeskPanel({
 
         const rawStratEntries = await runFastQuorumBrains(
           configuredBrains,
-          (brain) => runEdgeOrGasBrain("strategist", brain, stratBasePayload),
+          (brain, signal) => runEdgeOrGasBrain("strategist", brain, stratBasePayload, signal),
           (partial) => {
             const views = partial.map(toStratView);
             const okLabels = views.filter((v) => v.ok).map((v) => v.label);
@@ -1077,7 +1099,7 @@ export default function IdxTradingDeskPanel({
 
           const rawJudgeEntries = await runFastQuorumBrains(
             judgeBrains,
-            (brain) => runEdgeOrGasBrain("judge", brain, judgePayload),
+            (brain, signal) => runEdgeOrGasBrain("judge", brain, judgePayload, signal),
             (partial) => {
               const views = partial.map(toJudgeView);
               const okLabels = views.filter((v) => v.ok).map((v) => v.label);

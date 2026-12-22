@@ -67,7 +67,9 @@ export async function callEdgeBrain({
   brain,
   prompt,
   schema = null,
-  temperature = 0.25
+  temperature = 0.25,
+  maxTokens = 2600,
+  signal
 }) {
   const res = await fetch(`${workerUrl}/ai`, {
     method: "POST",
@@ -75,7 +77,8 @@ export async function callEdgeBrain({
       "Content-Type": "application/json",
       "X-PF-Token": String(password || "")
     },
-    body: JSON.stringify({ brain, prompt, schema, temperature })
+    body: JSON.stringify({ brain, prompt, schema, temperature, max_tokens: maxTokens }),
+    signal
   });
   let payload = null;
   try {
