@@ -230,15 +230,17 @@ export default function App() {
   }, []);
 
   const loadAllData = useCallback(
-    async (isAutoLogin = false, overrideCreds = null, hasWarmCache = false) => {
+    async (isAutoLogin = false, overrideCreds = null, hasWarmCache = false, silent = false) => {
       const activeCreds = overrideCreds || creds;
       if (!activeCreds.apiUrl || !activeCreds.password) {
-        setLoginVisible(true);
+        if (!silent) setLoginVisible(true);
         return;
       }
 
-      setSyncing(true);
-      setSyncStatus(hasWarmCache ? "Memperbarui..." : "Sync...");
+      if (!silent) {
+        setSyncing(true);
+        setSyncStatus(hasWarmCache ? "Memperbarui..." : "Sync...");
+      }
 
       try {
         const res = await post({ action: "getAll" }, activeCreds);
@@ -259,9 +261,12 @@ export default function App() {
           minute: "2-digit"
         });
         setSyncStatus(`${normalizedTx.length.toLocaleString("id-ID")} trx · ${nowStr}`);
-        if (!isAutoLogin) showToast("Tersinkron.", "success");
+        if (!isAutoLogin && !silent) showToast("Tersinkron.", "success");
       } catch (err) {
         const isAuthErr = /password|unauthorized|tidak valid/i.test(String(err?.message || ""));
+        if (silent && !isAuthErr) {
+          return;
+        }
         if (hasWarmCache && !isAuthErr) {
           setSyncStatus("Mode Cache (Offline)");
           showToast("Menampilkan cache lokal (gagal sync live).", "info");
@@ -274,7 +279,7 @@ export default function App() {
           }
         }
       } finally {
-        setSyncing(false);
+        if (!silent) setSyncing(false);
       }
     },
     [creds, post, showToast, applyDatasetToState]
@@ -1045,7 +1050,55 @@ export default function App() {
     }
     try {
       const res = await post({ action: "addTransactions", items });
-      await loadAllData(false);
+      const serverRows = Array.isArray(res?.insertedRows) ? res.insertedRows : null;
+      if (serverRows) {
+        if (serverRows.length > 0) {
+          const normalizedAdded = serverRows.map((tx) => ({
+            ...tx,
+            _id: Number(tx._id),
+            id_category: Number(tx.id_category),
+            type: Number(tx.type),
+            date: Number(tx.date),
+            amount: Number(tx.amount) || 0,
+            desc: String(tx.desc || "")
+          }));
+          const addedIdSet = new Set(normalizedAdded.map((r) => r._id));
+          setTransactions((prev) =>
+            [...normalizedAdded, ...prev.filter((t) => !addedIdSet.has(Number(t._id)))].sort(
+              (a, b) => b.date - a.date || b._id - a._id
+            )
+          );
+        }
+      } else {
+        const insertedCount = Number(res?.inserted);
+        if (Number.isNaN(insertedCount) || insertedCount > 0) {
+          setTransactions((prev) => {
+            const maxId = prev.reduce((m, t) => Math.max(m, Number(t._id) || 0), 0);
+            const optimistic = (items || []).map((it, idx) => ({
+              ...it,
+              _id: maxId + idx + 1,
+              type: Number(it.type) || 0,
+              id_category: Number(it.id_category) || 39,
+              date: Number(it.date) || Date.now(),
+              amount: Number(it.amount) || 0,
+              desc: String(it.desc || ""),
+              source: String(it.source || "Web App"),
+              validation_status: String(it.validation_status || "MANUAL"),
+              allocation:
+                it.allocation && it.allocation !== "SELF"
+                  ? String(it.allocation)
+                  : contextSession?.allocation &&
+                      contextSession.allocation !== "SELF" &&
+                      Number(it.type) === 0
+                    ? String(contextSession.allocation)
+                    : ""
+            }));
+            return [...optimistic, ...prev].sort((a, b) => b.date - a.date || b._id - a._id);
+          });
+        }
+        // Reconcile server-assigned _id silently without blocking modal close
+        loadAllData(false, null, false, true);
+      }
       showToast(res.message || "Tersimpan.", "success");
     } catch (err) {
       showToast(err.message, "error");

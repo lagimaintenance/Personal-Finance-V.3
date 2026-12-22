@@ -1248,26 +1248,42 @@ function appendTransactions_(ss, items) {
 
   let maxId = 0;
   const existingPool = [];
+  const allForceInsert =
+    items.length > 0 &&
+    items.every(function (it) {
+      return Boolean(it && it.force_insert);
+    });
 
   if (lastRow >= 2) {
-    const existing = sheet.getRange(2, 1, lastRow - 1, lastCol).getValues();
-    for (let i = 0; i < existing.length; i++) {
-      const r = existing[i];
-      const idVal = Number(r[idxId]);
-      if (!isNaN(idVal) && idVal > maxId) maxId = idVal;
-      existingPool.push({
-        id: idVal || ("row_" + i),
-        type: Number(r[idxType]),
-        amount: Number(r[idxAmount]) || 0,
-        dayIndex: toWibDayIndex_(r[idxDate]),
-        desc: String(r[idxDesc] || ""),
-        refNo: idxRef !== -1 && r[idxRef] ? String(r[idxRef]).trim() : "",
-        consumed: false
-      });
+    if (allForceInsert) {
+      if (idxId !== -1) {
+        const idColVals = sheet.getRange(2, idxId + 1, lastRow - 1, 1).getValues();
+        for (let i = 0; i < idColVals.length; i++) {
+          const idVal = Number(idColVals[i][0]);
+          if (!isNaN(idVal) && idVal > maxId) maxId = idVal;
+        }
+      }
+    } else {
+      const existing = sheet.getRange(2, 1, lastRow - 1, lastCol).getValues();
+      for (let i = 0; i < existing.length; i++) {
+        const r = existing[i];
+        const idVal = Number(r[idxId]);
+        if (!isNaN(idVal) && idVal > maxId) maxId = idVal;
+        existingPool.push({
+          id: idVal || ("row_" + i),
+          type: Number(r[idxType]),
+          amount: Number(r[idxAmount]) || 0,
+          dayIndex: toWibDayIndex_(r[idxDate]),
+          desc: String(r[idxDesc] || ""),
+          refNo: idxRef !== -1 && r[idxRef] ? String(r[idxRef]).trim() : "",
+          consumed: false
+        });
+      }
     }
   }
 
   const newRows = [];
+  const insertedRows = [];
   let skipped = 0;
   let skippedCc = 0;
 
@@ -1352,25 +1368,45 @@ function appendTransactions_(ss, items) {
     }
 
     maxId++;
+    const catVal = Number(it.id_category || 39);
+    const srcVal = String(it.source || "Web App");
+    const valStatus = String(it.validation_status || "MANUAL");
+    const forexInfo = String(it.forex_info || "");
+    let allocFinal = "";
+    if (idxAlloc !== -1) {
+      let allocVal = normalizeAllocationServer_(it.allocation);
+      if (!allocVal && itType === 0) {
+        allocVal = resolveContextAllocationServer_(activeSession, safeItDateMs, catVal, itDesc);
+      }
+      allocFinal = allocVal === "SELF" ? "" : allocVal;
+    }
+
     const rowArr = new Array(headers.length).fill("");
     if (idxId !== -1) rowArr[idxId] = maxId;
-    if (idxCat !== -1) rowArr[idxCat] = Number(it.id_category || 39);
+    if (idxCat !== -1) rowArr[idxCat] = catVal;
     if (idxDesc !== -1) rowArr[idxDesc] = itDesc;
     if (idxType !== -1) rowArr[idxType] = itType;
     if (idxDate !== -1) rowArr[idxDate] = safeItDateMs;
     if (idxAmount !== -1) rowArr[idxAmount] = itAmount;
-    if (idxSource !== -1) rowArr[idxSource] = String(it.source || "Web App");
-    if (idxVal !== -1) rowArr[idxVal] = String(it.validation_status || "MANUAL");
-    if (idxForex !== -1) rowArr[idxForex] = String(it.forex_info || "");
+    if (idxSource !== -1) rowArr[idxSource] = srcVal;
+    if (idxVal !== -1) rowArr[idxVal] = valStatus;
+    if (idxForex !== -1) rowArr[idxForex] = forexInfo;
     if (idxRef !== -1) rowArr[idxRef] = refNo;
-    if (idxAlloc !== -1) {
-      let allocVal = normalizeAllocationServer_(it.allocation);
-      if (!allocVal && itType === 0) {
-        allocVal = resolveContextAllocationServer_(activeSession, safeItDateMs, Number(it.id_category || 39), itDesc);
-      }
-      rowArr[idxAlloc] = allocVal === "SELF" ? "" : allocVal;
-    }
+    if (idxAlloc !== -1) rowArr[idxAlloc] = allocFinal;
     newRows.push(rowArr);
+    insertedRows.push({
+      _id: maxId,
+      id_category: catVal,
+      desc: itDesc,
+      type: itType,
+      date: safeItDateMs,
+      amount: itAmount,
+      source: srcVal,
+      validation_status: valStatus,
+      forex_info: forexInfo,
+      ref_no: refNo,
+      allocation: allocFinal
+    });
 
     // Note: Do NOT add newly inserted rows of THIS batch to existingPool so two legitimate
     // identical same-day rows (e.g. 2x Flazz 100k in a fresh statement) both get inserted.
@@ -1400,6 +1436,7 @@ function appendTransactions_(ss, items) {
     inserted: newRows.length,
     skipped: skipped,
     skippedCc: skippedCc,
+    insertedRows: insertedRows,
     message: newRows.length + " transaksi ditambahkan" + (skipNotes.length ? " (" + skipNotes.join(", ") + ")" : "")
   };
 }

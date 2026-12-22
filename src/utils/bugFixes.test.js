@@ -1286,3 +1286,76 @@ test("v3.9 AdvisorCast resolves Rifqi vs Laura owner variant and AI speaker tags
   assert.equal(resolveAiMessageSpeakerId({ role: "ai", engineTag: "Gemini · gemini-helium" }), "gemini");
   assert.equal(resolveAiMessageSpeakerId({ role: "ai" }), "system");
 });
+
+test("appendTransactions_ reads only _id column for force_insert and returns insertedRows", () => {
+  const codePath = path.resolve(process.cwd(), "backend/Code.gs");
+  const codeSrc = fs.readFileSync(codePath, "utf8");
+  const headers = [
+    "_id",
+    "id_category",
+    "desc",
+    "type",
+    "date",
+    "amount",
+    "source",
+    "validation_status",
+    "forex_info",
+    "ref_no",
+    "allocation"
+  ];
+  const existingRows = [
+    [101, 25, "Kopi", 0, Date.now() - 86400000, 35000, "BCA / Manual", "MANUAL", "", "", ""],
+    [105, 25, "Makan", 0, Date.now() - 3600000, 45000, "BCA / Manual", "MANUAL", "", "", ""]
+  ];
+  const rangeReads = [];
+  const writtenBatches = [];
+  const mockSheet = {
+    getLastRow: () => 1 + existingRows.length,
+    getLastColumn: () => headers.length,
+    getRange: (row, col, numRows, numCols) => ({
+      getValues: () => {
+        rangeReads.push({ row, col, numRows, numCols });
+        if (row === 1) return [headers.slice(0, numCols)];
+        return existingRows.slice(row - 2, row - 2 + numRows).map((r) => r.slice(col - 1, col - 1 + numCols));
+      },
+      setValues: (vals) => {
+        writtenBatches.push({ row, col, numRows, numCols, vals });
+      }
+    })
+  };
+  const mockSs = {
+    getSheetByName: (name) => (name === "TRANSACT" ? mockSheet : null)
+  };
+  const ctx = {
+    console,
+    PropertiesService: { getScriptProperties: () => ({ getProperty: () => null }) },
+    Utilities: { formatDate: () => "" }
+  };
+  const exported = vm.runInNewContext(`${codeSrc}\n({ appendTransactions_ })`, ctx);
+
+  const resFast = exported.appendTransactions_(mockSs, [
+    {
+      date: 1766390000000,
+      type: 0,
+      id_category: 25,
+      desc: "Nasi Goreng",
+      amount: 32000,
+      source: "Tunai / Cash",
+      allocation: "PARTNER",
+      force_insert: true
+    }
+  ]);
+
+  assert.equal(resFast.status, "ok");
+  assert.equal(resFast.inserted, 1);
+  assert.equal(resFast.insertedRows.length, 1);
+  assert.equal(resFast.insertedRows[0]._id, 106);
+  assert.equal(resFast.insertedRows[0].desc, "Nasi Goreng");
+  assert.equal(resFast.insertedRows[0].allocation, "PARTNER");
+  // Row 2+ read must only read 1 column (_id), not all 11 columns
+  const dataReads = rangeReads.filter((r) => r.row >= 2);
+  assert.equal(dataReads.length, 1);
+  assert.equal(dataReads[0].numCols, 1);
+  assert.equal(writtenBatches.length, 1);
+  assert.equal(writtenBatches[0].vals[0][0], 106);
+});
