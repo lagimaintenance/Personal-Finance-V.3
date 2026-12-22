@@ -645,6 +645,7 @@ function readCategoryRules_(ss) {
   const sheet = ss.getSheetByName(SHEET_NAMES.CATEGORY_RULES);
   if (!sheet || sheet.getLastRow() < 2) return [];
   const rows = readSheetObjects_(ss, SHEET_NAMES.CATEGORY_RULES);
+  const settings = readSettings_(ss);
   return rows
     .map(r => ({
       keyword: String(r.keyword || "").toLowerCase().trim(),
@@ -653,7 +654,7 @@ function readCategoryRules_(ss) {
       category_name: String(r.category_name || ""),
       updated_at: String(r.updated_at || "")
     }))
-    .filter(r => r.keyword && r.id_category > 0 && !isAmbiguousRuleKeyword_(r.keyword, readSettings_(ss)));
+    .filter(r => r.keyword && r.id_category > 0 && !isAmbiguousRuleKeyword_(r.keyword, settings));
 }
 
 function upsertCategoryRulesBatch_(ss, entries) {
@@ -1015,11 +1016,11 @@ function batchUpdateTransactions_(ss, updates) {
   const sheet = ss.getSheetByName(SHEET_NAMES.TRANSACT);
   if (!sheet) return { status: "error", message: "Sheet TRANSACT tidak ditemukan." };
   const lastRow = sheet.getLastRow();
-  const lastCol = sheet.getLastColumn();
+  let lastCol = sheet.getLastColumn();
   if (lastRow < 2) return { status: "error", message: "Sheet TRANSACT kosong." };
 
-  const data = sheet.getRange(1, 1, lastRow, lastCol).getValues();
-  const headers = data[0].map(h => String(h || "").trim());
+  const rawHeaders = sheet.getRange(1, 1, 1, lastCol).getValues()[0];
+  let headers = rawHeaders.map(h => String(h || "").trim());
   const idxId = headers.indexOf("_id");
   const idxCat = headers.indexOf("id_category");
   const idxDesc = headers.indexOf("desc");
@@ -1033,74 +1034,109 @@ function batchUpdateTransactions_(ss, updates) {
   const wantsAlloc = (updates || []).some(u => u && u.allocation !== undefined);
   if (wantsAlloc && idxAlloc === -1) {
     idxAlloc = ensureTransactAllocationCol_(sheet);
+    lastCol = Math.max(lastCol, idxAlloc + 1);
   }
 
   if (idxId === -1) return { status: "error", message: "Kolom _id tidak ditemukan." };
 
-  const rowIndexById = {};
-  for (let r = 1; r < data.length; r++) {
-    const idKey = String(data[r][idxId]).trim();
-    if (idKey) rowIndexById[idKey] = r;
+  const idColVals = sheet.getRange(2, idxId + 1, lastRow - 1, 1).getValues();
+  const rowNumById = {};
+  for (let i = 0; i < idColVals.length; i++) {
+    const idKey = String(idColVals[i][0]).trim();
+    if (idKey) rowNumById[idKey] = i + 2;
   }
 
-  const cats = readCategories_(ss);
-  const catNameById = {};
-  cats.forEach(c => { catNameById[Number(c._id)] = c.NAME; });
+  const matchedUpdates = [];
+  const seenRowNums = {};
+  const uniqueRowNums = [];
+  (updates || []).forEach(u => {
+    if (!u) return;
+    const txId = String(u._id || "").trim();
+    const sheetRow = rowNumById[txId];
+    if (!sheetRow) return;
+    matchedUpdates.push({ u: u, sheetRow: sheetRow });
+    if (!seenRowNums[sheetRow]) {
+      seenRowNums[sheetRow] = true;
+      uniqueRowNums.push(sheetRow);
+    }
+  });
 
-  const settings = readSettings_(ss);
+  if (!matchedUpdates.length) {
+    return {
+      status: "ok",
+      updated: 0,
+      learned: 0,
+      data: {},
+      message: "0 transaksi disimpan."
+    };
+  }
+
+  const useTargetedReads = uniqueRowNums.length <= 15;
+  const rowDataByNum = {};
+  if (useTargetedReads) {
+    for (let i = 0; i < uniqueRowNums.length; i++) {
+      const rNum = uniqueRowNums[i];
+      rowDataByNum[rNum] = sheet.getRange(rNum, 1, 1, lastCol).getValues()[0];
+    }
+  } else {
+    const allRows = sheet.getRange(2, 1, lastRow - 1, lastCol).getValues();
+    for (let i = 0; i < uniqueRowNums.length; i++) {
+      const rNum = uniqueRowNums[i];
+      rowDataByNum[rNum] = allRows[rNum - 2];
+    }
+  }
+
+  let catNameById = null;
+  let settings = null;
   const learnedRules = [];
+  const dirtyRowMap = {};
   let updatedCount = 0;
 
-  (updates || []).forEach(u => {
-    const txId = String(u._id || "").trim();
-    const r = rowIndexById[txId];
-    if (r === undefined) return;
+  for (let i = 0; i < matchedUpdates.length; i++) {
+    const u = matchedUpdates[i].u;
+    const sheetRow = matchedUpdates[i].sheetRow;
+    const rowArr = rowDataByNum[sheetRow];
+    if (!rowArr) continue;
 
-    const sheetRow = r + 1;
-    const oldCat = idxCat !== -1 ? Number(data[r][idxCat]) : 0;
-    const oldDesc = idxDesc !== -1 ? String(data[r][idxDesc] || "") : "";
-    const oldType = idxType !== -1 ? Number(data[r][idxType]) : 0;
+    while (rowArr.length < lastCol) rowArr.push("");
+
+    const oldCat = idxCat !== -1 ? Number(rowArr[idxCat]) : 0;
+    const oldDesc = idxDesc !== -1 ? String(rowArr[idxDesc] || "") : "";
+    const oldType = idxType !== -1 ? Number(rowArr[idxType]) : 0;
 
     const nextCat = u.id_category !== undefined ? Number(u.id_category) : oldCat;
     const nextDesc = u.desc !== undefined ? String(u.desc) : oldDesc;
     const nextType = u.type !== undefined ? Number(u.type) : oldType;
 
-    if (u.id_category !== undefined && idxCat !== -1) {
-      sheet.getRange(sheetRow, idxCat + 1).setValue(nextCat);
-    }
-    if (u.desc !== undefined && idxDesc !== -1) {
-      sheet.getRange(sheetRow, idxDesc + 1).setValue(nextDesc);
-    }
-    if (u.type !== undefined && idxType !== -1) {
-      sheet.getRange(sheetRow, idxType + 1).setValue(nextType);
-    }
+    if (u.id_category !== undefined && idxCat !== -1) rowArr[idxCat] = nextCat;
+    if (u.desc !== undefined && idxDesc !== -1) rowArr[idxDesc] = nextDesc;
+    if (u.type !== undefined && idxType !== -1) rowArr[idxType] = nextType;
     if (u.amount !== undefined && idxAmount !== -1) {
-      const amt = Math.round((Number(u.amount) || 0) * 100) / 100;
-      sheet.getRange(sheetRow, idxAmount + 1).setValue(amt);
+      rowArr[idxAmount] = Math.round((Number(u.amount) || 0) * 100) / 100;
     }
-    if (u.date !== undefined && idxDate !== -1) {
-      sheet.getRange(sheetRow, idxDate + 1).setValue(Number(u.date));
-    }
-    if (u.source !== undefined && idxSource !== -1) {
-      sheet.getRange(sheetRow, idxSource + 1).setValue(String(u.source));
-    }
-    if (u.validation_status !== undefined && idxVal !== -1) {
-      sheet.getRange(sheetRow, idxVal + 1).setValue(String(u.validation_status));
-    }
+    if (u.date !== undefined && idxDate !== -1) rowArr[idxDate] = Number(u.date);
+    if (u.source !== undefined && idxSource !== -1) rowArr[idxSource] = String(u.source);
+    if (u.validation_status !== undefined && idxVal !== -1) rowArr[idxVal] = String(u.validation_status);
     if (u.ref_no !== undefined && idxRef !== -1 && String(u.ref_no).trim()) {
-      sheet.getRange(sheetRow, idxRef + 1).setValue(String(u.ref_no).trim());
+      rowArr[idxRef] = String(u.ref_no).trim();
     }
     if (u.allocation !== undefined && idxAlloc !== -1) {
       const normAlloc = normalizeAllocationServer_(u.allocation);
-      sheet.getRange(sheetRow, idxAlloc + 1).setValue(normAlloc === "SELF" ? "" : normAlloc);
+      rowArr[idxAlloc] = normAlloc === "SELF" ? "" : normAlloc;
     }
 
+    dirtyRowMap[sheetRow] = true;
     updatedCount++;
 
-    // Forward-only learning: hanya pelajari merchant spesifik (otomatis blokir "rifqi hasperi" & transfer umum)
+    // Forward-only learning: lazy-load CATEGORIES & SETTINGS only when category actually changes
     if (u.id_category !== undefined && nextCat !== oldCat && nextCat !== 39 && nextCat !== 40 && nextCat !== 41) {
+      if (!settings) settings = readSettings_(ss);
       const kw = extractRuleKeyword_(nextDesc, settings);
       if (kw) {
+        if (!catNameById) {
+          catNameById = {};
+          readCategories_(ss).forEach(c => { catNameById[Number(c._id)] = c.NAME; });
+        }
         learnedRules.push({
           keyword: kw,
           tx_type: nextType,
@@ -1109,7 +1145,21 @@ function batchUpdateTransactions_(ss, updates) {
         });
       }
     }
-  });
+  }
+
+  // Write dirty rows using contiguous setValues blocks (1 RPC per contiguous run)
+  const dirtyNums = Object.keys(dirtyRowMap).map(Number).sort((a, b) => a - b);
+  let idxRun = 0;
+  while (idxRun < dirtyNums.length) {
+    const startRow = dirtyNums[idxRun];
+    const runRows = [rowDataByNum[startRow]];
+    while (idxRun + 1 < dirtyNums.length && dirtyNums[idxRun + 1] === dirtyNums[idxRun] + 1) {
+      idxRun++;
+      runRows.push(rowDataByNum[dirtyNums[idxRun]]);
+    }
+    sheet.getRange(startRow, 1, runRows.length, lastCol).setValues(runRows);
+    idxRun++;
+  }
 
   if (learnedRules.length > 0) {
     upsertCategoryRulesBatch_(ss, learnedRules);
@@ -1119,7 +1169,7 @@ function batchUpdateTransactions_(ss, updates) {
     status: "ok",
     updated: updatedCount,
     learned: learnedRules.length,
-    data: { categoryRules: readCategoryRules_(ss) },
+    data: learnedRules.length > 0 ? { categoryRules: readCategoryRules_(ss) } : {},
     message: updatedCount + " transaksi disimpan" + (learnedRules.length ? " (" + learnedRules.length + " aturan ke depan dipelajari)" : "") + "."
   };
 }
@@ -1486,10 +1536,22 @@ function batchDeleteTransactions_(ss, idList) {
     }
   }
 
-  // Delete strictly from bottom to top so row numbers never shift
-  rowsToDelete.sort((a, b) => b - a);
-  for (let j = 0; j < rowsToDelete.length; j++) {
-    sheet.deleteRow(rowsToDelete[j]);
+  // Delete contiguous row runs strictly from bottom to top so row numbers never shift
+  rowsToDelete.sort((a, b) => a - b);
+  const runs = [];
+  let runIdx = 0;
+  while (runIdx < rowsToDelete.length) {
+    const startRow = rowsToDelete[runIdx];
+    let count = 1;
+    while (runIdx + 1 < rowsToDelete.length && rowsToDelete[runIdx + 1] === rowsToDelete[runIdx] + 1) {
+      runIdx++;
+      count++;
+    }
+    runs.push({ startRow: startRow, count: count });
+    runIdx++;
+  }
+  for (let j = runs.length - 1; j >= 0; j--) {
+    sheet.deleteRows(runs[j].startRow, runs[j].count);
   }
 
   return {
@@ -1628,11 +1690,16 @@ function upsertStockPeriodData_(ss, periodStr, payload) {
   const broker = String(payload.broker || "STOCKBIT").toUpperCase();
   const isTaxReport = Boolean(payload.isTaxReport) || broker === "STOCKBIT_TAX_REPORT";
   const targetKey = canonicalPeriodKey_(periodStr);
+  const skipSnapshot = Boolean(payload && payload.skipSnapshot);
+  let nextAnchorYm = "";
 
   if (isTaxReport) {
     const appendedCount = appendTaxReportDividendsSafely_(ss, payload.transactionRows || []);
     return {
       status: "ok",
+      data: skipSnapshot
+        ? null
+        : { stockTransactions: readSheetObjects_(ss, SHEET_NAMES.STOCK_TRANSACTIONS) },
       message: "Sinkronisasi Tax Report selesai (" + appendedCount + " dividen baru ditambahkan, bebas duplikat & tanpa mengubah portofolio bulanan)."
     };
   }
@@ -1670,6 +1737,7 @@ function upsertStockPeriodData_(ss, periodStr, payload) {
       const prevAnchor = props.getProperty("LATEST_OFFICIAL_SOA_YM") || readSettings_(ss).anchor_soa_ym || "2026-10";
       if (targetKey >= prevAnchor) {
         props.setProperty("LATEST_OFFICIAL_SOA_YM", targetKey);
+        nextAnchorYm = targetKey;
       }
     }
   }
@@ -1702,6 +1770,14 @@ function upsertStockPeriodData_(ss, periodStr, payload) {
 
   return {
     status: "ok",
+    data: skipSnapshot
+      ? null
+      : {
+          stockPortfolio: readSheetObjects_(ss, SHEET_NAMES.STOCK_PORTFOLIO),
+          stockTransactions: readSheetObjects_(ss, SHEET_NAMES.STOCK_TRANSACTIONS),
+          stockbitCashflow: readSheetObjects_(ss, SHEET_NAMES.STOCKBIT_CASHFLOW),
+          anchor_soa_ym: nextAnchorYm || undefined
+        },
     message: "Rekonsiliasi " + broker + " periode " + periodStr + " berhasil (data TC tetap terjaga & bebas duplikat)."
   };
 }

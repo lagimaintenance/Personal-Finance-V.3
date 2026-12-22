@@ -1359,3 +1359,105 @@ test("appendTransactions_ reads only _id column for force_insert and returns ins
   assert.equal(writtenBatches.length, 1);
   assert.equal(writtenBatches[0].vals[0][0], 106);
 });
+
+test("batchUpdateTransactions_ and batchDeleteTransactions_ use targeted row-batched writes and contiguous deleteRows", () => {
+  const codePath = path.resolve(process.cwd(), "backend/Code.gs");
+  const codeSrc = fs.readFileSync(codePath, "utf8");
+  const headers = [
+    "_id",
+    "id_category",
+    "desc",
+    "type",
+    "date",
+    "amount",
+    "source",
+    "validation_status",
+    "forex_info",
+    "ref_no",
+    "allocation"
+  ];
+  const rows = [
+    [201, 25, "Kopi", 0, 1766300000000, 35000, "BCA / Manual", "MANUAL", "", "", ""],
+    [202, 25, "Snack", 0, 1766300100000, 20000, "BCA / Manual", "MANUAL", "", "", ""],
+    [203, 25, "Makan", 0, 1766300200000, 50000, "BCA / Manual", "MANUAL", "", "", ""],
+    [204, 25, "Parkir", 0, 1766300300000, 5000, "Tunai / Cash", "MANUAL", "", "", ""]
+  ];
+  const setValueCalls = [];
+  const setValuesCalls = [];
+  const deleteRowsCalls = [];
+  const mockSheet = {
+    getLastRow: () => 1 + rows.length,
+    getLastColumn: () => headers.length,
+    getRange: (row, col, numRows, numCols) => ({
+      getValues: () => {
+        if (row === 1) return [headers.slice(col - 1, col - 1 + numCols)];
+        return rows.slice(row - 2, row - 2 + numRows).map((r) => r.slice(col - 1, col - 1 + numCols));
+      },
+      setValue: (v) => {
+        setValueCalls.push({ row, col, v });
+      },
+      setValues: (vals) => {
+        setValuesCalls.push({ row, col, numRows, numCols, vals });
+        for (let r = 0; r < vals.length; r++) {
+          rows[row - 2 + r] = vals[r].slice();
+        }
+      }
+    }),
+    deleteRows: (startRow, count) => {
+      deleteRowsCalls.push({ startRow, count });
+      rows.splice(startRow - 2, count);
+    },
+    deleteRow: (rowNum) => {
+      deleteRowsCalls.push({ startRow: rowNum, count: 1 });
+      rows.splice(rowNum - 2, 1);
+    }
+  };
+  const mockSs = {
+    getSheetByName: (name) => (name === "TRANSACT" ? mockSheet : null)
+  };
+  const ctx = {
+    console,
+    PropertiesService: { getScriptProperties: () => ({ getProperty: () => null }) },
+    Utilities: { formatDate: () => "22/12/2026 12:00" }
+  };
+  const exported = vm.runInNewContext(
+    `${codeSrc}\n({ batchUpdateTransactions_, updateSingleTransaction_, batchDeleteTransactions_ })`,
+    ctx
+  );
+
+  // Contiguous 2-row update without category change -> 1 single setValues block, 0 setValue calls
+  const batchRes = exported.batchUpdateTransactions_(mockSs, [
+    { _id: 202, desc: "Snack Sore", amount: 22000, allocation: "PARTNER" },
+    { _id: 203, desc: "Makan Malam", amount: 55000, allocation: "FAMILY" }
+  ]);
+  assert.equal(batchRes.status, "ok");
+  assert.equal(batchRes.updated, 2);
+  assert.equal(setValueCalls.length, 0);
+  assert.equal(setValuesCalls.length, 1);
+  assert.equal(setValuesCalls[0].row, 3);
+  assert.equal(setValuesCalls[0].numRows, 2);
+  assert.equal(rows[1][2], "Snack Sore");
+  assert.equal(rows[1][10], "PARTNER");
+  assert.equal(rows[2][2], "Makan Malam");
+  assert.equal(rows[2][10], "FAMILY");
+
+  // Single update via updateSingleTransaction_
+  const singleRes = exported.updateSingleTransaction_(mockSs, 201, {
+    desc: "Kopi Susu",
+    amount: 38000,
+    allocation: "SELF"
+  });
+  assert.equal(singleRes.status, "ok");
+  assert.equal(setValueCalls.length, 0);
+  assert.equal(rows[0][2], "Kopi Susu");
+  assert.equal(rows[0][5], 38000);
+  assert.equal(rows[0][10], "");
+
+  // Contiguous 2-row delete (#202, #203) -> single deleteRows(3, 2)
+  const delRes = exported.batchDeleteTransactions_(mockSs, [202, 203]);
+  assert.equal(delRes.status, "ok");
+  assert.equal(delRes.deleted, 2);
+  assert.equal(deleteRowsCalls.length, 1);
+  assert.deepEqual(deleteRowsCalls[0], { startRow: 3, count: 2 });
+  assert.deepEqual(rows.map((r) => r[0]), [201, 204]);
+});

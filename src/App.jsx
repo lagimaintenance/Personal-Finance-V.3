@@ -737,31 +737,37 @@ export default function App() {
   }
 
   async function handleSaveBudgets(items, nextBudgetConfig = null) {
+    const normalizedCfg =
+      nextBudgetConfig && typeof nextBudgetConfig === "object"
+        ? normalizeBudgetConfig(nextBudgetConfig)
+        : null;
     if (demoMode) {
       setMonthlyBudgets(items || []);
-      if (nextBudgetConfig && typeof nextBudgetConfig === "object") {
-        setBudgetConfig(normalizeBudgetConfig(nextBudgetConfig));
-      }
+      if (normalizedCfg) setBudgetConfig(normalizedCfg);
       showToast("Budget tersimpan (Mode Demo).", "success");
       return;
     }
+    const prevBudgets = monthlyBudgets;
+    const prevCfg = budgetConfig;
+    setMonthlyBudgets(items || []);
+    if (normalizedCfg) setBudgetConfig(normalizedCfg);
     try {
       const payload = {
         action: "saveBudgets",
         items
       };
-      if (nextBudgetConfig && typeof nextBudgetConfig === "object") {
-        payload.budgetConfig = normalizeBudgetConfig(nextBudgetConfig);
+      if (normalizedCfg) {
+        payload.budgetConfig = normalizedCfg;
       }
       const res = await post(payload);
-      setMonthlyBudgets(res.data || items);
+      if (Array.isArray(res.data)) setMonthlyBudgets(res.data);
       if (res.budgetConfig) {
         setBudgetConfig(normalizeBudgetConfig(res.budgetConfig));
-      } else if (nextBudgetConfig) {
-        setBudgetConfig(normalizeBudgetConfig(nextBudgetConfig));
       }
       showToast(res.message || "Budget tersimpan.", "success");
     } catch (err) {
+      setMonthlyBudgets(prevBudgets);
+      setBudgetConfig(prevCfg);
       showToast(err.message, "error");
       throw err;
     }
@@ -852,25 +858,29 @@ export default function App() {
       typeof patchOrCatId === "object" && patchOrCatId !== null
         ? patchOrCatId
         : { id_category: Number(patchOrCatId), desc: String(maybeDesc ?? "") };
+    const applySinglePatch = (list) => {
+      const next = list.map((t) => (Number(t._id) === Number(txId) ? { ...t, ...patch } : t));
+      return patch.date !== undefined
+        ? next.sort((a, b) => b.date - a.date || b._id - a._id)
+        : next;
+    };
     if (demoMode) {
-      setTransactions((prev) =>
-        prev.map((t) => (t._id === txId ? { ...t, ...patch } : t))
-      );
+      setTransactions(applySinglePatch);
       showToast(`#${txId} tersimpan (Mode Demo).`, "success");
       return;
     }
+    const prevSnapshot = transactions;
+    setTransactions(applySinglePatch);
     try {
       const res = await post({
         action: "updateTransaction",
         _id: txId,
         ...patch
       });
-      setTransactions((prev) =>
-        prev.map((t) => (t._id === txId ? { ...t, ...patch } : t))
-      );
       if (res?.data?.categoryRules) setCategoryRules(res.data.categoryRules);
       showToast(`#${txId} tersimpan.`, "success");
     } catch (err) {
+      setTransactions(prevSnapshot);
       showToast(err.message, "error");
       throw err;
     }
@@ -878,84 +888,93 @@ export default function App() {
 
   async function handleBatchUpdateTransactions(updates) {
     if (!Array.isArray(updates) || !updates.length) return;
-    const applyPatchLocally = () => {
-      const patchById = new Map(updates.map((u) => [Number(u._id), u]));
-      setTransactions((prev) =>
-        prev.map((t) => {
-          const p = patchById.get(Number(t._id));
-          if (!p) return t;
-          return {
-            ...t,
-            ...(p.id_category !== undefined ? { id_category: Number(p.id_category) } : {}),
-            ...(p.desc !== undefined ? { desc: String(p.desc) } : {}),
-            ...(p.amount !== undefined ? { amount: Number(p.amount) || 0 } : {}),
-            ...(p.type !== undefined ? { type: Number(p.type) } : {}),
-            ...(p.source !== undefined ? { source: String(p.source) } : {}),
-            ...(p.allocation !== undefined ? { allocation: String(p.allocation) } : {}),
-            ...(p.validation_status !== undefined ? { validation_status: String(p.validation_status) } : {}),
-            ...(p.ref_no !== undefined ? { ref_no: String(p.ref_no) } : {})
-          };
-        })
-      );
-    };
+    const patchById = new Map(updates.map((u) => [Number(u._id), u]));
+    const applyPatchList = (list) =>
+      list.map((t) => {
+        const p = patchById.get(Number(t._id));
+        if (!p) return t;
+        return {
+          ...t,
+          ...(p.id_category !== undefined ? { id_category: Number(p.id_category) } : {}),
+          ...(p.desc !== undefined ? { desc: String(p.desc) } : {}),
+          ...(p.amount !== undefined ? { amount: Number(p.amount) || 0 } : {}),
+          ...(p.type !== undefined ? { type: Number(p.type) } : {}),
+          ...(p.source !== undefined ? { source: String(p.source) } : {}),
+          ...(p.allocation !== undefined ? { allocation: String(p.allocation) } : {}),
+          ...(p.validation_status !== undefined ? { validation_status: String(p.validation_status) } : {}),
+          ...(p.ref_no !== undefined ? { ref_no: String(p.ref_no) } : {})
+        };
+      });
     if (demoMode) {
-      applyPatchLocally();
+      setTransactions(applyPatchList);
       showToast(`${updates.length} transaksi tersimpan (Mode Demo).`, "success");
       return;
     }
+    const prevSnapshot = transactions;
+    setTransactions(applyPatchList);
     try {
       const res = await post({
         action: "batchUpdateTransactions",
         updates
       });
-      applyPatchLocally();
       if (res?.data?.categoryRules) setCategoryRules(res.data.categoryRules);
       showToast(res.message || `${updates.length} transaksi tersimpan.`, "success");
     } catch (err) {
+      setTransactions(prevSnapshot);
       showToast(err.message, "error");
       throw err;
     }
   }
 
   async function handleSaveCategories(items) {
+    const nextCats = [...(items || [])].sort((a, b) =>
+      String(a.NAME || "").localeCompare(String(b.NAME || ""))
+    );
     if (demoMode) {
-      const nextCats = [...(items || [])].sort((a, b) =>
-        String(a.NAME || "").localeCompare(String(b.NAME || ""))
-      );
       setCategories(nextCats);
       showToast("Kategori tersimpan (Mode Demo).", "success");
       return;
     }
+    const prevSnapshot = categories;
+    setCategories(nextCats);
     try {
       const res = await post({
         action: "saveCategories",
         items
       });
-      const nextCats = (res.data || items).sort((a, b) =>
-        String(a.NAME || "").localeCompare(String(b.NAME || ""))
-      );
-      setCategories(nextCats);
+      if (Array.isArray(res.data)) {
+        setCategories(
+          [...res.data].sort((a, b) =>
+            String(a.NAME || "").localeCompare(String(b.NAME || ""))
+          )
+        );
+      }
       showToast(res.message || "Kategori tersimpan.", "success");
     } catch (err) {
+      setCategories(prevSnapshot);
       showToast(err.message, "error");
       throw err;
     }
   }
 
   async function handleSaveCategoryRule(rulePayload) {
+    const kw = String(rulePayload?.keyword || "").toLowerCase().trim();
+    const tp = Number(rulePayload?.tx_type) === 1 ? 1 : 0;
+    const cid = Number(rulePayload?.id_category || 0);
+    const applyRuleOptimistic = (prev) => {
+      if (!kw || !cid) return prev;
+      return [
+        ...prev.filter((r) => !(String(r.keyword).toLowerCase() === kw && Number(r.tx_type) === tp)),
+        { keyword: kw, tx_type: tp, id_category: cid }
+      ];
+    };
     if (demoMode) {
-      const kw = String(rulePayload?.keyword || "").toLowerCase().trim();
-      const tp = Number(rulePayload?.tx_type) === 1 ? 1 : 0;
-      const cid = Number(rulePayload?.id_category || 0);
-      if (kw && cid) {
-        setCategoryRules((prev) => [
-          ...prev.filter((r) => !(String(r.keyword).toLowerCase() === kw && Number(r.tx_type) === tp)),
-          { keyword: kw, tx_type: tp, id_category: cid }
-        ]);
-      }
+      setCategoryRules(applyRuleOptimistic);
       showToast("Aturan kategori tersimpan (Mode Demo).", "success");
       return;
     }
+    const prevSnapshot = categoryRules;
+    setCategoryRules(applyRuleOptimistic);
     try {
       const res = await post({
         action: "saveCategoryRule",
@@ -964,21 +983,24 @@ export default function App() {
       if (res.data) setCategoryRules(res.data);
       showToast(res.message || "Aturan kategori tersimpan.", "success");
     } catch (err) {
+      setCategoryRules(prevSnapshot);
       showToast(err.message, "error");
       throw err;
     }
   }
 
   async function handleDeleteCategoryRule(keyword, txType) {
+    const kw = String(keyword || "").toLowerCase().trim();
+    const tp = Number(txType) === 1 ? 1 : 0;
+    const applyDeleteOptimistic = (prev) =>
+      prev.filter((r) => !(String(r.keyword).toLowerCase() === kw && Number(r.tx_type) === tp));
     if (demoMode) {
-      const kw = String(keyword || "").toLowerCase().trim();
-      const tp = Number(txType) === 1 ? 1 : 0;
-      setCategoryRules((prev) =>
-        prev.filter((r) => !(String(r.keyword).toLowerCase() === kw && Number(r.tx_type) === tp))
-      );
+      setCategoryRules(applyDeleteOptimistic);
       showToast("Aturan kategori dihapus (Mode Demo).", "success");
       return;
     }
+    const prevSnapshot = categoryRules;
+    setCategoryRules(applyDeleteOptimistic);
     try {
       const res = await post({
         action: "deleteCategoryRule",
@@ -988,6 +1010,7 @@ export default function App() {
       if (res.data) setCategoryRules(res.data);
       showToast(res.message || "Aturan kategori dihapus.", "success");
     } catch (err) {
+      setCategoryRules(prevSnapshot);
       showToast(err.message, "error");
       throw err;
     }
@@ -995,15 +1018,17 @@ export default function App() {
 
   async function handleDeleteTransaction(txId) {
     if (demoMode) {
-      setTransactions((prev) => prev.filter((t) => t._id !== txId));
+      setTransactions((prev) => prev.filter((t) => Number(t._id) !== Number(txId)));
       showToast(`#${txId} dihapus (Mode Demo).`, "success");
       return;
     }
+    const prevSnapshot = transactions;
+    setTransactions((prev) => prev.filter((t) => Number(t._id) !== Number(txId)));
     try {
       await post({ action: "deleteTransaction", _id: txId });
-      setTransactions((prev) => prev.filter((t) => t._id !== txId));
       showToast(`#${txId} dihapus.`, "success");
     } catch (err) {
+      setTransactions(prevSnapshot);
       showToast(err.message, "error");
       throw err;
     }
@@ -1011,21 +1036,26 @@ export default function App() {
 
   async function handleBatchDeleteTransactions(ids) {
     if (!Array.isArray(ids) || !ids.length) return;
+    const optimisticSet = new Set(ids.map((x) => Number(x)));
     if (demoMode) {
-      const delSet = new Set(ids.map((x) => Number(x)));
-      setTransactions((prev) => prev.filter((t) => !delSet.has(Number(t._id))));
+      setTransactions((prev) => prev.filter((t) => !optimisticSet.has(Number(t._id))));
       showToast(`${ids.length} transaksi dihapus (Mode Demo).`, "success");
       return;
     }
+    const prevSnapshot = transactions;
+    setTransactions((prev) => prev.filter((t) => !optimisticSet.has(Number(t._id))));
     try {
       const res = await post({
         action: "batchDeleteTransactions",
         ids
       });
-      const delSet = new Set((res.deletedIds || ids).map((x) => Number(x)));
-      setTransactions((prev) => prev.filter((t) => !delSet.has(Number(t._id))));
+      if (Array.isArray(res?.deletedIds) && res.deletedIds.length !== ids.length) {
+        const serverDelSet = new Set(res.deletedIds.map((x) => Number(x)));
+        setTransactions(prevSnapshot.filter((t) => !serverDelSet.has(Number(t._id))));
+      }
       showToast(res.message || `${ids.length} transaksi dihapus.`, "success");
     } catch (err) {
+      setTransactions(prevSnapshot);
       showToast(err.message, "error");
       throw err;
     }
@@ -1106,6 +1136,27 @@ export default function App() {
     }
   }
 
+  function applyStockSnapshotFromRes(d) {
+    if (!d || typeof d !== "object") return false;
+    let applied = false;
+    if (Array.isArray(d.stockPortfolio)) {
+      setStockPortfolio(d.stockPortfolio);
+      applied = true;
+    }
+    if (Array.isArray(d.stockTransactions)) {
+      setStockTransactions(d.stockTransactions);
+      applied = true;
+    }
+    if (Array.isArray(d.stockbitCashflow)) {
+      setStockbitCashflow(d.stockbitCashflow);
+      applied = true;
+    }
+    if (d.anchor_soa_ym) {
+      setAccountSettings((prev) => ({ ...(prev || {}), anchor_soa_ym: d.anchor_soa_ym }));
+    }
+    return applied;
+  }
+
   async function handleUpsertStockPeriod(payload) {
     if (demoMode) {
       showToast("Mode Demo: import/edit SOA tidak disimpan ke Google Sheets.", "info");
@@ -1116,7 +1167,9 @@ export default function App() {
         action: "upsertStockPeriod",
         ...payload
       });
-      await loadAllData(false);
+      if (!applyStockSnapshotFromRes(res?.data)) {
+        await loadAllData(false);
+      }
       showToast(res.message || "SOA tersimpan.", "success");
     } catch (err) {
       showToast(err.message, "error");
@@ -1130,17 +1183,21 @@ export default function App() {
       return;
     }
     try {
+      let lastRes = null;
       for (let i = 0; i < payloadList.length; i++) {
         const item = payloadList[i];
         if (onProgress) {
           onProgress(`Menyimpan ${i + 1}/${payloadList.length}: ${item.broker} ${item.period_str}...`);
         }
-        await post({
+        lastRes = await post({
           action: "upsertStockPeriod",
+          skipSnapshot: i < payloadList.length - 1,
           ...item
         });
       }
-      await loadAllData(false);
+      if (!applyStockSnapshotFromRes(lastRes?.data)) {
+        await loadAllData(false);
+      }
       showToast(`${payloadList.length} periode SOA berhasil tersimpan.`, "success");
     } catch (err) {
       showToast(err.message, "error");
@@ -1161,26 +1218,30 @@ export default function App() {
         confidence: String(it.confidence || "tinggi").trim()
       }));
     if (!cleanItems.length) return;
-    if (demoMode) {
-      setAiMemory((prev) => {
-        const next = [...prev];
-        cleanItems.forEach((it, idx) => {
-          const id = it.id || `MEM_DEMO_${Date.now()}_${idx}`;
-          const exIdx = next.findIndex((m) => m.id === id || m.text.toLowerCase() === it.text.toLowerCase());
-          const rec = { ...it, id, status: "ACTIVE", updated_at: "Demo" };
-          if (exIdx >= 0) next[exIdx] = rec;
-          else next.push(rec);
-        });
-        return next;
+    const applyOptimistic = (prev) => {
+      const next = [...prev];
+      cleanItems.forEach((it, idx) => {
+        const id = it.id || `MEM_TEMP_${Date.now()}_${idx}`;
+        const exIdx = next.findIndex((m) => m.id === id || m.text.toLowerCase() === it.text.toLowerCase());
+        const rec = { ...it, id, status: "ACTIVE", updated_at: demoMode ? "Demo" : "Baru" };
+        if (exIdx >= 0) next[exIdx] = rec;
+        else next.push(rec);
       });
+      return next;
+    };
+    if (demoMode) {
+      setAiMemory(applyOptimistic);
       showToast(`${cleanItems.length} memori/aturan disimpan (Demo).`, "success");
       return;
     }
+    const prevSnapshot = aiMemory;
+    setAiMemory(applyOptimistic);
     try {
       const res = await post({ action: "saveAiMemory", items: cleanItems });
       if (Array.isArray(res.data)) setAiMemory(res.data);
       showToast(res.message || "Memori pribadi tersimpan.", "success");
     } catch (err) {
+      setAiMemory(prevSnapshot);
       showToast(err.message, "error");
       throw err;
     }
@@ -1191,17 +1252,20 @@ export default function App() {
       .map((x) => String(x || "").trim())
       .filter(Boolean);
     if (!ids.length) return;
+    const delSet = new Set(ids);
     if (demoMode) {
-      const delSet = new Set(ids);
       setAiMemory((prev) => prev.filter((m) => !delSet.has(m.id)));
       showToast("Memori dihapus (Demo).", "info");
       return;
     }
+    const prevSnapshot = aiMemory;
+    setAiMemory((prev) => prev.filter((m) => !delSet.has(m.id)));
     try {
       const res = await post({ action: "deleteAiMemory", ids });
       if (Array.isArray(res.data)) setAiMemory(res.data);
       showToast(res.message || "Memori diarsipkan.", "success");
     } catch (err) {
+      setAiMemory(prevSnapshot);
       showToast(err.message, "error");
       throw err;
     }
@@ -1218,12 +1282,14 @@ export default function App() {
       showToast(`Batas data valid belanja diset mulai ${clean} (Demo).`, "success");
       return;
     }
+    const prevSnapshot = accountSettings;
+    setAccountSettings((prev) => ({ ...(prev || {}), analytics_valid_from: clean }));
     try {
       const res = await post({ action: "saveSettings", analytics_valid_from: clean });
       if (res.data) setAccountSettings(res.data);
-      else setAccountSettings((prev) => ({ ...(prev || {}), analytics_valid_from: clean }));
       showToast(`Batas data valid belanja tersimpan (${clean}).`, "success");
     } catch (err) {
+      setAccountSettings(prevSnapshot);
       showToast(err.message, "error");
       throw err;
     }
@@ -1247,7 +1313,8 @@ export default function App() {
           amount,
           source: String(it.source || "AI Chat"),
           allocation: String(it.allocation || contextSession?.allocation || "SELF"),
-          ref_no: generateTxRefNo("AI", safeMs, type, amount, desc)
+          ref_no: generateTxRefNo("AI", safeMs, type, amount, desc),
+          force_insert: true
         };
       });
       await handleAddTransactions(formattedItems);
