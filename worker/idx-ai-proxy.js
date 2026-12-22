@@ -203,7 +203,7 @@ function resolveDefaultModelForUrl(url, fallbackModel) {
     return "qwen3.8-flash";
   }
   if (u.includes("api.groq.com")) {
-    return "qwen/qwen3-32b";
+    return "qwen/qwen3.8-27b";
   }
   if (u.includes("api.openai.com") || u.includes("models.inference.ai.azure.com") || u.includes("models.github.ai")) {
     return "gpt-4o-mini";

@@ -1233,7 +1233,7 @@ export default function AiChatWidget({
                       const k = val.trim();
                       if (/^gsk_/i.test(k)) {
                         setCfgZaiUrl(EXTERNAL_AI_PRESETS.groq.apiUrl);
-                        setCfgZaiModel("qwen/qwen3-32b");
+                        setCfgZaiModel("qwen/qwen3.8-27b");
                       } else if (/^sk-or-/i.test(k)) {
                         setCfgZaiUrl(EXTERNAL_AI_PRESETS.zai.apiUrl);
                         if (cfgZaiModel !== "openrouter/free") {
@@ -1261,7 +1261,7 @@ export default function AiChatWidget({
                         className={`ai-mini-chip ${cfgZaiModel === m.id ? "active" : ""}`}
                         onClick={() => {
                           setCfgZaiModel(m.id);
-                          if (m.id === "qwen/qwen3-32b") {
+                          if (m.id === "qwen/qwen3.8-27b") {
                             setCfgZaiUrl(EXTERNAL_AI_PRESETS.groq.apiUrl);
                           } else if (m.id === "openrouter/free" || m.id.includes(":free")) {
                             setCfgZaiUrl(EXTERNAL_AI_PRESETS.zai.apiUrl);
@@ -1292,10 +1292,10 @@ export default function AiChatWidget({
                       className={`ai-mini-chip ${cfgZaiUrl.includes("api.groq.com") ? "active" : ""}`}
                       onClick={() => {
                         setCfgZaiUrl(EXTERNAL_AI_PRESETS.groq.apiUrl);
-                        setCfgZaiModel("qwen/qwen3-32b");
+                        setCfgZaiModel("qwen/qwen3.8-27b");
                       }}
                     >
-                      Groq Free (Qwen 3)
+                      Groq Free (Qwen 3.8)
                     </button>
                     <button
                       type="button"

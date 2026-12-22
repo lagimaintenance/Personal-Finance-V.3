@@ -37,9 +37,9 @@ export const EXTERNAL_AI_PRESETS = {
     model: "nvidia/nemotron-3-ultra-550b-a55b:free"
   },
   groq: {
-    label: "Groq Free (Qwen 3)",
+    label: "Groq Free (Qwen 3.8 27B)",
     apiUrl: "https://api.groq.com/openai/v1/chat/completions",
-    model: "qwen/qwen3-32b"
+    model: "qwen/qwen3.8-27b"
   }
 };
 
@@ -62,7 +62,7 @@ export const AI_CHAT_MODEL_OPTIONS = {
     { id: "gemini-4-neon", label: "gemini-4-neon (Reasoning)" }
   ],
   zai: [
-    { id: "qwen/qwen3-32b", label: "Qwen 3 32B (Groq Free)" },
+    { id: "qwen/qwen3.8-27b", label: "Qwen 3.8 27B (Groq Free)" },
     { id: "qwen3.8-flash", label: "Qwen 3.8 Flash (Alibaba Intl)" },
     { id: "qwen3.7-plus", label: "Qwen 3.7 Plus (Alibaba Intl)" },
     { id: "openrouter/free", label: "openrouter/free (OpenRouter Free)" }

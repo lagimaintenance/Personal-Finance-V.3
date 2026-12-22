@@ -108,7 +108,7 @@ const NVIDIA_MODEL_PRESETS = [
 ];
 
 const ZAI_MODEL_PRESETS = [
-  { id: "qwen/qwen3-32b", label: "Qwen 3 32B (Groq Free)", url: "https://api.groq.com/openai/v1/chat/completions" },
+  { id: "qwen/qwen3.8-27b", label: "Qwen 3.8 27B (Groq Free)", url: "https://api.groq.com/openai/v1/chat/completions" },
   { id: "qwen3.8-flash", label: "Qwen 3.8 Flash (Alibaba Intl)", url: "https://dashscope-intl.aliyuncs.com/compatible-mode/v1/chat/completions" },
   { id: "qwen3.7-plus", label: "Qwen 3.7 Plus (Alibaba Intl)", url: "https://dashscope-intl.aliyuncs.com/compatible-mode/v1/chat/completions" },
   { id: "openrouter/free", label: "openrouter/free (OpenRouter Free)", url: "https://openrouter.ai/api/v1/chat/completions" }
@@ -319,11 +319,15 @@ export default function IdxTradingDeskPanel({
     if (!d) return;
     const rawZaiUrl = String(d.zaiApiUrl || "").trim();
     const isOrUrl = !rawZaiUrl || rawZaiUrl.includes("openrouter.ai");
+    const isGroqUrl = rawZaiUrl.includes("api.groq.com");
     const migratedZaiModel =
       isOrUrl &&
       (d.zaiModel === "qwen/qwen3.8-27b:free" || d.zaiModel === "qwen/qwen3.6-plus:free")
         ? "openrouter/free"
-        : d.zaiModel;
+        : isGroqUrl &&
+            (d.zaiModel === "qwen/qwen3-32b" || d.zaiModel === "qwen/qwen3.6-27b")
+          ? "qwen/qwen3.8-27b"
+          : d.zaiModel;
     setCfgState((prev) => ({
       ...prev,
       ...d,
@@ -1988,7 +1992,7 @@ export default function IdxTradingDeskPanel({
                     const k = val.trim();
                     if (/^gsk_/i.test(k)) {
                       setCfgZaiUrl("https://api.groq.com/openai/v1/chat/completions");
-                      setCfgZaiModel("qwen/qwen3-32b");
+                      setCfgZaiModel("qwen/qwen3.8-27b");
                     } else if (/^sk-or-/i.test(k)) {
                       setCfgZaiUrl("https://openrouter.ai/api/v1/chat/completions");
                       if (cfgZaiModel !== "openrouter/free") {
@@ -2068,10 +2072,10 @@ export default function IdxTradingDeskPanel({
                     }
                     onClick={() => {
                       setCfgZaiUrl("https://api.groq.com/openai/v1/chat/completions");
-                      setCfgZaiModel("qwen/qwen3-32b");
+                      setCfgZaiModel("qwen/qwen3.8-27b");
                     }}
                   >
-                    Groq Free (Qwen 3)
+                    Groq Free (Qwen 3.8)
                   </button>
                   <button
                     type="button"
@@ -2142,12 +2146,18 @@ export default function IdxTradingDeskPanel({
                 const rawMsg = String(tr.message || "");
                 const needsOpenRouterFix =
                   /more credits,\s*or fewer max_tokens|131072|HTTP 402/i.test(rawMsg);
+                const isRetiredGroq =
+                  /does not exist or you do not have access/i.test(rawMsg) &&
+                  /qwen3-32b|qwen3\.6-27b/i.test(rawMsg);
                 const displayMsg = needsOpenRouterFix
                   ? rawMsg +
                     (tr.provider === "zai"
-                      ? " — Tip: OpenRouter menagih kredit untuk model Qwen ini (GAS lama meminta 131072 token). Ganti Model ke openrouter/free, atau pakai Groq Free (qwen/qwen3-32b) / Alibaba Intl (qwen3.8-flash)."
+                      ? " — Tip: OpenRouter menagih kredit untuk model Qwen ini (GAS lama meminta 131072 token). Ganti Model ke openrouter/free, atau pakai Groq Free (qwen/qwen3.8-27b) / Alibaba Intl (qwen3.8-flash)."
                       : " — Tip: Ganti ke NVIDIA NIM langsung (integrate.api.nvidia.com) atau Groq Free agar bebas kuota kredit OpenRouter.")
-                  : rawMsg;
+                  : isRetiredGroq
+                    ? rawMsg +
+                      " — Tip: Model ini sudah dipensiunkan oleh Groq. Klik chip Groq Free (qwen/qwen3.8-27b) lalu Simpan & Tes lagi."
+                    : rawMsg;
                 return (
                   <div key={tr.provider + "-" + tr.model + "-" + i} className="td-diag-row">
                     <div>
