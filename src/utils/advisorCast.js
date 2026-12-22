@@ -74,6 +74,30 @@ export function inferAdvisorIdFromTag(engineTag, fallback = "deepseek") {
   if (s.includes("deepseek")) return "deepseek";
   if (s.includes("nvidia") || s.includes("nemotron")) return "nvidia";
   if (s.includes("gemini")) return "gemini";
-  if (s.includes("z.ai") || s.includes("zai") || s.includes("glm")) return "zai";
+  if (s.includes("z.ai") || s.includes("zai") || s.includes("glm") || s.includes("openrouter")) return "zai";
   return fallback;
+}
+
+/**
+ * Resolve the immutable speaker icon ID for a rendered chat message.
+ * Uses the message's own `provider` / `council` / `engineTag` rather than the
+ * currently selected chat model so switching models never alters prior replies.
+ */
+export function resolveAiMessageSpeakerId(message) {
+  if (!message || message.role !== "ai") return "user";
+  if (message.council) return "council";
+
+  const explicitProvider = String(message.provider || "").trim().toLowerCase();
+  if (explicitProvider === "system") return "system";
+  if (explicitProvider === "council") return "council";
+  if (explicitProvider === "meta") return "zai";
+  if (ADVISOR_CAST_META[explicitProvider] && explicitProvider !== "user") {
+    return explicitProvider;
+  }
+
+  if (message.engineTag) {
+    return inferAdvisorIdFromTag(message.engineTag, "system");
+  }
+
+  return "system";
 }

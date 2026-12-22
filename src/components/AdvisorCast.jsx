@@ -3,14 +3,16 @@ import {
   ADVISOR_CAST_META,
   resolveOwnerVariant,
   getOwnerFirstName,
-  inferAdvisorIdFromTag
+  inferAdvisorIdFromTag,
+  resolveAiMessageSpeakerId
 } from "../utils/advisorCast";
 
 export {
   ADVISOR_CAST_META,
   resolveOwnerVariant,
   getOwnerFirstName,
-  inferAdvisorIdFromTag
+  inferAdvisorIdFromTag,
+  resolveAiMessageSpeakerId
 };
 
 /**

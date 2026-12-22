@@ -20,7 +20,22 @@ import { kirimPesanKeAgen, resetSesiAgen } from "../services/aiAgent";
 import { AI_CHAT_MODEL_OPTIONS, EXTERNAL_AI_PRESETS, STORAGE_KEYS } from "../config";
 import { formatRp, formatDateShort, getCategoryName } from "../utils/formatters";
 import { getAllocationMeta } from "../utils/liveCashEngine";
-import { AdvisorAvatar, AdvisorStack, inferAdvisorIdFromTag, resolveOwnerVariant, getOwnerFirstName } from "./AdvisorCast";
+import {
+  AdvisorAvatar,
+  AdvisorStack,
+  resolveAiMessageSpeakerId,
+  resolveOwnerVariant,
+  getOwnerFirstName
+} from "./AdvisorCast";
+
+function getProviderLabel(provider) {
+  if (provider === "council") return "4 AI Debat";
+  if (provider === "deepseek") return "DeepSeek";
+  if (provider === "nvidia") return "NVIDIA";
+  if (provider === "zai" || provider === "meta") return "Z.ai";
+  if (provider === "gemini") return "Gemini";
+  return "AI Wealth Advisor";
+}
 
 const QUICK_PROMPTS = [
   "Audit pola trading & belanja ku, usulkan larangan pribadi",
@@ -619,6 +634,8 @@ export default function AiChatWidget({
     {
       id: "welcome",
       role: "ai",
+      provider: "system",
+      engineTag: "AI Wealth Advisor",
       text: "Terhubung ke data live (akses transaksi 1 bulan penuh + cari riwayat lama). Pilih mesin DeepSeek, NVIDIA, Gemini, Z.ai, atau 4 AI Debat.",
       action: null,
       actionStatus: null
@@ -635,7 +652,9 @@ export default function AiChatWidget({
         {
           id: `welcome-${Date.now()}`,
           role: "ai",
-          text: "Terhubung ke data live (akses transaksi 1 bulan penuh + cari riwayat lama). Pilih mesin DeepSeek, NVIDIA, atau Gemini sesuai kebutuhan.",
+          provider: "system",
+          engineTag: "AI Wealth Advisor",
+          text: "Terhubung ke data live (akses transaksi 1 bulan penuh + cari riwayat lama). Pilih mesin DeepSeek, NVIDIA, Gemini, Z.ai, atau 4 AI Debat.",
           action: null,
           actionStatus: null
         }
@@ -776,6 +795,8 @@ export default function AiChatWidget({
     const trimmed = String(promptText || "").trim();
     if (!trimmed || loading) return;
 
+    const activeProvider = engine === "meta" ? "zai" : engine;
+
     if (!isEngineReady(engine)) {
       setCfgTab(engine === "council" ? "deepseek" : engine);
       setSettingsOpen(true);
@@ -792,6 +813,8 @@ export default function AiChatWidget({
         {
           id: `cfg-${Date.now()}`,
           role: "ai",
+          provider: activeProvider,
+          engineTag: `${getProviderLabel(activeProvider)} · Perlu Konfigurasi`,
           text: `API Key **${label}** belum diisi. Tempel key di panel pengaturan di atas (otomatis sinkron dengan IDX Trading Desk), atau pilih engine lain yang aktif.`,
           action: null,
           actionStatus: null
@@ -816,27 +839,26 @@ export default function AiChatWidget({
           demoMode
         }
       );
+      const resolvedProvider =
+        usedProvider === "demo"
+          ? activeProvider
+          : usedProvider === "meta"
+            ? "zai"
+            : usedProvider || activeProvider;
       const provLabel =
-        usedProvider === "council"
-          ? "4 AI Debat"
-          : usedProvider === "demo"
-            ? "Demo Simulator"
-            : usedProvider === "deepseek"
-              ? "DeepSeek"
-              : usedProvider === "nvidia"
-                ? "NVIDIA"
-                : usedProvider === "zai" || usedProvider === "meta"
-                  ? "Z.ai"
-                  : "Gemini";
+        usedProvider === "demo"
+          ? `${getProviderLabel(resolvedProvider)} (Demo)`
+          : getProviderLabel(resolvedProvider);
       setMessages((prev) => [
         ...prev,
         {
           id: `a-${Date.now()}`,
           role: "ai",
+          provider: resolvedProvider,
           text: replyText,
           council: council || null,
           engineTag:
-            usedProvider === "council"
+            resolvedProvider === "council"
               ? usedModel || "Panel 4 AI Crosscheck"
               : `${provLabel}${usedModel ? ` · ${usedModel}` : ""}`,
           action,
@@ -849,6 +871,8 @@ export default function AiChatWidget({
         {
           id: `e-${Date.now()}`,
           role: "ai",
+          provider: activeProvider,
+          engineTag: `${getProviderLabel(activeProvider)} · Gagal`,
           text: `Gagal memanggil AI: ${err?.message || "Periksa koneksi."}`,
           action: null,
           actionStatus: null
@@ -870,6 +894,8 @@ export default function AiChatWidget({
       {
         id: `reset-${Date.now()}`,
         role: "ai",
+        provider: "system",
+        engineTag: "AI Wealth Advisor",
         text: "Sesi di-reset.",
         action: null,
         actionStatus: null
@@ -929,20 +955,7 @@ export default function AiChatWidget({
         >
           <div className="ai-panel-header">
             <div className="ai-header-brand">
-              {engine === "council" ? (
-                <AdvisorStack
-                  ids={["deepseek", "nvidia", "gemini", "zai"]}
-                  ownerVariant={resolveOwnerVariant(accountSettings)}
-                  size={24}
-                />
-              ) : (
-                <AdvisorAvatar
-                  id={engine}
-                  ownerVariant={resolveOwnerVariant(accountSettings)}
-                  size={30}
-                  ring
-                />
-              )}
+              <Sparkles size={16} className="ai-brand-icon" />
               <div className="ai-brand-text">
                 <div className="ai-title">AI Wealth Advisor</div>
                 <div className="ai-subtitle" title={activeSubtitle}>
@@ -1492,13 +1505,15 @@ export default function AiChatWidget({
               const ownerLabel = getOwnerFirstName(accountSettings);
               const speakerId =
                 m.role === "ai"
-                  ? inferAdvisorIdFromTag(m.engineTag, engine === "council" ? "council" : engine)
+                  ? resolveAiMessageSpeakerId(m)
                   : "user";
               return (
               <div key={m.id} className={`ai-bubble-wrap ${m.role}`}>
                 {m.role === "ai" && (
                   <div className="ai-bubble-engine adv-bubble-head">
-                    {speakerId === "council" || m.council ? (
+                    {speakerId === "system" ? (
+                      <Sparkles size={14} className="ai-brand-icon" />
+                    ) : speakerId === "council" || m.council ? (
                       <AdvisorStack
                         ids={["deepseek", "nvidia", "gemini", "zai"]}
                         ownerVariant={ownerVar}
@@ -1591,7 +1606,7 @@ export default function AiChatWidget({
           title="AI Assistant"
           aria-label="AI Assistant"
         >
-          <AdvisorAvatar id={engine === "council" ? "deepseek" : engine} size={30} className="ai-fab-avatar" />
+          <Sparkles size={16} />
         </button>
       )}
     </div>

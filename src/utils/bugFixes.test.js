@@ -28,7 +28,7 @@ import { normalizeBudgets } from "./budgetAnalytics.js";
 import { buildMonthlyRecapData, downloadMonthlyRecapPdf } from "./monthlyRecapPdf.js";
 import { buildDemoDataset } from "./demoDataset.js";
 import { computeDailyNetWorthSeries } from "./dailyNetWorth.js";
-import { resolveOwnerVariant, getOwnerFirstName, inferAdvisorIdFromTag } from "./advisorCast.js";
+import { resolveOwnerVariant, getOwnerFirstName, inferAdvisorIdFromTag, resolveAiMessageSpeakerId } from "./advisorCast.js";
 import {
   buildStrategistPromptAndSchema,
   buildJudgePromptAndSchema,
@@ -1278,4 +1278,11 @@ test("v3.9 AdvisorCast resolves Rifqi vs Laura owner variant and AI speaker tags
   assert.equal(inferAdvisorIdFromTag("NVIDIA · nemotron"), "nvidia");
   assert.equal(inferAdvisorIdFromTag("Gemini · gemini-helium"), "gemini");
   assert.equal(inferAdvisorIdFromTag("Z.ai · glm-5.3"), "zai");
+  assert.equal(resolveAiMessageSpeakerId({ role: "ai", provider: "system", engineTag: "AI Wealth Advisor" }), "system");
+  assert.equal(resolveAiMessageSpeakerId({ role: "ai", provider: "nvidia", engineTag: "NVIDIA (Demo) · Simulasi Lokal (0 API)" }), "nvidia");
+  assert.equal(resolveAiMessageSpeakerId({ role: "ai", provider: "zai", engineTag: "Z.ai · openrouter/free" }), "zai");
+  assert.equal(resolveAiMessageSpeakerId({ role: "ai", provider: "council", engineTag: "DeepSeek + NVIDIA" }), "council");
+  assert.equal(resolveAiMessageSpeakerId({ role: "ai", council: { agents: [] }, engineTag: "Custom" }), "council");
+  assert.equal(resolveAiMessageSpeakerId({ role: "ai", engineTag: "Gemini · gemini-helium" }), "gemini");
+  assert.equal(resolveAiMessageSpeakerId({ role: "ai" }), "system");
 });
