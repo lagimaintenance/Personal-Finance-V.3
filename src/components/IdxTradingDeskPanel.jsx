@@ -268,6 +268,23 @@ export default function IdxTradingDeskPanel({
   const [testingModels, setTestingModels] = useState(false);
   const [testResults, setTestResults] = useState(null);
   const [edgeHealth, setEdgeHealth] = useState(null);
+  const [preferGasProxy, setPreferGasProxy] = useState(() => {
+    try {
+      return window.localStorage.getItem("pf_td_prefer_gas_v1") === "1";
+    } catch {
+      return false;
+    }
+  });
+
+  function updatePreferGasProxy(nextVal) {
+    const val = Boolean(nextVal);
+    setPreferGasProxy(val);
+    try {
+      window.localStorage.setItem("pf_td_prefer_gas_v1", val ? "1" : "0");
+    } catch {
+      /* ignore */
+    }
+  }
 
   // Journal Drawer + Auto-Resolve (score.py)
   const [journalOpen, setJournalOpen] = useState(false);
@@ -370,13 +387,26 @@ export default function IdxTradingDeskPanel({
         zaiModel: cfgZaiModel.trim() || "z-ai/glm-5.3:free",
         mode: cfgMode
       });
+      const savedNewKey = Boolean(
+        cfgDeepseekKey.trim() || cfgNvidiaKey.trim() || cfgGeminiKey.trim() || cfgZaiKey.trim()
+      );
       if (res?.data) hydrateConfigFields(res.data);
       setCfgDeepseekKey("");
       setCfgNvidiaKey("");
       setCfgGeminiKey("");
       setCfgZaiKey("");
+      if (savedNewKey && edgeHealth?.ok && !preferGasProxy) {
+        updatePreferGasProxy(true);
+      }
       setCfgOpen(false);
-      if (showToast) showToast(res?.message || "Pengaturan Quad-Brain tersimpan.", "success");
+      if (showToast) {
+        showToast(
+          savedNewKey && edgeHealth?.ok && !preferGasProxy
+            ? "Pengaturan tersimpan & Trading Desk dialihkan ke Apps Script Langsung agar key baru langsung dipakai."
+            : res?.message || "Pengaturan Quad-Brain tersimpan.",
+          "success"
+        );
+      }
     } catch (err) {
       if (showToast) showToast(err.message || "Gagal menyimpan pengaturan.", "error");
     } finally {
@@ -608,8 +638,10 @@ export default function IdxTradingDeskPanel({
       // agen non-billing agar minimal 2 AI ikut saling cross-check.
       const formatFallbackErr = (msg) => {
         const s = String(msg || "Gagal dihubungi.");
-        if (/more credits,\s*or fewer max_tokens/i.test(s) && !/worker\/idx-ai-proxy/i.test(s)) {
-          return `${s} (Tip: redeploy worker/idx-ai-proxy.js di Cloudflare atau ganti ke Groq Free / OpenAI)`;
+        if (/more credits,\s*or fewer max_tokens/i.test(s)) {
+          const affMatch = s.match(/can only afford\s+(\d+)/i);
+          const affNote = affMatch ? ` (saldo cukup ${affMatch[1]} token)` : "";
+          return `OpenRouter menolak limit 131072 token${affNote}. Update worker/idx-ai-proxy.js di Cloudflare, ganti ke model :free, atau alihkan ke Apps Script / NVIDIA NIM Direct.`;
         }
         return s;
       };
@@ -777,16 +809,24 @@ export default function IdxTradingDeskPanel({
       };
 
       const isPanelMode = cfgMode === "quad" || cfgMode === "triple";
-      const liveEdge = edgeHealth || (demoMode ? null : await checkEdgeProxyHealth(IDX_EDGE_WORKER_URL));
-      if (!edgeHealth && liveEdge) setEdgeHealth(liveEdge);
-      const edgeReady = Boolean(!demoMode && apiPassword && liveEdge?.ok && liveEdge?.authConfigured);
-      const configuredBrains = BRAIN_ORDER.filter((id) => {
-        if (edgeReady && liveEdge?.configured?.[id]) return true;
+      const liveEdge =
+        preferGasProxy || demoMode
+          ? null
+          : edgeHealth || (await checkEdgeProxyHealth(IDX_EDGE_WORKER_URL));
+      if (!preferGasProxy && !edgeHealth && liveEdge) setEdgeHealth(liveEdge);
+      const edgeReady = Boolean(
+        !preferGasProxy && !demoMode && apiPassword && liveEdge?.ok && liveEdge?.authConfigured
+      );
+      const isGasBrainConfigured = (id) => {
         if (id === "gemini") return Boolean(cfgState?.geminiConfigured);
         if (id === "deepseek") return Boolean(cfgState?.deepseekConfigured);
         if (id === "nvidia") return Boolean(cfgState?.nvidiaConfigured);
         if (id === "zai") return Boolean(cfgState?.zaiConfigured);
         return false;
+      };
+      const configuredBrains = BRAIN_ORDER.filter((id) => {
+        if (edgeReady && liveEdge?.configured?.[id]) return true;
+        return isGasBrainConfigured(id);
       });
       const useFastParallel = isPanelMode && configuredBrains.length >= 2;
 
@@ -849,7 +889,13 @@ export default function IdxTradingDeskPanel({
             if (signal?.aborted || edgeErr?.name === "AbortError") {
               throw edgeErr;
             }
-            if (!edgeErr?.edgeFallback && !/Failed to fetch|NetworkError/i.test(String(edgeErr?.message || ""))) {
+            const errTxt = String(edgeErr?.message || "");
+            const canTryGasFallback =
+              edgeErr?.edgeFallback ||
+              /Failed to fetch|NetworkError/i.test(errTxt) ||
+              (isGasBrainConfigured(brain) &&
+                /\b(?:401|402|403|404)\b|more credits|fewer max_tokens|billing/i.test(errTxt));
+            if (!canTryGasFallback) {
               throw edgeErr;
             }
           }
@@ -859,7 +905,7 @@ export default function IdxTradingDeskPanel({
 
       setStepLabel(
         useFastParallel
-          ? `2/3 Menjalankan ${configuredBrains.length} AI paralel${edgeReady ? " via Edge Proxy" : ""} (cepat lanjut begitu 2 siap)...`
+          ? `2/3 Menjalankan ${configuredBrains.length} AI paralel${edgeReady ? " via Edge Proxy" : preferGasProxy ? " via Apps Script" : ""} (cepat lanjut begitu 2 siap)...`
           : isPanelMode
           ? activeMode === "audit_position"
             ? "2/3 Dewan Strategist (4 AI) mengaudit posisi..."
@@ -1635,19 +1681,23 @@ export default function IdxTradingDeskPanel({
       {cfgOpen && (
         <form onSubmit={handleSaveConfig} className="td-subbox">
           <div className="card-header">
-            <h3>Pengaturan Quad-Brain (DeepSeek + NVIDIA + Gemini + Z.ai)</h3>
+            <h3>Pengaturan Quad-Brain (DeepSeek + NVIDIA + Gemini + ChatGPT/Z.ai)</h3>
             <div className="btn-row">
               <span
                 className={
                   "rule-pill " +
-                  (edgeHealth?.ok && edgeHealth?.authConfigured && edgeHealth?.activeBrainCount > 0
+                  (preferGasProxy
+                    ? "rule-warn"
+                    : edgeHealth?.ok && edgeHealth?.authConfigured && edgeHealth?.activeBrainCount > 0
                     ? "rule-profit"
                     : "rule-warn")
                 }
                 title={IDX_EDGE_WORKER_URL}
               >
                 Edge Proxy:{" "}
-                {edgeHealth?.ok && edgeHealth?.authConfigured && edgeHealth?.activeBrainCount > 0
+                {preferGasProxy
+                  ? "Dilewati (Apps Script)"
+                  : edgeHealth?.ok && edgeHealth?.authConfigured && edgeHealth?.activeBrainCount > 0
                   ? `Aktif (${edgeHealth.activeBrainCount} AI)`
                   : "Menunggu Secret (via GAS)"}
               </span>
@@ -1677,7 +1727,7 @@ export default function IdxTradingDeskPanel({
                   "rule-pill " + (cfgState.zaiConfigured ? "rule-profit" : "rule-warn")
                 }
               >
-                Z.ai: {cfgState.zaiConfigured ? "Aktif" : "Kosong"}
+                ChatGPT/Z.ai: {cfgState.zaiConfigured ? "Aktif" : "Kosong"}
               </span>
             </div>
           </div>
@@ -1695,6 +1745,30 @@ export default function IdxTradingDeskPanel({
                 </option>
               ))}
             </select>
+          </div>
+
+          <div className="td-field">
+            <span>Sumber Routing AI (Trading Desk)</span>
+            <div className="td-quick-row">
+              <button
+                type="button"
+                className={"td-ticker-chip" + (!preferGasProxy ? " is-active" : "")}
+                onClick={() => updatePreferGasProxy(false)}
+              >
+                Edge Proxy Cloudflare (Cepat)
+              </button>
+              <button
+                type="button"
+                className={"td-ticker-chip" + (preferGasProxy ? " is-active" : "")}
+                onClick={() => updatePreferGasProxy(true)}
+              >
+                Apps Script Langsung (Pakai Key di Web)
+              </button>
+            </div>
+            <div className="muted" style={{ fontSize: "0.71rem", lineHeight: 1.45, marginTop: 4 }}>
+              Jika kamu baru mengganti API key di form web ini tanpa update Cloudflare Worker, pilih{" "}
+              <strong>Apps Script Langsung</strong> agar key baru langsung terpakai.
+            </div>
           </div>
 
           <div className="td-tri-cfg-grid mt-2">
