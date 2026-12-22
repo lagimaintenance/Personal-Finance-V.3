@@ -32,7 +32,7 @@ function getProviderLabel(provider) {
   if (provider === "council") return "4 AI Debat";
   if (provider === "deepseek") return "DeepSeek";
   if (provider === "nvidia") return "NVIDIA";
-  if (provider === "zai" || provider === "meta") return "Z.ai";
+  if (provider === "zai" || provider === "meta") return "Qwen";
   if (provider === "gemini") return "Gemini";
   return "AI Wealth Advisor";
 }
@@ -572,7 +572,7 @@ export default function AiChatWidget({
     return resolveDefaultEngine(aiConfig);
   });
 
-  // Auto-select DeepSeek / NVIDIA / Z.ai if configured on backend and user hasn't explicitly chosen yet
+  // Auto-select DeepSeek / NVIDIA / Qwen if configured on backend and user hasn't explicitly chosen yet
   useEffect(() => {
     const saved = localStorage.getItem(STORAGE_KEYS.AI_PROVIDER);
     if (!saved && (aiConfig?.deepseekConfigured || aiConfig?.nvidiaConfigured || aiConfig?.zaiConfigured)) {
@@ -636,7 +636,7 @@ export default function AiChatWidget({
       role: "ai",
       provider: "system",
       engineTag: "AI Wealth Advisor",
-      text: "Terhubung ke data live (akses transaksi 1 bulan penuh + cari riwayat lama). Pilih mesin DeepSeek, NVIDIA, Gemini, Z.ai, atau 4 AI Debat.",
+      text: "Terhubung ke data live (akses transaksi 1 bulan penuh + cari riwayat lama). Pilih mesin DeepSeek, NVIDIA, Gemini, Qwen, atau 4 AI Debat.",
       action: null,
       actionStatus: null
     }
@@ -654,7 +654,7 @@ export default function AiChatWidget({
           role: "ai",
           provider: "system",
           engineTag: "AI Wealth Advisor",
-          text: "Terhubung ke data live (akses transaksi 1 bulan penuh + cari riwayat lama). Pilih mesin DeepSeek, NVIDIA, Gemini, Z.ai, atau 4 AI Debat.",
+          text: "Terhubung ke data live (akses transaksi 1 bulan penuh + cari riwayat lama). Pilih mesin DeepSeek, NVIDIA, Gemini, Qwen, atau 4 AI Debat.",
           action: null,
           actionStatus: null
         }
@@ -802,11 +802,11 @@ export default function AiChatWidget({
       setSettingsOpen(true);
       const label =
         engine === "council"
-          ? "Minimal 1 AI (DeepSeek / NVIDIA / Gemini / Z.ai)"
+          ? "Minimal 1 AI (DeepSeek / NVIDIA / Gemini / Qwen)"
           : engine === "deepseek"
             ? "DeepSeek"
             : engine === "zai"
-              ? "Z.ai (OpenRouter)"
+              ? "Qwen"
               : "NVIDIA";
       setMessages((prev) => [
         ...prev,
@@ -936,7 +936,7 @@ export default function AiChatWidget({
             : "Key belum diisi"
           : engine === "zai"
             ? aiConfig?.zaiConfigured
-              ? aiConfig.zaiModel || "qwen/qwen3.8-27b:free"
+              ? aiConfig.zaiModel || "openrouter/free"
               : "Key belum diisi"
             : aiConfig?.geminiConfigured
               ? aiConfig.geminiModel || "gemini-helium"
@@ -1051,7 +1051,7 @@ export default function AiChatWidget({
                 type="button"
                 className={`ai-eng-btn ${engine === "zai" ? "active" : ""}`}
                 onClick={() => handleSelectEngine("zai")}
-                title={`Pakai Qwen (${aiConfig?.zaiModel || "qwen/qwen3.8-27b:free"})`}
+                title={`Pakai Qwen (${aiConfig?.zaiModel || "openrouter/free"})`}
               >
                 <AdvisorAvatar id="zai" size={18} className="ai-eng-avatar" />
                 Qwen
@@ -1236,8 +1236,8 @@ export default function AiChatWidget({
                         setCfgZaiModel("qwen/qwen3-32b");
                       } else if (/^sk-or-/i.test(k)) {
                         setCfgZaiUrl(EXTERNAL_AI_PRESETS.zai.apiUrl);
-                        if (!/qwen/i.test(cfgZaiModel)) {
-                          setCfgZaiModel("qwen/qwen3.8-27b:free");
+                        if (cfgZaiModel !== "openrouter/free") {
+                          setCfgZaiModel("openrouter/free");
                         }
                       } else if (/^sk-(?!or-)/i.test(k)) {
                         setCfgZaiUrl(EXTERNAL_AI_PRESETS.qwen.apiUrl);
@@ -1263,7 +1263,7 @@ export default function AiChatWidget({
                           setCfgZaiModel(m.id);
                           if (m.id === "qwen/qwen3-32b") {
                             setCfgZaiUrl(EXTERNAL_AI_PRESETS.groq.apiUrl);
-                          } else if (m.id.includes(":free") || m.id === "openrouter/free") {
+                          } else if (m.id === "openrouter/free" || m.id.includes(":free")) {
                             setCfgZaiUrl(EXTERNAL_AI_PRESETS.zai.apiUrl);
                           } else {
                             setCfgZaiUrl(EXTERNAL_AI_PRESETS.qwen.apiUrl);
@@ -1280,8 +1280,8 @@ export default function AiChatWidget({
                       className={`ai-mini-chip ${cfgZaiUrl.includes("openrouter.ai") ? "active" : ""}`}
                       onClick={() => {
                         setCfgZaiUrl(EXTERNAL_AI_PRESETS.zai.apiUrl);
-                        if (!cfgZaiModel.includes(":free") && cfgZaiModel !== "openrouter/free") {
-                          setCfgZaiModel("qwen/qwen3.8-27b:free");
+                        if (cfgZaiModel !== "openrouter/free") {
+                          setCfgZaiModel("openrouter/free");
                         }
                       }}
                     >
@@ -1315,7 +1315,7 @@ export default function AiChatWidget({
                       type="text"
                       value={cfgZaiModel}
                       onChange={(e) => setCfgZaiModel(e.target.value)}
-                      placeholder="qwen/qwen3.8-27b:free"
+                      placeholder="openrouter/free"
                       required
                     />
                     <input

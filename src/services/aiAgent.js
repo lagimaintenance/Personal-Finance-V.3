@@ -715,7 +715,7 @@ export function buildDemoChatReply(pesanUser, liveState, provider = "gemini") {
   }
   lines.push(
     "",
-    "_Mode Demo aktif — balasan disimulasikan secara lokal (0 kuota API DeepSeek / NVIDIA / Gemini / Z.ai terpakai)._"
+    "_Mode Demo aktif — balasan disimulasikan secara lokal (0 kuota API DeepSeek / NVIDIA / Gemini / Qwen terpakai)._"
   );
   const replyText = lines.join("\n");
 
@@ -752,7 +752,7 @@ export function buildDemoChatReply(pesanUser, liveState, provider = "gemini") {
             {
               brain: "zai",
               provider: "zai",
-              label: "Z.ai (Simulasi Demo)",
+              label: "Qwen (Simulasi Demo)",
               ok: true,
               cleanText: `Verifikasi rasio kas vs tagihan kartu kredit (${fmtIdrDemo(pos.tagihan_cc_info)}) sebelum menambah risiko saham.`,
               text: ""
@@ -761,7 +761,7 @@ export function buildDemoChatReply(pesanUser, liveState, provider = "gemini") {
           peerCrossChecks: [
             {
               brain: "zai",
-              label: "Z.ai (Simulasi Demo)",
+              label: "Qwen (Simulasi Demo)",
               ok: true,
               cleanText: "- [DS] SETUJU: Rasio tabungan & kas bersih selaras dengan data demo.\n- [NV] KOREKSI: Periksa juga porsi kas RDN sebelum menambah instrumen defensif.\nSikap Akhir: TETAP"
             }
@@ -814,7 +814,7 @@ export async function kirimPesanKeAgen(pesanUser, liveState, options = {}) {
     { role: "user", content: promptLengkap }
   ];
 
-  // Route DeepSeek, NVIDIA, Z.ai (OpenRouter), 4-AI Debate Council, or server-key Gemini through Apps Script proxy
+  // Route DeepSeek, NVIDIA, Qwen, 4-AI Debate Council, or server-key Gemini through Apps Script proxy
   if (
     normalizedProvider === "council" ||
     normalizedProvider === "deepseek" ||

@@ -281,7 +281,7 @@ export default function MonthlyStoryModal({
           ? "Gemini"
           : activeHost.id === "nvidia"
             ? "NVIDIA"
-            : "Z.ai";
+            : "Qwen";
   const showCelebration =
     slideIdx === 4 && (storyData.grade.letter === "S" || storyData.grade.letter === "A");
 

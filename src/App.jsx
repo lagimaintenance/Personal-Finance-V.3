@@ -1907,7 +1907,7 @@ export default function App() {
                     <div>
                       <h2 className="dnw-page-title">IDX AI Trading Desk</h2>
                       <p className="dnw-sub muted">
-                        Meja Diskusi 5 Sisi · DeepSeek · NVIDIA · Gemini · Z.ai GLM · Kamu
+                        Meja Diskusi 5 Sisi · DeepSeek · NVIDIA · Gemini · Qwen · Kamu
                       </p>
                     </div>
                   </div>

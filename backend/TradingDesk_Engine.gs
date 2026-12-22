@@ -46,7 +46,7 @@ const TD_DEFAULT_DEEPSEEK_MODEL = "deepseek-chat";
 const TD_DEFAULT_NVIDIA_URL = "https://integrate.api.nvidia.com/v1/chat/completions";
 const TD_DEFAULT_NVIDIA_MODEL = "nvidia/nemotron-3-ultra-550b-a55b";
 const TD_DEFAULT_ZAI_URL = "https://openrouter.ai/api/v1/chat/completions";
-const TD_DEFAULT_ZAI_MODEL = "z-ai/glm-5.3:free";
+const TD_DEFAULT_ZAI_MODEL = "openrouter/free";
 const TD_DEFAULT_ZAI_FALLBACK_MODEL = "openrouter/free";
 const TD_DEFAULT_MODE = "quad";
 const TD_DEFAULT_WATCHLIST = [
@@ -281,7 +281,7 @@ function tdActionSaveConfig_(payload) {
   return {
     status: "ok",
     data: pub,
-    message: "Pengaturan Quad-Brain (DeepSeek + NVIDIA + Gemini + Z.ai) tersimpan aman di Script Properties."
+    message: "Pengaturan Quad-Brain (DeepSeek + NVIDIA + Gemini + Qwen) tersimpan aman di Script Properties."
   };
 }
 
@@ -1838,7 +1838,7 @@ function tdRunTriplePanel_(cfg, promptText, schema, temperature, skipGeminiReaso
     } catch (_) {}
   }
 
-  // Jika Z.ai (OpenRouter :free) kena rate-limit upstream / 404 / 5xx / JSON rusak, coba 1 fallback ke openrouter/free
+  // Jika Qwen (OpenRouter) kena rate-limit upstream / 404 / 5xx / JSON rusak, coba 1 fallback ke openrouter/free
   const zIdx = results.findIndex(function (r) { return r.brain === "zai"; });
   if (
     zIdx !== -1 &&
@@ -2061,7 +2061,7 @@ function tdActionTestModels_(payload) {
   const results = [];
   let recommendedGeminiModel = null;
 
-  // Test DeepSeek + NVIDIA + Gemini + Z.ai secara paralel
+  // Test DeepSeek + NVIDIA + Gemini + Qwen secara paralel
   const specs = [];
   if (!dsKey) {
     results.push({

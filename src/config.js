@@ -24,7 +24,7 @@ export const EXTERNAL_AI_PRESETS = {
   zai: {
     label: "Qwen (OpenRouter Free)",
     apiUrl: "https://openrouter.ai/api/v1/chat/completions",
-    model: "qwen/qwen3.8-27b:free"
+    model: "openrouter/free"
   },
   qwen: {
     label: "Qwen (Alibaba Intl)",
@@ -62,12 +62,10 @@ export const AI_CHAT_MODEL_OPTIONS = {
     { id: "gemini-4-neon", label: "gemini-4-neon (Reasoning)" }
   ],
   zai: [
-    { id: "qwen/qwen3.8-27b:free", label: "Qwen 3.8 27B (OpenRouter Free)" },
-    { id: "qwen/qwen3.6-plus:free", label: "Qwen 3.6 Plus (OpenRouter Free)" },
     { id: "qwen/qwen3-32b", label: "Qwen 3 32B (Groq Free)" },
     { id: "qwen3.8-flash", label: "Qwen 3.8 Flash (Alibaba Intl)" },
     { id: "qwen3.7-plus", label: "Qwen 3.7 Plus (Alibaba Intl)" },
-    { id: "openrouter/free", label: "openrouter/free (Auto Fallback)" }
+    { id: "openrouter/free", label: "openrouter/free (OpenRouter Free)" }
   ]
 };
 

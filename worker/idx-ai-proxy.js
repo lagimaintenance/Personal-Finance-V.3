@@ -24,7 +24,7 @@ const DEFAULTS = {
   nvidiaUrl: "https://integrate.api.nvidia.com/v1/chat/completions",
   nvidiaModel: "nvidia/nemotron-3-ultra-550b-a55b",
   zaiUrl: "https://openrouter.ai/api/v1/chat/completions",
-  zaiModel: "qwen/qwen3.8-27b:free",
+  zaiModel: "openrouter/free",
   zaiFallback: "openrouter/free"
 };
 const MAX_BODY_BYTES = 262144;

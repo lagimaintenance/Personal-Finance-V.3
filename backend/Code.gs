@@ -2754,7 +2754,7 @@ function callTriBrainDebateChat_(cfg, payload, systemPrompt, messagesIn, tempera
       } else if (ag.brain === "nvidia") {
         r2Specs.push(buildOpenAiChatSpec_("nvidia", "NVIDIA", nvKey, nvUrl, nvModel, r2SysForBrain, r2Msgs, 0.2));
       } else if (ag.brain === "zai") {
-        r2Specs.push(buildOpenAiChatSpec_("zai", "Z.ai", zaiKey, zaiUrl, ag.model || zaiModel, r2SysForBrain, r2Msgs, 0.2));
+        r2Specs.push(buildOpenAiChatSpec_("zai", "Qwen", zaiKey, zaiUrl, ag.model || zaiModel, r2SysForBrain, r2Msgs, 0.2));
       } else {
         r2Specs.push(buildGeminiChatSpec_(cfg.geminiKey, ag.model || cfg.geminiModel, r2SysForBrain, r2Msgs, 0.2));
       }
@@ -2820,9 +2820,9 @@ function callTriBrainDebateChat_(cfg, payload, systemPrompt, messagesIn, tempera
 
     const judgeSys =
       systemPrompt +
-      "\n\nPERAN MODERATOR & REDAKTUR FINAL ROUND 3: Rangkum hasil debat 4 AI (Quant DeepSeek, Devil's Advocate NVIDIA, Konteks Gemini, Coach Z.ai) dalam Bahasa Indonesia yang jernih, alami, dan langsung ke inti. WAJIB pertahankan angka terverifikasi (Rp, %, _id) dari data live/audit DeepSeek tanpa mengubah satu angka pun.";
+      "\n\nPERAN MODERATOR & REDAKTUR FINAL ROUND 3: Rangkum hasil debat 4 AI (Quant DeepSeek, Devil's Advocate NVIDIA, Konteks Gemini, Coach Qwen) dalam Bahasa Indonesia yang jernih, alami, dan langsung ke inti. WAJIB pertahankan angka terverifikasi (Rp, %, _id) dari data live/audit DeepSeek tanpa mengubah satu angka pun.";
 
-    // Prefer Z.ai (strongest Indonesian phrasing) -> DeepSeek -> Gemini -> NVIDIA
+    // Prefer Qwen (strongest Indonesian phrasing) -> DeepSeek -> Gemini -> NVIDIA
     const judgeBrain =
       succeeded.find(function (a) { return a.brain === "zai"; }) ||
       succeeded.find(function (a) { return a.brain === "deepseek"; }) ||
@@ -2835,7 +2835,7 @@ function callTriBrainDebateChat_(cfg, payload, systemPrompt, messagesIn, tempera
       if (judgeBrain.brain === "deepseek") {
         judgeRes = callOpenAiCompatibleChat_("DeepSeek", cfg.deepseekKey, cfg.deepseekApiUrl, cfg.deepseekModel || "deepseek-chat", judgeSys, judgeMsgs, 0.2);
       } else if (judgeBrain.brain === "zai") {
-        judgeRes = callOpenAiCompatibleChat_("Z.ai", zaiKey, zaiUrl, judgeBrain.model || zaiModel, judgeSys, judgeMsgs, 0.2);
+        judgeRes = callOpenAiCompatibleChat_("Qwen", zaiKey, zaiUrl, judgeBrain.model || zaiModel, judgeSys, judgeMsgs, 0.2);
       } else if (judgeBrain.brain === "nvidia") {
         judgeRes = callOpenAiCompatibleChat_("NVIDIA", nvKey, nvUrl, nvModel, judgeSys, judgeMsgs, 0.2);
       } else {
@@ -2909,7 +2909,7 @@ function callExternalAiChat_(payload) {
         "Qwen",
         cfg.zaiKey,
         cfg.zaiApiUrl || "https://openrouter.ai/api/v1/chat/completions",
-        p.model || cfg.zaiModel || "qwen/qwen3.8-27b:free",
+        p.model || cfg.zaiModel || "openrouter/free",
         systemPrompt,
         messagesIn,
         temperature
@@ -2919,7 +2919,7 @@ function callExternalAiChat_(payload) {
         zOut.status === "error" &&
         zOut.code === "AI_QUOTA_EXCEEDED" &&
         String(cfg.zaiApiUrl || "https://openrouter.ai/api/v1/chat/completions").indexOf("openrouter.ai") !== -1 &&
-        (p.model || cfg.zaiModel || "qwen/qwen3.8-27b:free") !== "openrouter/free"
+        (p.model || cfg.zaiModel || "openrouter/free") !== "openrouter/free"
       ) {
         return callOpenAiCompatibleChat_(
           "Qwen",

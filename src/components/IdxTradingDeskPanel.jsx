@@ -108,12 +108,10 @@ const NVIDIA_MODEL_PRESETS = [
 ];
 
 const ZAI_MODEL_PRESETS = [
-  { id: "qwen/qwen3.8-27b:free", label: "Qwen 3.8 27B (OpenRouter Free)", url: "https://openrouter.ai/api/v1/chat/completions" },
-  { id: "qwen/qwen3.6-plus:free", label: "Qwen 3.6 Plus (OpenRouter Free)", url: "https://openrouter.ai/api/v1/chat/completions" },
   { id: "qwen/qwen3-32b", label: "Qwen 3 32B (Groq Free)", url: "https://api.groq.com/openai/v1/chat/completions" },
   { id: "qwen3.8-flash", label: "Qwen 3.8 Flash (Alibaba Intl)", url: "https://dashscope-intl.aliyuncs.com/compatible-mode/v1/chat/completions" },
   { id: "qwen3.7-plus", label: "Qwen 3.7 Plus (Alibaba Intl)", url: "https://dashscope-intl.aliyuncs.com/compatible-mode/v1/chat/completions" },
-  { id: "openrouter/free", label: "openrouter/free (Auto Fallback)", url: "https://openrouter.ai/api/v1/chat/completions" }
+  { id: "openrouter/free", label: "openrouter/free (OpenRouter Free)", url: "https://openrouter.ai/api/v1/chat/completions" }
 ];
 
 function getVerdictToneClass(v) {
@@ -246,7 +244,7 @@ export default function IdxTradingDeskPanel({
     nvidiaApiUrl: "https://integrate.api.nvidia.com/v1/chat/completions",
     nvidiaModel: "nvidia/nemotron-3-ultra-550b-a55b",
     zaiApiUrl: "https://openrouter.ai/api/v1/chat/completions",
-    zaiModel: "qwen/qwen3.8-27b:free",
+    zaiModel: "openrouter/free",
     externalApiUrl: "https://openrouter.ai/api/v1/chat/completions",
     externalModel: "nvidia/nemotron-3-ultra-550b-a55b:free",
     externalFallbackModel: "",
@@ -262,7 +260,7 @@ export default function IdxTradingDeskPanel({
   const [cfgGeminiModel, setCfgGeminiModel] = useState("gemini-helium");
   const [cfgZaiKey, setCfgZaiKey] = useState("");
   const [cfgZaiUrl, setCfgZaiUrl] = useState("https://openrouter.ai/api/v1/chat/completions");
-  const [cfgZaiModel, setCfgZaiModel] = useState("qwen/qwen3.8-27b:free");
+  const [cfgZaiModel, setCfgZaiModel] = useState("openrouter/free");
   const [cfgMode, setCfgMode] = useState("quad");
   const [savingCfg, setSavingCfg] = useState(false);
   const [testingModels, setTestingModels] = useState(false);
@@ -319,14 +317,25 @@ export default function IdxTradingDeskPanel({
 
   function hydrateConfigFields(d) {
     if (!d) return;
-    setCfgState((prev) => ({ ...prev, ...d }));
+    const rawZaiUrl = String(d.zaiApiUrl || "").trim();
+    const isOrUrl = !rawZaiUrl || rawZaiUrl.includes("openrouter.ai");
+    const migratedZaiModel =
+      isOrUrl &&
+      (d.zaiModel === "qwen/qwen3.8-27b:free" || d.zaiModel === "qwen/qwen3.6-plus:free")
+        ? "openrouter/free"
+        : d.zaiModel;
+    setCfgState((prev) => ({
+      ...prev,
+      ...d,
+      ...(migratedZaiModel ? { zaiModel: migratedZaiModel } : {})
+    }));
     if (d.geminiModel || d.model) setCfgGeminiModel(d.geminiModel || d.model);
     if (d.deepseekApiUrl) setCfgDeepseekUrl(d.deepseekApiUrl);
     if (d.deepseekModel) setCfgDeepseekModel(d.deepseekModel);
     if (d.nvidiaApiUrl) setCfgNvidiaUrl(d.nvidiaApiUrl);
     if (d.nvidiaModel) setCfgNvidiaModel(d.nvidiaModel);
     if (d.zaiApiUrl) setCfgZaiUrl(d.zaiApiUrl);
-    if (d.zaiModel) setCfgZaiModel(d.zaiModel);
+    if (migratedZaiModel) setCfgZaiModel(migratedZaiModel);
     if (d.mode) setCfgMode(d.mode);
   }
 
@@ -384,7 +393,7 @@ export default function IdxTradingDeskPanel({
         geminiModel: cfgGeminiModel.trim() || "gemini-helium",
         zaiKey: cfgZaiKey.trim(),
         zaiApiUrl: cfgZaiUrl.trim(),
-        zaiModel: cfgZaiModel.trim() || "qwen/qwen3.8-27b:free",
+        zaiModel: cfgZaiModel.trim() || "openrouter/free",
         mode: cfgMode
       });
       const savedNewKey = Boolean(
@@ -431,7 +440,7 @@ export default function IdxTradingDeskPanel({
         geminiModel: cfgGeminiModel.trim() || "gemini-helium",
         zaiKey: cfgZaiKey.trim(),
         zaiApiUrl: cfgZaiUrl.trim(),
-        zaiModel: cfgZaiModel.trim() || "qwen/qwen3.8-27b:free"
+        zaiModel: cfgZaiModel.trim() || "openrouter/free"
       });
       if (res?.data) {
         setTestResults(res.data);
@@ -1982,8 +1991,8 @@ export default function IdxTradingDeskPanel({
                       setCfgZaiModel("qwen/qwen3-32b");
                     } else if (/^sk-or-/i.test(k)) {
                       setCfgZaiUrl("https://openrouter.ai/api/v1/chat/completions");
-                      if (!/qwen/i.test(cfgZaiModel)) {
-                        setCfgZaiModel("qwen/qwen3.8-27b:free");
+                      if (cfgZaiModel !== "openrouter/free") {
+                        setCfgZaiModel("openrouter/free");
                       }
                     } else if (/^sk-(?!or-)/i.test(k)) {
                       setCfgZaiUrl("https://dashscope-intl.aliyuncs.com/compatible-mode/v1/chat/completions");
@@ -2006,7 +2015,7 @@ export default function IdxTradingDeskPanel({
                   type="text"
                   value={cfgZaiModel}
                   onChange={(e) => setCfgZaiModel(e.target.value)}
-                  placeholder="qwen/qwen3.8-27b:free"
+                  placeholder="openrouter/free"
                 />
                 <div className="td-quick-row mt-1">
                   {ZAI_MODEL_PRESETS.map((pm) => (
@@ -2045,8 +2054,8 @@ export default function IdxTradingDeskPanel({
                     }
                     onClick={() => {
                       setCfgZaiUrl("https://openrouter.ai/api/v1/chat/completions");
-                      if (!cfgZaiModel.includes(":free") && cfgZaiModel !== "openrouter/free") {
-                        setCfgZaiModel("qwen/qwen3.8-27b:free");
+                      if (cfgZaiModel !== "openrouter/free") {
+                        setCfgZaiModel("openrouter/free");
                       }
                     }}
                   >
@@ -2128,19 +2137,31 @@ export default function IdxTradingDeskPanel({
                     </button>
                   )}
               </div>
-              {testResults.results.map((tr, i) => (
-                <div key={tr.provider + "-" + tr.model + "-" + i} className="td-diag-row">
-                  <div>
-                    <strong>
-                      {tr.label || tr.provider} · {shortModelLabel(tr.model)}
-                    </strong>
-                    <div className="muted">{tr.message}</div>
+              {testResults.results.map((tr, i) => {
+                const displayLabel = tr.provider === "zai" ? "Qwen" : tr.label || tr.provider;
+                const rawMsg = String(tr.message || "");
+                const needsOpenRouterFix =
+                  /more credits,\s*or fewer max_tokens|131072|HTTP 402/i.test(rawMsg);
+                const displayMsg = needsOpenRouterFix
+                  ? rawMsg +
+                    (tr.provider === "zai"
+                      ? " — Tip: OpenRouter menagih kredit untuk model Qwen ini (GAS lama meminta 131072 token). Ganti Model ke openrouter/free, atau pakai Groq Free (qwen/qwen3-32b) / Alibaba Intl (qwen3.8-flash)."
+                      : " — Tip: Ganti ke NVIDIA NIM langsung (integrate.api.nvidia.com) atau Groq Free agar bebas kuota kredit OpenRouter.")
+                  : rawMsg;
+                return (
+                  <div key={tr.provider + "-" + tr.model + "-" + i} className="td-diag-row">
+                    <div>
+                      <strong>
+                        {displayLabel} · {shortModelLabel(tr.model)}
+                      </strong>
+                      <div className="muted">{displayMsg}</div>
+                    </div>
+                    <span className={"rule-pill " + (tr.ok ? "rule-profit" : tr.isQuota ? "rule-warn" : "rule-danger")}>
+                      {tr.ok ? "OK · " + tr.latencyMs + "ms" : tr.isQuota ? "QUOTA 429" : "GAGAL"}
+                    </span>
                   </div>
-                  <span className={"rule-pill " + (tr.ok ? "rule-profit" : tr.isQuota ? "rule-warn" : "rule-danger")}>
-                    {tr.ok ? "OK · " + tr.latencyMs + "ms" : tr.isQuota ? "QUOTA 429" : "GAGAL"}
-                  </span>
-                </div>
-              ))}
+                );
+              })}
             </div>
           )}
         </form>

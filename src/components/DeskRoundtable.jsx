@@ -168,7 +168,7 @@ export default function DeskRoundtable({
       deepseek: cfgState?.deepseekModel || "deepseek-chat",
       nvidia: cfgState?.nvidiaModel || "nemotron-3-ultra",
       gemini: cfgState?.geminiModel || "gemini-helium",
-      zai: cfgState?.zaiModel || "qwen/qwen3.8-27b:free"
+      zai: cfgState?.zaiModel || "openrouter/free"
     };
 
     const out = {};
