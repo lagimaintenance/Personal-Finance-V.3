@@ -43,7 +43,7 @@ export function isCreditCardPaymentText(rawText) {
     /\bbca\s*card\b/.test(s) ||
     /\bcredit\s*card\s*(?:bill|payment|pay)\b/.test(s) ||
     /\b(?:pelunasan|bayar|byr|pembayaran|tagihan|autodebet)\s+(?:kartu\s*kredit|cc)\b/.test(s) ||
-    /\bpembayaran\s*[-–]\s*terima\s*kasih\b/.test(s) ||
+    /\bpembayaran\s*[-–]\s*(?:mybca|klikbca|m-bca|mbca|atm|terima\s*kasih)\b/.test(s) ||
     /\bpayment\s*[-–]\s*thank\s*you\b/.test(s) ||
     /\bcc\s*payment\b/.test(s)
   );
@@ -63,7 +63,7 @@ function detectStatementPeriodInfo(text) {
     const mon = BCA_ID_MONTHS[m[1].toUpperCase()];
     const year = parseInt(m[2], 10);
     if (mon && year) {
-      const lastDay = new Date(year, mon, 0).getDate();
+      const lastDay = new Date(Date.UTC(year, mon, 0)).getUTCDate();
       const endMs = new Date(
         `${year}-${String(mon).padStart(2, "0")}-${String(lastDay).padStart(2, "0")}T23:59:59+07:00`
       ).getTime();
@@ -324,9 +324,11 @@ export function parseBcaStatementDetailed(text, accountSettings = null) {
       if (!currentTx) return;
 
       let finalType = currentTx.type;
-      const combinedExtras = [currentTx.headWithoutAmounts, ...currentTx.extra].join(" ");
-      if (/\bDB\b/i.test(combinedExtras)) finalType = 0;
-      else if (/\b(CR|BUNGA|KR\s+OTOMATIS|SETORAN\s+TUNAI)\b/i.test(combinedExtras)) finalType = 1;
+      if (!currentTx.hasExplicitType && currentTx.extra.length > 0) {
+        const extraText = currentTx.extra.join(" ");
+        if (/\bDB\b/i.test(extraText)) finalType = 0;
+        else if (/\b(CR|BUNGA|KR\s+OTOMATIS|SETORAN\s+TUNAI)\b/i.test(extraText)) finalType = 1;
+      }
       if (runningBalance !== null && currentTx.saldo !== null) {
         const diffIfCr = Math.abs(runningBalance + currentTx.amount - currentTx.saldo);
         const diffIfDb = Math.abs(runningBalance - currentTx.amount - currentTx.saldo);
@@ -470,6 +472,7 @@ export function parseBcaStatementDetailed(text, accountSettings = null) {
               month,
               year,
               type: txType,
+              hasExplicitType: hasDbToken || hasExplicitCr,
               amount: mutasiToken.value,
               saldo: saldoToken ? saldoToken.value : null,
               headWithoutAmounts: headNoAmt,

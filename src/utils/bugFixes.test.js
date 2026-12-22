@@ -15,7 +15,7 @@ import {
 import { computeLiveCashState, getTxSourceBadge, isRdnOnlyTx, isInternalRdnWithdrawTx } from "./liveCashEngine.js";
 import { annotateDuplicates, buildMonthlyClosingAudit } from "./deduplicator.js";
 import { computeMonthlyXirrSeries, normalizeStockTransactions, computeNetWealthHistorySeries, buildBehavioralAndAttributionAudit } from "./portfolioAnalytics.js";
-import { parseBcaStatementDetailed } from "./bcaRegexParser.js";
+import { parseBcaStatementDetailed, isCreditCardPaymentText } from "./bcaRegexParser.js";
 import { parseStockbitSoaDeterministic, parseStockbitTaxReportDeterministic, crossCheckTaxReportDividends } from "./stockbitSoaParser.js";
 import { parseBibitSoaDeterministic } from "./bibitSoaParser.js";
 import {
@@ -1461,4 +1461,54 @@ test("batchUpdateTransactions_ and batchDeleteTransactions_ use targeted row-bat
   assert.equal(deleteRowsCalls.length, 1);
   assert.deepEqual(deleteRowsCalls[0], { startRow: 3, count: 2 });
   assert.deepEqual(rows.map((r) => r[0]), [201, 204]);
+});
+
+test("bcaRegexParser detects channel-based CC payments and keeps reconciliation aligned with deduplicator", () => {
+  for (const label of [
+    "PEMBAYARAN - MYBCA",
+    "PEMBAYARAN - KLIKBCA",
+    "PEMBAYARAN - M-BCA",
+    "PEMBAYARAN - MBCA",
+    "PEMBAYARAN - ATM",
+    "PEMBAYARAN - TERIMA KASIH"
+  ]) {
+    assert.equal(isCreditCardPaymentText(label), true, label);
+  }
+  assert.equal(isCreditCardPaymentText("KARTU DEBIT PEMBAYARAN - MYBCA"), false);
+
+  const sample = `
+PERIODE : DESEMBER 2026
+SALDO AWAL : 5,000,000.00
+MUTASI CR  : 0.00 0
+MUTASI DB  : 1,250,000.00 1
+SALDO AKHIR : 3,750,000.00
+TANGGAL   KETERANGAN             MUTASI          SALDO
+18/12     PEMBAYARAN - MYBCA     1,250,000.00 DB 3,750,000.00
+`;
+  const parsed = parseBcaStatementDetailed(sample);
+  assert.equal(parsed.rows.length, 1);
+  assert.equal(parsed.rows[0].is_cc_payment, true);
+  assert.equal(parsed.reconciliation.excludedCcCount, 1);
+  assert.equal(parsed.reconciliation.excludedCcTotal, 1_250_000);
+});
+
+test("parseBcaStatementDetailed keeps explicit header CR even if continuation line mentions DB, while still supporting wrapped DB/CR", () => {
+  const sample = `
+PERIODE : DESEMBER 2026
+TANGGAL   KETERANGAN             MUTASI
+10/12     TRSF E-BANKING CR      1,500,000.00
+PT DB INDONESIA
+11/12     TRSF E-BANKING         200,000.00
+DB
+12/12     TRSF E-BANKING         300,000.00
+CR
+`;
+  const parsed = parseBcaStatementDetailed(sample);
+  assert.equal(parsed.rows.length, 3);
+  assert.equal(parsed.rows[0].type, 1);
+  assert.equal(parsed.rows[0].amount, 1_500_000);
+  assert.equal(parsed.rows[1].type, 0);
+  assert.equal(parsed.rows[1].amount, 200_000);
+  assert.equal(parsed.rows[2].type, 1);
+  assert.equal(parsed.rows[2].amount, 300_000);
 });
