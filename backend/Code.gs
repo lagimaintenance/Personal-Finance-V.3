@@ -2259,13 +2259,20 @@ function buildOpenAiChatSpec_(brainId, providerLabel, apiKey, apiUrl, modelName,
     if (content) fullMessages.push({ role: role, content: content });
   });
 
+  const isOpenAiReasoning =
+    String(apiUrl || "").indexOf("api.openai.com") !== -1 &&
+    /^(?:gpt-5|o1|o3|o4)/i.test(String(modelName || ""));
   const body = {
     model: modelName,
     messages: fullMessages,
-    max_tokens: 2600,
     stream: false
   };
-  if (!/reasoner/i.test(String(modelName || ""))) {
+  if (isOpenAiReasoning) {
+    body.max_completion_tokens = 2600;
+  } else {
+    body.max_tokens = 2600;
+  }
+  if (!/reasoner/i.test(String(modelName || "")) && !isOpenAiReasoning) {
     body.temperature = typeof temperature === "number" ? temperature : 0.4;
   }
 

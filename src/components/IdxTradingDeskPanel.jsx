@@ -101,10 +101,14 @@ const DEEPSEEK_MODEL_PRESETS = [
 ];
 
 const NVIDIA_MODEL_PRESETS = [
-  { id: "nvidia/nemotron-3-ultra-550b-a55b", label: "Nemotron 3 Ultra (NIM)" },
-  { id: "nvidia/nemotron-3-super-120b-a12b", label: "Nemotron 3 Super (NIM)" },
-  { id: "nvidia/llama-3.3-nemotron-super-49b-v1.5", label: "Llama 3.3 Nemotron 49B (NIM)" },
-  { id: "nvidia/nemotron-3-ultra-550b-a55b:free", label: "Nemotron 3 Ultra (OpenRouter)" }
+  { id: "openai/gpt-oss-120b", label: "GPT-OSS 120B (Groq Free)", url: "https://api.groq.com/openai/v1/chat/completions" },
+  { id: "openai/gpt-oss-20b", label: "GPT-OSS 20B (Groq Free)", url: "https://api.groq.com/openai/v1/chat/completions" },
+  { id: "gpt-4o-mini", label: "gpt-4o-mini (GitHub Free / OpenAI)", url: "https://api.openai.com/v1/chat/completions" },
+  { id: "gpt-5.4-nano", label: "gpt-5.4-nano (OpenAI Hemat)", url: "https://api.openai.com/v1/chat/completions" },
+  { id: "nvidia/nemotron-3-ultra-550b-a55b", label: "Nemotron 3 Ultra (NIM)", url: "https://integrate.api.nvidia.com/v1/chat/completions" },
+  { id: "nvidia/nemotron-3-super-120b-a12b", label: "Nemotron 3 Super (NIM)", url: "https://integrate.api.nvidia.com/v1/chat/completions" },
+  { id: "nvidia/llama-3.3-nemotron-super-49b-v1.5", label: "Llama 3.3 Nemotron 49B (NIM)", url: "https://integrate.api.nvidia.com/v1/chat/completions" },
+  { id: "nvidia/nemotron-3-ultra-550b-a55b:free", label: "Nemotron 3 Ultra (OpenRouter)", url: "https://openrouter.ai/api/v1/chat/completions" }
 ];
 
 const ZAI_MODEL_PRESETS = [
@@ -602,12 +606,12 @@ export default function IdxTradingDeskPanel({
       };
 
       // Jalankan semua agen secara paralel (jeda mikro 120ms agar GAS stabil); begitu 2 agen cepat selesai,
-      // beri tenggang 8.5 detik agar Z.ai/Gemini yang lebih lambat sempat masuk. Jika baru <2 agen berhasil,
-      // tunggu rantai fallback Edge Proxy lalu retry 1 gelombang agen non-billing agar minimal 2 AI cross-check.
+      // beri tenggang 4.5 detik untuk agen lambat. Jika baru <2 agen yang berhasil, tunggu & retry 1 gelombang
+      // agen non-billing agar minimal 2 AI ikut saling cross-check.
       const formatFallbackErr = (msg) => {
         const s = String(msg || "Gagal dihubungi.");
         if (/more credits,\s*or fewer max_tokens/i.test(s) && !/worker\/idx-ai-proxy/i.test(s)) {
-          return `${s} (Tip: redeploy worker/idx-ai-proxy.js di Cloudflare agar max_tokens otomatis dibatasi, atau pakai NVIDIA NIM Direct)`;
+          return `${s} (Tip: redeploy worker/idx-ai-proxy.js di Cloudflare atau ganti ke Groq Free / OpenAI)`;
         }
         return s;
       };
@@ -616,9 +620,9 @@ export default function IdxTradingDeskPanel({
         new Promise((resolve) => {
           const targetQuorum = Math.min(opts.quorumMin ?? 2, opts.totalMax ?? brains.length);
           const existingOk = opts.existingOk ?? 0;
-          const GRACE_AFTER_QUORUM_MS = opts.graceMs ?? 8500;
-          const SINGLE_WAIT_MS = opts.singleWaitMs ?? 48000;
-          const HARD_WAIT_MS = opts.hardWaitMs ?? 56000;
+          const GRACE_AFTER_QUORUM_MS = opts.graceMs ?? 4500;
+          const SINGLE_WAIT_MS = opts.singleWaitMs ?? 35000;
+          const HARD_WAIT_MS = opts.hardWaitMs ?? 45000;
           const STAGGER_MS = opts.staggerMs ?? 120;
 
           const waveController = typeof AbortController !== "undefined" ? new AbortController() : null;
@@ -652,7 +656,6 @@ export default function IdxTradingDeskPanel({
                 /* ignore */
               }
             }
-            const graceLabel = `${(GRACE_AFTER_QUORUM_MS / 1000).toFixed(1).replace(/\.0$/, "")}s`;
             const entries = brains.map((brain) => {
               if (map.has(brain)) return map.get(brain);
               return {
@@ -665,7 +668,7 @@ export default function IdxTradingDeskPanel({
                 isBilling: false,
                 error:
                   okCount >= targetQuorum
-                    ? `Lambat (> ${graceLabel} setelah ${targetQuorum} agen siap) — dilewati`
+                    ? "Lambat (> 4.5s setelah 2 agen siap) — dilewati"
                     : "Timeout menunggu respons"
               };
             });
@@ -737,9 +740,9 @@ export default function IdxTradingDeskPanel({
           quorumMin: Math.min(2, brains.length),
           totalMax: brains.length,
           existingOk: 0,
-          graceMs: 8500,
-          singleWaitMs: 48000,
-          hardWaitMs: 56000,
+          graceMs: 4500,
+          singleWaitMs: 35000,
+          hardWaitMs: 45000,
           staggerMs: 120
         });
         const ok1 = wave1.filter((e) => e.ok);
@@ -766,9 +769,9 @@ export default function IdxTradingDeskPanel({
           quorumMin: Math.min(2, brains.length),
           totalMax: brains.length,
           existingOk: ok1.length,
-          graceMs: 7000,
-          singleWaitMs: 45000,
-          hardWaitMs: 50000,
+          graceMs: 3500,
+          singleWaitMs: 25000,
+          hardWaitMs: 28000,
           staggerMs: 150
         });
         wave2.forEach((e) => merged.set(e.brain, e));
@@ -1752,35 +1755,55 @@ export default function IdxTradingDeskPanel({
               </label>
             </div>
 
-            {/* BRAIN 2: NVIDIA */}
+            {/* BRAIN 2: CHATGPT / NVIDIA / GROQ */}
             <div className="td-brain-card">
               <div className="td-brain-head">
-                <strong>2. NVIDIA (NIM / OpenRouter)</strong>
+                <strong>2. ChatGPT / NVIDIA / Groq</strong>
                 <span className={"rule-pill " + (cfgState.nvidiaConfigured ? "rule-profit" : "rule-warn")}>
                   {cfgState.nvidiaConfigured ? "Tersimpan" : "Belum diisi"}
                 </span>
               </div>
               <label className="td-field">
-                <span>NVIDIA / OpenRouter API Key</span>
+                <span>API Key (OpenAI / Groq / NVIDIA)</span>
                 <input
                   type="password"
                   value={cfgNvidiaKey}
-                  onChange={(e) => setCfgNvidiaKey(e.target.value)}
+                  onChange={(e) => {
+                    const val = e.target.value;
+                    setCfgNvidiaKey(val);
+                    const k = val.trim();
+                    if (/^gsk_/i.test(k)) {
+                      setCfgNvidiaUrl("https://api.groq.com/openai/v1/chat/completions");
+                      setCfgNvidiaModel("openai/gpt-oss-120b");
+                    } else if (/^(?:github_pat_|ghp_)/i.test(k)) {
+                      setCfgNvidiaUrl("https://models.inference.ai.azure.com/chat/completions");
+                      setCfgNvidiaModel("gpt-4o-mini");
+                    } else if (/^sk-(?!or-)/i.test(k)) {
+                      setCfgNvidiaUrl("https://api.openai.com/v1/chat/completions");
+                      if (!/^gpt-/i.test(cfgNvidiaModel)) {
+                        setCfgNvidiaModel("gpt-4o-mini");
+                      }
+                    } else if (/^sk-or-/i.test(k)) {
+                      setCfgNvidiaUrl("https://openrouter.ai/api/v1/chat/completions");
+                    } else if (/^nvapi-/i.test(k)) {
+                      setCfgNvidiaUrl("https://integrate.api.nvidia.com/v1/chat/completions");
+                    }
+                  }}
                   placeholder={
                     cfgState.nvidiaConfigured
                       ? "Tersimpan aman (kosongkan jika tidak ganti)"
-                      : "Tempel nvapi-... atau sk-or-v1-..."
+                      : "Tempel sk-... / gsk_... / nvapi-..."
                   }
                   autoComplete="off"
                 />
               </label>
               <div className="td-field">
-                <span>Model NVIDIA</span>
+                <span>Model (GPT / NVIDIA)</span>
                 <input
                   type="text"
                   value={cfgNvidiaModel}
                   onChange={(e) => setCfgNvidiaModel(e.target.value)}
-                  placeholder="nvidia/nemotron-3-ultra-550b-a55b"
+                  placeholder="openai/gpt-oss-120b atau gpt-4o-mini"
                 />
                 <div className="td-quick-row mt-1">
                   {NVIDIA_MODEL_PRESETS.map((pm) => (
@@ -1790,7 +1813,9 @@ export default function IdxTradingDeskPanel({
                       className={"td-ticker-chip" + (cfgNvidiaModel === pm.id ? " is-active" : "")}
                       onClick={() => {
                         setCfgNvidiaModel(pm.id);
-                        if (pm.id.endsWith(":free")) {
+                        if (pm.url) {
+                          setCfgNvidiaUrl(pm.url);
+                        } else if (pm.id.endsWith(":free")) {
                           setCfgNvidiaUrl("https://openrouter.ai/api/v1/chat/completions");
                         } else {
                           setCfgNvidiaUrl("https://integrate.api.nvidia.com/v1/chat/completions");
@@ -1804,14 +1829,57 @@ export default function IdxTradingDeskPanel({
                 </div>
               </div>
               <div className="td-field">
-                <span>Endpoint NVIDIA</span>
+                <span>Endpoint Slot 2</span>
                 <input
                   type="url"
                   value={cfgNvidiaUrl}
                   onChange={(e) => setCfgNvidiaUrl(e.target.value)}
-                  placeholder="https://integrate.api.nvidia.com/v1/chat/completions"
+                  placeholder="https://api.openai.com/v1/chat/completions"
                 />
                 <div className="td-quick-row mt-1">
+                  <button
+                    type="button"
+                    className={
+                      "td-ticker-chip" + (cfgNvidiaUrl.includes("api.groq.com") ? " is-active" : "")
+                    }
+                    onClick={() => {
+                      setCfgNvidiaUrl("https://api.groq.com/openai/v1/chat/completions");
+                      if (!cfgNvidiaModel.startsWith("openai/gpt-oss")) {
+                        setCfgNvidiaModel("openai/gpt-oss-120b");
+                      }
+                    }}
+                  >
+                    Groq Free (GPT-OSS)
+                  </button>
+                  <button
+                    type="button"
+                    className={
+                      "td-ticker-chip" + (cfgNvidiaUrl.includes("api.openai.com") ? " is-active" : "")
+                    }
+                    onClick={() => {
+                      setCfgNvidiaUrl("https://api.openai.com/v1/chat/completions");
+                      if (!cfgNvidiaModel.startsWith("gpt-")) {
+                        setCfgNvidiaModel("gpt-4o-mini");
+                      }
+                    }}
+                  >
+                    OpenAI (ChatGPT)
+                  </button>
+                  <button
+                    type="button"
+                    className={
+                      "td-ticker-chip" +
+                      (cfgNvidiaUrl.includes("models.inference.ai.azure.com") ? " is-active" : "")
+                    }
+                    onClick={() => {
+                      setCfgNvidiaUrl("https://models.inference.ai.azure.com/chat/completions");
+                      if (!cfgNvidiaModel.startsWith("gpt-")) {
+                        setCfgNvidiaModel("gpt-4o-mini");
+                      }
+                    }}
+                  >
+                    GitHub Free
+                  </button>
                   <button
                     type="button"
                     className={
@@ -1820,7 +1888,7 @@ export default function IdxTradingDeskPanel({
                     }
                     onClick={() => setCfgNvidiaUrl("https://integrate.api.nvidia.com/v1/chat/completions")}
                   >
-                    NVIDIA NIM Direct
+                    NVIDIA NIM
                   </button>
                   <button
                     type="button"

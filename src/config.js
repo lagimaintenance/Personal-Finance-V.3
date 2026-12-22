@@ -32,9 +32,19 @@ export const EXTERNAL_AI_PRESETS = {
     model: "nvidia/nemotron-3-ultra-550b-a55b:free"
   },
   groq: {
-    label: "Groq",
+    label: "Groq Free (GPT-OSS)",
     apiUrl: "https://api.groq.com/openai/v1/chat/completions",
     model: "openai/gpt-oss-120b"
+  },
+  openai: {
+    label: "OpenAI (ChatGPT)",
+    apiUrl: "https://api.openai.com/v1/chat/completions",
+    model: "gpt-4o-mini"
+  },
+  github: {
+    label: "GitHub Models Free",
+    apiUrl: "https://models.inference.ai.azure.com/chat/completions",
+    model: "gpt-4o-mini"
   }
 };
 
@@ -44,6 +54,10 @@ export const AI_CHAT_MODEL_OPTIONS = {
     { id: "deepseek-reasoner", label: "deepseek-reasoner (R1)" }
   ],
   nvidia: [
+    { id: "openai/gpt-oss-120b", label: "GPT-OSS 120B (Groq Free)" },
+    { id: "openai/gpt-oss-20b", label: "GPT-OSS 20B (Groq Free)" },
+    { id: "gpt-4o-mini", label: "gpt-4o-mini (GitHub Free / OpenAI)" },
+    { id: "gpt-5.4-nano", label: "gpt-5.4-nano (OpenAI Hemat)" },
     { id: "nvidia/nemotron-3-ultra-550b-a55b", label: "Nemotron 3 Ultra (NIM)" },
     { id: "nvidia/nemotron-3-super-120b-a12b", label: "Nemotron 3 Super (NIM)" },
     { id: "nvidia/llama-3.3-nemotron-super-49b-v1.5", label: "Llama 3.3 Nemotron 49B" },

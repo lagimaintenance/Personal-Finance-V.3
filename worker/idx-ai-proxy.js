@@ -139,7 +139,7 @@ async function callGeminiOne(key, model, prompt, schema, temp, maxTokens = 2600)
     maxOutputTokens: maxTokens,
     responseMimeType: "application/json"
   };
-  if (/^gemini-helium$|^gemini-4-hydrogen$/i.test(model)) genConfig.thinkingConfig = { thinkingLevel: "low" };
+  if (/^gemini-helium$|^gemini-4-hydrogen$/i.test(model)) genConfig.thinkingConfig = { thinkingLevel: "medium" };
   if (schema) genConfig.responseSchema = schema;
   try {
     const res = await fetchTimed(
@@ -149,7 +149,7 @@ async function callGeminiOne(key, model, prompt, schema, temp, maxTokens = 2600)
         headers: { "Content-Type": "application/json", "x-goog-api-key": key },
         body: JSON.stringify({ contents: [{ role: "user", parts: [{ text: prompt }] }], generationConfig: genConfig })
       },
-      16000
+      22000
     );
     const raw = await res.text();
     if (!res.ok) {
@@ -174,7 +174,7 @@ async function callGeminiChain(env, prompt, schema, temp, maxTokens = 2600) {
   const trail = [];
   const t0 = Date.now();
   for (let i = 0; i < models.length; i++) {
-    if (i > 0 && Date.now() - t0 > 24000) break;
+    if (i > 0 && Date.now() - t0 > 28000) break;
     let r = await callGeminiOne(key, models[i], prompt, schema, temp, maxTokens);
     if (r.ok) return r;
     if (r.httpCode === 400 && schema) {
@@ -197,6 +197,17 @@ function parseAffordableTokens(errMsg) {
   return Number.isFinite(n) && n > 0 ? n : null;
 }
 
+function resolveDefaultModelForUrl(url, fallbackModel) {
+  const u = String(url || "").toLowerCase();
+  if (u.includes("api.openai.com") || u.includes("models.inference.ai.azure.com") || u.includes("models.github.ai")) {
+    return "gpt-4o-mini";
+  }
+  if (u.includes("api.groq.com")) {
+    return "openai/gpt-oss-120b";
+  }
+  return fallbackModel;
+}
+
 async function callOpenAiOne(brain, key, url, model, prompt, temp, noJsonMode = false, maxTokens = 2600) {
   const t0 = Date.now();
   const headers = { Authorization: `Bearer ${key}`, "Content-Type": "application/json" };
@@ -204,21 +215,27 @@ async function callOpenAiOne(brain, key, url, model, prompt, temp, noJsonMode = 
     headers["HTTP-Referer"] = "https://personalfinance-2980b.web.app";
     headers["X-Title"] = "Personal Finance IDX Desk";
   }
+  const isOpenAiReasoning =
+    url.includes("api.openai.com") && /^(?:gpt-5|o1|o3|o4)/i.test(String(model || ""));
   const body = {
     model,
     messages: [
       { role: "system", content: "Kamu adalah analis quant saham IDX. Jawab HANYA dengan SATU JSON object valid dalam Bahasa Indonesia tanpa teks tambahan di luar JSON." },
       { role: "user", content: prompt }
     ],
-    max_tokens: maxTokens,
     stream: false
   };
-  if (!/reasoner/i.test(String(model || ""))) {
+  if (isOpenAiReasoning) {
+    body.max_completion_tokens = maxTokens;
+  } else {
+    body.max_tokens = maxTokens;
+  }
+  if (!/reasoner/i.test(String(model || "")) && !isOpenAiReasoning) {
     body.temperature = temp;
     if (!noJsonMode && url.includes("api.deepseek.com")) body.response_format = { type: "json_object" };
   }
   try {
-    const res = await fetchTimed(url, { method: "POST", headers, body: JSON.stringify(body) }, 18000);
+    const res = await fetchTimed(url, { method: "POST", headers, body: JSON.stringify(body) }, 24000);
     const raw = await res.text();
     if (!res.ok) {
       const error = errMsgFrom(raw, res.status);
@@ -234,9 +251,14 @@ async function callOpenAiOne(brain, key, url, model, prompt, temp, noJsonMode = 
 
 async function runBrain(brain, env, prompt, schema, temp, maxTokens = 2600) {
   if (brain === "gemini") return callGeminiChain(env, prompt, schema, temp, maxTokens);
+  const nvidiaUrl = String(env.NVIDIA_API_URL || DEFAULTS.nvidiaUrl).trim();
   const spec = {
     deepseek: [env.DEEPSEEK_API_KEY, env.DEEPSEEK_API_URL || DEFAULTS.deepseekUrl, env.DEEPSEEK_MODEL || DEFAULTS.deepseekModel],
-    nvidia: [env.TD_NVIDIA_API_KEY, env.NVIDIA_API_URL || DEFAULTS.nvidiaUrl, env.NVIDIA_MODEL || DEFAULTS.nvidiaModel],
+    nvidia: [
+      env.TD_NVIDIA_API_KEY,
+      nvidiaUrl,
+      env.NVIDIA_MODEL || resolveDefaultModelForUrl(nvidiaUrl, DEFAULTS.nvidiaModel)
+    ],
     zai: [env.TD_ZAI_API_KEY, env.ZAI_API_URL || DEFAULTS.zaiUrl, env.ZAI_MODEL || DEFAULTS.zaiModel]
   }[brain];
   if (!spec) throw new Error("Brain tidak valid.");

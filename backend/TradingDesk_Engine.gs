@@ -1352,6 +1352,9 @@ function tdCallExternalProvider_(apiKey, apiUrl, model, promptText, temperature)
     headers["X-Title"] = "Personal Finance IDX Desk";
   }
 
+  const isOpenAiReasoning =
+    String(apiUrl || "").indexOf("api.openai.com") !== -1 &&
+    /^(?:gpt-5|o1|o3|o4)/i.test(String(model || ""));
   const body = {
     model: model,
     messages: [
@@ -1361,10 +1364,14 @@ function tdCallExternalProvider_(apiKey, apiUrl, model, promptText, temperature)
       },
       { role: "user", content: promptText }
     ],
-    max_tokens: 2600,
     stream: false
   };
-  if (!/reasoner/i.test(String(model || ""))) {
+  if (isOpenAiReasoning) {
+    body.max_completion_tokens = 2600;
+  } else {
+    body.max_tokens = 2600;
+  }
+  if (!/reasoner/i.test(String(model || "")) && !isOpenAiReasoning) {
     body.temperature = typeof temperature === "number" ? temperature : 0.25;
   }
 
@@ -1437,6 +1444,9 @@ function tdBuildOpenAiFetchRequest_(brain, label, apiKey, apiUrl, model, promptT
     headers["HTTP-Referer"] = "https://personalfinance-2980b.web.app";
     headers["X-Title"] = "Personal Finance IDX Desk";
   }
+  const isOpenAiReasoning =
+    String(apiUrl || "").indexOf("api.openai.com") !== -1 &&
+    /^(?:gpt-5|o1|o3|o4)/i.test(String(model || ""));
   const body = {
     model: model,
     messages: [
@@ -1446,10 +1456,14 @@ function tdBuildOpenAiFetchRequest_(brain, label, apiKey, apiUrl, model, promptT
       },
       { role: "user", content: promptText }
     ],
-    max_tokens: 2600,
     stream: false
   };
-  if (!/reasoner/i.test(String(model || ""))) {
+  if (isOpenAiReasoning) {
+    body.max_completion_tokens = 2600;
+  } else {
+    body.max_tokens = 2600;
+  }
+  if (!/reasoner/i.test(String(model || "")) && !isOpenAiReasoning) {
     body.temperature = typeof temperature === "number" ? temperature : 0.25;
     if (!options.disableJsonMode && String(apiUrl || "").indexOf("api.deepseek.com") !== -1) {
       body.response_format = { type: "json_object" };
