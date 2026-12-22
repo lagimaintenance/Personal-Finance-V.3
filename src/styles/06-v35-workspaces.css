@@ -748,7 +748,6 @@
 
   .mobile-dock-inner {
     grid-template-columns: repeat(4, minmax(0, 1fr)) !important;
-    max-width: 390px !important;
   }
 
   .mobile-utility-backdrop {
@@ -764,7 +763,7 @@
     position: fixed;
     left: 0.85rem;
     right: 0.85rem;
-    bottom: calc(5.05rem + env(safe-area-inset-bottom, 0px));
+    bottom: calc(4.15rem + env(safe-area-inset-bottom, 0px));
     max-width: 400px;
     margin: 0 auto;
     padding: 0.9rem;

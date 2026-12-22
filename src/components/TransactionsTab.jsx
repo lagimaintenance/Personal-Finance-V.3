@@ -1,4 +1,5 @@
 import React, { useMemo, useState, useEffect, useRef } from "react";
+import { createPortal } from "react-dom";
 import { motion } from "motion/react";
 import {
   Plus,
@@ -3119,121 +3120,129 @@ export default function TransactionsTab({
         </>
       )}
 
-      {modalOpen && (
-        <div className="modal-backdrop" onClick={() => setModalOpen(false)}>
-          <div className="modal-card" onClick={(e) => e.stopPropagation()}>
-            <div className="modal-header">
-              <h3>Transaksi Baru</h3>
-              <button className="icon-btn" onClick={() => setModalOpen(false)}>
-                <X size={16} />
-              </button>
-            </div>
-            <form onSubmit={handleAddSubmit} className="stack-form">
-              <div className="form-group">
-                <label htmlFor="newTxDate">Waktu</label>
-                <input
-                  id="newTxDate"
-                  type="datetime-local"
-                  value={newDate}
-                  onChange={(e) => setNewDate(e.target.value)}
-                  required
-                />
+      {modalOpen &&
+        typeof document !== "undefined" &&
+        createPortal(
+          <div className="modal-backdrop" onClick={() => setModalOpen(false)}>
+            <div className="modal-card" onClick={(e) => e.stopPropagation()}>
+              <div className="modal-header">
+                <h3>Transaksi Baru</h3>
+                <button
+                  type="button"
+                  className="icon-btn"
+                  onClick={() => setModalOpen(false)}
+                  aria-label="Tutup"
+                >
+                  <X size={16} />
+                </button>
               </div>
-
-              <div className="grid-1-1">
+              <form onSubmit={handleAddSubmit} className="stack-form">
                 <div className="form-group">
-                  <label htmlFor="newTxType">Tipe</label>
-                  <select
-                    id="newTxType"
-                    className="select-control"
-                    value={newType}
-                    onChange={(e) => setNewType(Number(e.target.value))}
-                  >
-                    <option value={0}>Pengeluaran (−)</option>
-                    <option value={1}>Pemasukan (+)</option>
-                  </select>
-                </div>
-
-                <div className="form-group">
-                  <label htmlFor="newTxCategory">Kategori</label>
-                  <select
-                    id="newTxCategory"
-                    className="select-control"
-                    value={newCat}
-                    onChange={(e) => setNewCat(Number(e.target.value))}
-                  >
-                    {selectableCategories.map((c) => (
-                      <option key={c._id} value={c._id}>
-                        {c.NAME}
-                      </option>
-                    ))}
-                  </select>
-                </div>
-              </div>
-
-              <div className="form-group">
-                <label htmlFor="newTxDesc">Deskripsi</label>
-                <input
-                  id="newTxDesc"
-                  type="text"
-                  value={newDesc}
-                  onChange={(e) => setNewDesc(e.target.value)}
-                  placeholder="Contoh: Makan siang"
-                  required
-                />
-              </div>
-
-              <div className="grid-1-1">
-                <div className="form-group">
-                  <label htmlFor="newTxAmount">Nominal (Rp)</label>
-                  <FormattedAmountInput
-                    id="newTxAmount"
-                    allowEmpty
-                    className="num-cell text-right"
-                    value={newAmount}
-                    onValueChange={(val) => setNewAmount(val)}
-                    placeholder="45.000"
+                  <label htmlFor="newTxDate">Waktu</label>
+                  <input
+                    id="newTxDate"
+                    type="datetime-local"
+                    value={newDate}
+                    onChange={(e) => setNewDate(e.target.value)}
                     required
                   />
                 </div>
 
+                <div className="grid-1-1">
+                  <div className="form-group">
+                    <label htmlFor="newTxType">Tipe</label>
+                    <select
+                      id="newTxType"
+                      className="select-control"
+                      value={newType}
+                      onChange={(e) => setNewType(Number(e.target.value))}
+                    >
+                      <option value={0}>Pengeluaran (−)</option>
+                      <option value={1}>Pemasukan (+)</option>
+                    </select>
+                  </div>
+
+                  <div className="form-group">
+                    <label htmlFor="newTxCategory">Kategori</label>
+                    <select
+                      id="newTxCategory"
+                      className="select-control"
+                      value={newCat}
+                      onChange={(e) => setNewCat(Number(e.target.value))}
+                    >
+                      {selectableCategories.map((c) => (
+                        <option key={c._id} value={c._id}>
+                          {c.NAME}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                </div>
+
                 <div className="form-group">
-                  <label htmlFor="newTxSource">Rekening / Sumber</label>
+                  <label htmlFor="newTxDesc">Deskripsi</label>
+                  <input
+                    id="newTxDesc"
+                    type="text"
+                    value={newDesc}
+                    onChange={(e) => setNewDesc(e.target.value)}
+                    placeholder="Contoh: Makan siang"
+                    required
+                  />
+                </div>
+
+                <div className="grid-1-1">
+                  <div className="form-group">
+                    <label htmlFor="newTxAmount">Nominal (Rp)</label>
+                    <FormattedAmountInput
+                      id="newTxAmount"
+                      allowEmpty
+                      className="num-cell text-right"
+                      value={newAmount}
+                      onValueChange={(val) => setNewAmount(val)}
+                      placeholder="45.000"
+                      required
+                    />
+                  </div>
+
+                  <div className="form-group">
+                    <label htmlFor="newTxSource">Rekening / Sumber</label>
+                    <select
+                      id="newTxSource"
+                      className="select-control"
+                      value={newSource}
+                      onChange={(e) => setNewSource(e.target.value)}
+                    >
+                      <option value="BCA / Manual">RK (Rekening BCA)</option>
+                      <option value="Kartu Kredit (CC)">CC (Kartu Kredit BCA)</option>
+                      <option value="Tunai / Cash">Tunai / Dompet</option>
+                    </select>
+                  </div>
+                </div>
+                <div className="form-group">
+                  <label htmlFor="newTxAlloc">Peruntukan</label>
                   <select
-                    id="newTxSource"
+                    id="newTxAlloc"
                     className="select-control"
-                    value={newSource}
-                    onChange={(e) => setNewSource(e.target.value)}
+                    value={newAllocation}
+                    onChange={(e) => setNewAllocation(e.target.value)}
                   >
-                    <option value="BCA / Manual">RK (Rekening BCA)</option>
-                    <option value="Kartu Kredit (CC)">CC (Kartu Kredit BCA)</option>
-                    <option value="Tunai / Cash">Tunai / Dompet</option>
+                    {ALLOCATION_OPTIONS.map((opt) => (
+                      <option key={opt.code} value={opt.code}>
+                        {opt.label}
+                      </option>
+                    ))}
                   </select>
                 </div>
-              </div>
-              <div className="form-group">
-                <label htmlFor="newTxAlloc">Peruntukan</label>
-                <select
-                  id="newTxAlloc"
-                  className="select-control"
-                  value={newAllocation}
-                  onChange={(e) => setNewAllocation(e.target.value)}
-                >
-                  {ALLOCATION_OPTIONS.map((opt) => (
-                    <option key={opt.code} value={opt.code}>
-                      {opt.label}
-                    </option>
-                  ))}
-                </select>
-              </div>
 
-              <button type="submit" disabled={adding} className="btn btn-primary btn-full">
-                {adding ? "Menyimpan..." : "Simpan"}
-              </button>
-            </form>
-          </div>
-        </div>
-      )}
+                <button type="submit" disabled={adding} className="btn btn-primary btn-full">
+                  {adding ? "Menyimpan..." : "Simpan"}
+                </button>
+              </form>
+            </div>
+          </div>,
+          document.body
+        )}
     </section>
   );
 }
