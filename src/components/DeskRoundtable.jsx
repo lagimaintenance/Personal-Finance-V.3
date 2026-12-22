@@ -11,7 +11,7 @@ import {
 
 const SEAT_DEFS = [
   { id: "deepseek", code: "DS", label: "DeepSeek", shortLabel: "DeepSeek", accent: "#14b8a6" },
-  { id: "zai", code: "ZA", label: "Z.ai GLM", shortLabel: "Z.ai", accent: "#a78bfa" },
+  { id: "zai", code: "QW", label: "Qwen", shortLabel: "Qwen", accent: "#a78bfa" },
   { id: "nvidia", code: "NV", label: "NVIDIA", shortLabel: "NVIDIA", accent: "#22c55e" },
   { id: "gemini", code: "GM", label: "Gemini", shortLabel: "Gemini", accent: "#38bdf8" },
   { id: "user", code: "KAMU", label: "Kamu", shortLabel: "Kamu", accent: "#f59e0b" }
@@ -168,7 +168,7 @@ export default function DeskRoundtable({
       deepseek: cfgState?.deepseekModel || "deepseek-chat",
       nvidia: cfgState?.nvidiaModel || "nemotron-3-ultra",
       gemini: cfgState?.geminiModel || "gemini-helium",
-      zai: cfgState?.zaiModel || "z-ai/glm-5.3:free"
+      zai: cfgState?.zaiModel || "qwen/qwen3.8-27b:free"
     };
 
     const out = {};
@@ -430,7 +430,7 @@ export default function DeskRoundtable({
             } ${!za.configured ? "is-off" : ""}`}
             role="button"
             tabIndex={0}
-            aria-label={`Meja Z.ai GLM: ${za.status}`}
+            aria-label={`Meja Qwen: ${za.status}`}
             onClick={() => handleSelectSeat("zai")}
             onKeyDown={(e) => {
               if (e.key === "Enter" || e.key === " ") {
@@ -635,8 +635,8 @@ export default function DeskRoundtable({
           <PersonBadgeSvg
             x={196}
             y={30}
-            code="ZA"
-            label="Z.ai GLM"
+            code="QW"
+            label="Qwen"
             status={za.status}
             tone={za.tone}
             selected={selectedSeat === "zai"}

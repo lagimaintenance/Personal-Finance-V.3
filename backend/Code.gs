@@ -2606,7 +2606,7 @@ function callTriBrainDebateChat_(cfg, payload, systemPrompt, messagesIn, tempera
     specs.push(
       buildOpenAiChatSpec_(
         "zai",
-        "Z.ai",
+        "Qwen",
         zaiKey,
         zaiUrl,
         zaiModel,
@@ -2616,14 +2616,14 @@ function callTriBrainDebateChat_(cfg, payload, systemPrompt, messagesIn, tempera
       )
     );
   } else {
-    statuses.push({ brain: "zai", label: "Z.ai", role: brainRoles.zai, model: zaiModel, ok: false, skipped: true, error: "API Key belum diisi." });
+    statuses.push({ brain: "zai", label: "Qwen", role: brainRoles.zai, model: zaiModel, ok: false, skipped: true, error: "API Key belum diisi." });
   }
 
   if (!specs.length) {
     return {
       status: "error",
       code: "AI_NOT_CONFIGURED",
-      message: "Minimal 1 API Key (DeepSeek / NVIDIA / Gemini / Z.ai) harus diatur dulu di ikon gear."
+      message: "Minimal 1 API Key (DeepSeek / NVIDIA / Gemini / Qwen) harus diatur dulu di ikon gear."
     };
   }
 
@@ -2663,7 +2663,7 @@ function callTriBrainDebateChat_(cfg, payload, systemPrompt, messagesIn, tempera
       }
     }
 
-    // Quick 1-step OpenRouter :free fallback if Z.ai hit temporary upstream 429/404/503
+    // Quick 1-step OpenRouter :free fallback if Qwen slot hit temporary upstream 429/404/503
     if (
       !parsedOut.ok &&
       specs[i].brain === "zai" &&
@@ -2672,7 +2672,7 @@ function callTriBrainDebateChat_(cfg, payload, systemPrompt, messagesIn, tempera
       (parsedOut.isQuota || parsedOut.httpCode === 404 || parsedOut.httpCode === 503) &&
       Date.now() - tStart < 14000
     ) {
-      const zFbSpec = buildOpenAiChatSpec_("zai", "Z.ai", zaiKey, zaiUrl, "openrouter/free", round1SysFor("zai"), messagesIn, temperature);
+      const zFbSpec = buildOpenAiChatSpec_("zai", "Qwen", zaiKey, zaiUrl, "openrouter/free", round1SysFor("zai"), messagesIn, temperature);
       const zFbT0 = Date.now();
       const zFbRes = UrlFetchApp.fetch(zFbSpec.request.url, zFbSpec.request);
       const zFbOut = parseChatSpecResponse_(zFbSpec, zFbRes, zFbT0);
@@ -2902,14 +2902,14 @@ function callExternalAiChat_(payload) {
         return {
           status: "error",
           code: "AI_NOT_CONFIGURED",
-          message: "API Key OpenRouter (Z.ai) belum diatur. Klik ikon gear di header chat AI untuk memasukkan key."
+          message: "API Key Qwen / OpenRouter belum diatur. Klik ikon gear di header chat AI untuk memasukkan key."
         };
       }
       const zOut = callOpenAiCompatibleChat_(
-        "Z.ai",
+        "Qwen",
         cfg.zaiKey,
         cfg.zaiApiUrl || "https://openrouter.ai/api/v1/chat/completions",
-        p.model || cfg.zaiModel || "z-ai/glm-5.3:free",
+        p.model || cfg.zaiModel || "qwen/qwen3.8-27b:free",
         systemPrompt,
         messagesIn,
         temperature
@@ -2919,10 +2919,10 @@ function callExternalAiChat_(payload) {
         zOut.status === "error" &&
         zOut.code === "AI_QUOTA_EXCEEDED" &&
         String(cfg.zaiApiUrl || "https://openrouter.ai/api/v1/chat/completions").indexOf("openrouter.ai") !== -1 &&
-        (p.model || cfg.zaiModel || "z-ai/glm-5.3:free") !== "openrouter/free"
+        (p.model || cfg.zaiModel || "qwen/qwen3.8-27b:free") !== "openrouter/free"
       ) {
         return callOpenAiCompatibleChat_(
-          "Z.ai",
+          "Qwen",
           cfg.zaiKey,
           cfg.zaiApiUrl || "https://openrouter.ai/api/v1/chat/completions",
           "openrouter/free",

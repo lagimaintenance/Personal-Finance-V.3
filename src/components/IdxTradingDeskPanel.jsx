@@ -44,7 +44,7 @@ import { buildHumanDeskSummary } from "../utils/deskSummary";
 const MODE_OPTIONS = [
   {
     value: "quad",
-    label: "Quad-Brain Cross-Check (DeepSeek + NVIDIA + Gemini + Z.ai)"
+    label: "Quad-Brain Cross-Check (DeepSeek + NVIDIA + Gemini + Qwen)"
   },
   {
     value: "triple",
@@ -108,11 +108,11 @@ const NVIDIA_MODEL_PRESETS = [
 ];
 
 const ZAI_MODEL_PRESETS = [
-  { id: "openai/gpt-oss-120b", label: "GPT-OSS 120B (Groq Free)", url: "https://api.groq.com/openai/v1/chat/completions" },
-  { id: "openai/gpt-oss-20b", label: "GPT-OSS 20B (Groq Free)", url: "https://api.groq.com/openai/v1/chat/completions" },
-  { id: "gpt-4o-mini", label: "gpt-4o-mini (GitHub Free / OpenAI)", url: "https://api.openai.com/v1/chat/completions" },
-  { id: "gpt-5.4-nano", label: "gpt-5.4-nano (OpenAI Hemat)", url: "https://api.openai.com/v1/chat/completions" },
-  { id: "z-ai/glm-5.3:free", label: "z-ai/glm-5.3:free", url: "https://openrouter.ai/api/v1/chat/completions" },
+  { id: "qwen/qwen3.8-27b:free", label: "Qwen 3.8 27B (OpenRouter Free)", url: "https://openrouter.ai/api/v1/chat/completions" },
+  { id: "qwen/qwen3.6-plus:free", label: "Qwen 3.6 Plus (OpenRouter Free)", url: "https://openrouter.ai/api/v1/chat/completions" },
+  { id: "qwen/qwen3-32b", label: "Qwen 3 32B (Groq Free)", url: "https://api.groq.com/openai/v1/chat/completions" },
+  { id: "qwen3.8-flash", label: "Qwen 3.8 Flash (Alibaba Intl)", url: "https://dashscope-intl.aliyuncs.com/compatible-mode/v1/chat/completions" },
+  { id: "qwen3.7-plus", label: "Qwen 3.7 Plus (Alibaba Intl)", url: "https://dashscope-intl.aliyuncs.com/compatible-mode/v1/chat/completions" },
   { id: "openrouter/free", label: "openrouter/free (Auto Fallback)", url: "https://openrouter.ai/api/v1/chat/completions" }
 ];
 
@@ -229,7 +229,7 @@ export default function IdxTradingDeskPanel({
   const [runAnalysisMode, setRunAnalysisMode] = useState("new_trade");
   const [savingJournal, setSavingJournal] = useState(false);
 
-  // Quad-Brain API Config Drawer (DeepSeek + NVIDIA + Gemini + Z.ai)
+  // Quad-Brain API Config Drawer (DeepSeek + NVIDIA + Gemini + Qwen)
   const [cfgOpen, setCfgOpen] = useState(false);
   const [cfgState, setCfgState] = useState({
     configured: null,
@@ -246,7 +246,7 @@ export default function IdxTradingDeskPanel({
     nvidiaApiUrl: "https://integrate.api.nvidia.com/v1/chat/completions",
     nvidiaModel: "nvidia/nemotron-3-ultra-550b-a55b",
     zaiApiUrl: "https://openrouter.ai/api/v1/chat/completions",
-    zaiModel: "z-ai/glm-5.3:free",
+    zaiModel: "qwen/qwen3.8-27b:free",
     externalApiUrl: "https://openrouter.ai/api/v1/chat/completions",
     externalModel: "nvidia/nemotron-3-ultra-550b-a55b:free",
     externalFallbackModel: "",
@@ -262,7 +262,7 @@ export default function IdxTradingDeskPanel({
   const [cfgGeminiModel, setCfgGeminiModel] = useState("gemini-helium");
   const [cfgZaiKey, setCfgZaiKey] = useState("");
   const [cfgZaiUrl, setCfgZaiUrl] = useState("https://openrouter.ai/api/v1/chat/completions");
-  const [cfgZaiModel, setCfgZaiModel] = useState("z-ai/glm-5.3:free");
+  const [cfgZaiModel, setCfgZaiModel] = useState("qwen/qwen3.8-27b:free");
   const [cfgMode, setCfgMode] = useState("quad");
   const [savingCfg, setSavingCfg] = useState(false);
   const [testingModels, setTestingModels] = useState(false);
@@ -384,7 +384,7 @@ export default function IdxTradingDeskPanel({
         geminiModel: cfgGeminiModel.trim() || "gemini-helium",
         zaiKey: cfgZaiKey.trim(),
         zaiApiUrl: cfgZaiUrl.trim(),
-        zaiModel: cfgZaiModel.trim() || "z-ai/glm-5.3:free",
+        zaiModel: cfgZaiModel.trim() || "qwen/qwen3.8-27b:free",
         mode: cfgMode
       });
       const savedNewKey = Boolean(
@@ -431,7 +431,7 @@ export default function IdxTradingDeskPanel({
         geminiModel: cfgGeminiModel.trim() || "gemini-helium",
         zaiKey: cfgZaiKey.trim(),
         zaiApiUrl: cfgZaiUrl.trim(),
-        zaiModel: cfgZaiModel.trim() || "z-ai/glm-5.3:free"
+        zaiModel: cfgZaiModel.trim() || "qwen/qwen3.8-27b:free"
       });
       if (res?.data) {
         setTestResults(res.data);
@@ -616,7 +616,7 @@ export default function IdxTradingDeskPanel({
       };
 
       const BRAIN_ORDER = ["gemini", "deepseek", "nvidia", "zai"];
-      const BRAIN_LABELS = { gemini: "Gemini", deepseek: "DeepSeek", nvidia: "NVIDIA", zai: "Z.ai" };
+      const BRAIN_LABELS = { gemini: "Gemini", deepseek: "DeepSeek", nvidia: "NVIDIA", zai: "Qwen" };
       const isTransientDeskErr = (err) => {
         const txt = String(err?.message || "");
         if (/API Key|GEMINI_API_KEY|Belum ada API Key/i.test(txt)) return false;
@@ -1669,7 +1669,7 @@ export default function IdxTradingDeskPanel({
             type="button"
             className={"btn btn-ghost btn-sm" + (cfgOpen ? " td-btn-active" : "")}
             onClick={() => setCfgOpen((v) => !v)}
-            title="Atur Quad-Brain (DeepSeek + NVIDIA + Gemini + Z.ai) & Auto-Fallback"
+            title="Atur Quad-Brain (DeepSeek + NVIDIA + Gemini + Qwen) & Auto-Fallback"
           >
             <Settings size={14} />
             <span>Model &amp; API</span>
@@ -1681,7 +1681,7 @@ export default function IdxTradingDeskPanel({
       {cfgOpen && (
         <form onSubmit={handleSaveConfig} className="td-subbox">
           <div className="card-header">
-            <h3>Pengaturan Quad-Brain (DeepSeek + NVIDIA + Gemini + ChatGPT/Z.ai)</h3>
+            <h3>Pengaturan Quad-Brain (DeepSeek + NVIDIA + Gemini + Qwen)</h3>
             <div className="btn-row">
               <span
                 className={
@@ -1727,7 +1727,7 @@ export default function IdxTradingDeskPanel({
                   "rule-pill " + (cfgState.zaiConfigured ? "rule-profit" : "rule-warn")
                 }
               >
-                ChatGPT/Z.ai: {cfgState.zaiConfigured ? "Aktif" : "Kosong"}
+                Qwen: {cfgState.zaiConfigured ? "Aktif" : "Kosong"}
               </span>
             </div>
           </div>
@@ -1956,20 +1956,20 @@ export default function IdxTradingDeskPanel({
               </div>
               <div className="muted" style={{ fontSize: "0.71rem", lineHeight: 1.45 }}>
                 Jika Gemini out of quota (429), desk &amp; audit otomatis jalan terus dengan{" "}
-                <strong>DeepSeek + NVIDIA + ChatGPT/Z.ai</strong>.
+                <strong>DeepSeek + NVIDIA + Qwen</strong>.
               </div>
             </div>
 
-            {/* BRAIN 4: CHATGPT / Z.AI (SLOT 4) */}
+            {/* BRAIN 4: QWEN (OPENROUTER / GROQ / ALIBABA) */}
             <div className="td-brain-card">
               <div className="td-brain-head">
-                <strong>4. ChatGPT / Z.ai (Slot 4)</strong>
+                <strong>4. Qwen (OpenRouter / Groq / Alibaba)</strong>
                 <span className={"rule-pill " + (cfgState.zaiConfigured ? "rule-profit" : "rule-warn")}>
                   {cfgState.zaiConfigured ? "Tersimpan" : "Belum diisi"}
                 </span>
               </div>
               <label className="td-field">
-                <span>TD_ZAI_API_KEY (Groq / OpenAI / GitHub / OR)</span>
+                <span>TD_ZAI_API_KEY (Qwen / OpenRouter / Groq / DashScope)</span>
                 <input
                   type="password"
                   value={cfgZaiKey}
@@ -1979,34 +1979,34 @@ export default function IdxTradingDeskPanel({
                     const k = val.trim();
                     if (/^gsk_/i.test(k)) {
                       setCfgZaiUrl("https://api.groq.com/openai/v1/chat/completions");
-                      setCfgZaiModel("openai/gpt-oss-120b");
-                    } else if (/^(?:github_pat_|ghp_)/i.test(k)) {
-                      setCfgZaiUrl("https://models.inference.ai.azure.com/chat/completions");
-                      setCfgZaiModel("gpt-4o-mini");
-                    } else if (/^sk-(?!or-)/i.test(k)) {
-                      setCfgZaiUrl("https://api.openai.com/v1/chat/completions");
-                      if (!/^gpt-/i.test(cfgZaiModel)) {
-                        setCfgZaiModel("gpt-4o-mini");
-                      }
+                      setCfgZaiModel("qwen/qwen3-32b");
                     } else if (/^sk-or-/i.test(k)) {
                       setCfgZaiUrl("https://openrouter.ai/api/v1/chat/completions");
+                      if (!/qwen/i.test(cfgZaiModel)) {
+                        setCfgZaiModel("qwen/qwen3.8-27b:free");
+                      }
+                    } else if (/^sk-(?!or-)/i.test(k)) {
+                      setCfgZaiUrl("https://dashscope-intl.aliyuncs.com/compatible-mode/v1/chat/completions");
+                      if (!/^qwen\d/i.test(cfgZaiModel)) {
+                        setCfgZaiModel("qwen3.8-flash");
+                      }
                     }
                   }}
                   placeholder={
                     cfgState.zaiConfigured
                       ? "Tersimpan aman (kosongkan jika tidak ganti)"
-                      : "Tempel gsk_... / sk-... / github_pat_..."
+                      : "Tempel sk-or-v1-... / gsk_... / sk-..."
                   }
                   autoComplete="off"
                 />
               </label>
               <div className="td-field">
-                <span>Model (GPT / Z.ai)</span>
+                <span>Model Qwen</span>
                 <input
                   type="text"
                   value={cfgZaiModel}
                   onChange={(e) => setCfgZaiModel(e.target.value)}
-                  placeholder="openai/gpt-oss-120b atau gpt-4o-mini"
+                  placeholder="qwen/qwen3.8-27b:free"
                 />
                 <div className="td-quick-row mt-1">
                   {ZAI_MODEL_PRESETS.map((pm) => (
@@ -2030,14 +2030,28 @@ export default function IdxTradingDeskPanel({
                 </div>
               </div>
               <div className="td-field">
-                <span>Endpoint URL</span>
+                <span>Endpoint Qwen</span>
                 <input
                   type="url"
                   value={cfgZaiUrl}
                   onChange={(e) => setCfgZaiUrl(e.target.value)}
-                  placeholder="https://api.openai.com/v1/chat/completions"
+                  placeholder="https://openrouter.ai/api/v1/chat/completions"
                 />
                 <div className="td-quick-row mt-1">
+                  <button
+                    type="button"
+                    className={
+                      "td-ticker-chip" + (cfgZaiUrl.includes("openrouter.ai") ? " is-active" : "")
+                    }
+                    onClick={() => {
+                      setCfgZaiUrl("https://openrouter.ai/api/v1/chat/completions");
+                      if (!cfgZaiModel.includes(":free") && cfgZaiModel !== "openrouter/free") {
+                        setCfgZaiModel("qwen/qwen3.8-27b:free");
+                      }
+                    }}
+                  >
+                    OpenRouter Free
+                  </button>
                   <button
                     type="button"
                     className={
@@ -2045,55 +2059,29 @@ export default function IdxTradingDeskPanel({
                     }
                     onClick={() => {
                       setCfgZaiUrl("https://api.groq.com/openai/v1/chat/completions");
-                      if (!cfgZaiModel.startsWith("openai/gpt-oss")) {
-                        setCfgZaiModel("openai/gpt-oss-120b");
-                      }
+                      setCfgZaiModel("qwen/qwen3-32b");
                     }}
                   >
-                    Groq Free (GPT-OSS)
+                    Groq Free (Qwen 3)
                   </button>
                   <button
                     type="button"
                     className={
-                      "td-ticker-chip" + (cfgZaiUrl.includes("api.openai.com") ? " is-active" : "")
+                      "td-ticker-chip" + (cfgZaiUrl.includes("aliyuncs.com") ? " is-active" : "")
                     }
                     onClick={() => {
-                      setCfgZaiUrl("https://api.openai.com/v1/chat/completions");
-                      if (!cfgZaiModel.startsWith("gpt-")) {
-                        setCfgZaiModel("gpt-4o-mini");
+                      setCfgZaiUrl("https://dashscope-intl.aliyuncs.com/compatible-mode/v1/chat/completions");
+                      if (!/^qwen\d/i.test(cfgZaiModel)) {
+                        setCfgZaiModel("qwen3.8-flash");
                       }
                     }}
                   >
-                    OpenAI (ChatGPT)
-                  </button>
-                  <button
-                    type="button"
-                    className={
-                      "td-ticker-chip" +
-                      (cfgZaiUrl.includes("models.inference.ai.azure.com") ? " is-active" : "")
-                    }
-                    onClick={() => {
-                      setCfgZaiUrl("https://models.inference.ai.azure.com/chat/completions");
-                      if (!cfgZaiModel.startsWith("gpt-")) {
-                        setCfgZaiModel("gpt-4o-mini");
-                      }
-                    }}
-                  >
-                    GitHub Free
-                  </button>
-                  <button
-                    type="button"
-                    className={
-                      "td-ticker-chip" + (cfgZaiUrl.includes("openrouter.ai") ? " is-active" : "")
-                    }
-                    onClick={() => setCfgZaiUrl("https://openrouter.ai/api/v1/chat/completions")}
-                  >
-                    OpenRouter
+                    Alibaba Intl (DashScope)
                   </button>
                 </div>
               </div>
               <div className="muted" style={{ fontSize: "0.71rem", lineHeight: 1.45 }}>
-                Jika memakai OpenRouter, otomatis fallback ke <strong>openrouter/free</strong> bila pool Z.ai rate-limit (429).
+                Jika memakai OpenRouter, otomatis fallback ke <strong>openrouter/free</strong> bila pool Qwen rate-limit (429).
               </div>
             </div>
           </div>
@@ -2108,7 +2096,7 @@ export default function IdxTradingDeskPanel({
               className="btn btn-ghost btn-sm"
               onClick={handleTestModels}
               disabled={testingModels}
-              title="Uji koneksi DeepSeek, NVIDIA, Gemini, dan Z.ai sekaligus"
+              title="Uji koneksi DeepSeek, NVIDIA, Gemini, dan Qwen sekaligus"
             >
               <RefreshCw size={14} className={testingModels ? "spin" : ""} />
               <span>{testingModels ? "Menguji 4 AI..." : "Tes Koneksi 4 AI"}</span>

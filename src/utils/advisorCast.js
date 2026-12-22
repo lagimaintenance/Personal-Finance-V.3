@@ -30,8 +30,8 @@ export const ADVISOR_CAST_META = {
   },
   zai: {
     id: "zai",
-    code: "ZA",
-    name: "Z.ai",
+    code: "QW",
+    name: "Qwen",
     role: "Coach & Redaktur Bahasa",
     accent: "#a78bfa",
     bgTint: "rgba(167, 139, 250, 0.14)"
@@ -74,7 +74,16 @@ export function inferAdvisorIdFromTag(engineTag, fallback = "deepseek") {
   if (s.includes("deepseek")) return "deepseek";
   if (s.includes("nvidia") || s.includes("nemotron")) return "nvidia";
   if (s.includes("gemini")) return "gemini";
-  if (s.includes("z.ai") || s.includes("zai") || s.includes("glm") || s.includes("openrouter")) return "zai";
+  if (
+    s.includes("qwen") ||
+    s.includes("dashscope") ||
+    s.includes("z.ai") ||
+    s.includes("zai") ||
+    s.includes("glm") ||
+    s.includes("openrouter")
+  ) {
+    return "zai";
+  }
   return fallback;
 }
 

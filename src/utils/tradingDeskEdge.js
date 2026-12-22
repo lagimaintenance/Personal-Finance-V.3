@@ -4,7 +4,7 @@ const BRAIN_LABELS = {
   gemini: "Gemini",
   deepseek: "DeepSeek",
   nvidia: "NVIDIA",
-  zai: "Z.ai"
+  zai: "Qwen"
 };
 
 const BRAIN_CODES = {

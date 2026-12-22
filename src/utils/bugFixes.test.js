@@ -1273,14 +1273,15 @@ test("v3.9 AdvisorCast resolves Rifqi vs Laura owner variant and AI speaker tags
   assert.equal(resolveOwnerVariant(null, "https://script.google.com/macros/s/AKfycbyiF7q5xhn0UyPSAvhhxjKen11PBJE9r2nDBJZq09wfVP5X1w9oK-l1GP14qLEBOuaF/exec"), "rifqi");
   assert.equal(getOwnerFirstName({ owner_name: "Laura Vida Renata" }), "Laura");
   assert.equal(getOwnerFirstName({ owner_name: "" }), "Kamu");
-  assert.equal(inferAdvisorIdFromTag("Panel 4 AI (DeepSeek + NVIDIA + Gemini + Z.ai)"), "council");
+  assert.equal(inferAdvisorIdFromTag("Panel 4 AI (DeepSeek + NVIDIA + Gemini + Qwen)"), "council");
   assert.equal(inferAdvisorIdFromTag("DeepSeek · deepseek-chat"), "deepseek");
   assert.equal(inferAdvisorIdFromTag("NVIDIA · nemotron"), "nvidia");
   assert.equal(inferAdvisorIdFromTag("Gemini · gemini-helium"), "gemini");
+  assert.equal(inferAdvisorIdFromTag("Qwen · qwen3.8-flash"), "zai");
   assert.equal(inferAdvisorIdFromTag("Z.ai · glm-5.3"), "zai");
   assert.equal(resolveAiMessageSpeakerId({ role: "ai", provider: "system", engineTag: "AI Wealth Advisor" }), "system");
   assert.equal(resolveAiMessageSpeakerId({ role: "ai", provider: "nvidia", engineTag: "NVIDIA (Demo) · Simulasi Lokal (0 API)" }), "nvidia");
-  assert.equal(resolveAiMessageSpeakerId({ role: "ai", provider: "zai", engineTag: "Z.ai · openrouter/free" }), "zai");
+  assert.equal(resolveAiMessageSpeakerId({ role: "ai", provider: "zai", engineTag: "Qwen · openrouter/free" }), "zai");
   assert.equal(resolveAiMessageSpeakerId({ role: "ai", provider: "council", engineTag: "DeepSeek + NVIDIA" }), "council");
   assert.equal(resolveAiMessageSpeakerId({ role: "ai", council: { agents: [] }, engineTag: "Custom" }), "council");
   assert.equal(resolveAiMessageSpeakerId({ role: "ai", engineTag: "Gemini · gemini-helium" }), "gemini");

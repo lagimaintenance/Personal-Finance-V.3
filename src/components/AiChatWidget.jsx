@@ -936,7 +936,7 @@ export default function AiChatWidget({
             : "Key belum diisi"
           : engine === "zai"
             ? aiConfig?.zaiConfigured
-              ? aiConfig.zaiModel || "z-ai/glm-5.3:free"
+              ? aiConfig.zaiModel || "qwen/qwen3.8-27b:free"
               : "Key belum diisi"
             : aiConfig?.geminiConfigured
               ? aiConfig.geminiModel || "gemini-helium"
@@ -979,7 +979,7 @@ export default function AiChatWidget({
                 type="button"
                 className={`icon-btn ${settingsOpen ? "icon-btn-active" : ""}`}
                 onClick={handleToggleSettings}
-                title="Pengaturan Quad-Brain AI (DeepSeek / NVIDIA / Gemini / Z.ai)"
+                title="Pengaturan Quad-Brain AI (DeepSeek / NVIDIA / Gemini / Qwen)"
                 aria-label="Pengaturan Model AI"
               >
                 <Settings size={16} />
@@ -1051,16 +1051,16 @@ export default function AiChatWidget({
                 type="button"
                 className={`ai-eng-btn ${engine === "zai" ? "active" : ""}`}
                 onClick={() => handleSelectEngine("zai")}
-                title={`Pakai Z.ai via OpenRouter (${aiConfig?.zaiModel || "z-ai/glm-5.3:free"})`}
+                title={`Pakai Qwen (${aiConfig?.zaiModel || "qwen/qwen3.8-27b:free"})`}
               >
                 <AdvisorAvatar id="zai" size={18} className="ai-eng-avatar" />
-                Z.ai
+                Qwen
               </button>
               <button
                 type="button"
                 className={`ai-eng-btn ${engine === "council" ? "active" : ""}`}
                 onClick={() => handleSelectEngine("council")}
-                title="4 AI berperan sesuai kelebihannya (DeepSeek Quant, NVIDIA Risiko, Gemini Konteks, Z.ai Bahasa) lalu saling crosscheck 3 ronde"
+                title="4 AI berperan sesuai kelebihannya (DeepSeek Quant, NVIDIA Risiko, Gemini Konteks, Qwen Bahasa) lalu saling crosscheck 3 ronde"
               >
                 <AdvisorStack ids={["deepseek", "nvidia", "gemini", "zai"]} size={16} className="ai-eng-stack" />
                 4 AI Debat
@@ -1078,7 +1078,7 @@ export default function AiChatWidget({
                   { id: "deepseek", label: "DeepSeek", ready: aiConfig?.deepseekConfigured },
                   { id: "nvidia", label: "NVIDIA", ready: aiConfig?.nvidiaConfigured },
                   { id: "gemini", label: "Gemini", ready: aiConfig?.geminiConfigured },
-                  { id: "zai", label: "ChatGPT / Z.ai", ready: aiConfig?.zaiConfigured }
+                  { id: "zai", label: "Qwen", ready: aiConfig?.zaiConfigured }
                 ].map((tab) => (
                   <button
                     key={tab.id}
@@ -1233,23 +1233,23 @@ export default function AiChatWidget({
                       const k = val.trim();
                       if (/^gsk_/i.test(k)) {
                         setCfgZaiUrl(EXTERNAL_AI_PRESETS.groq.apiUrl);
-                        setCfgZaiModel("openai/gpt-oss-120b");
-                      } else if (/^(?:github_pat_|ghp_)/i.test(k)) {
-                        setCfgZaiUrl(EXTERNAL_AI_PRESETS.github.apiUrl);
-                        setCfgZaiModel("gpt-4o-mini");
-                      } else if (/^sk-(?!or-)/i.test(k)) {
-                        setCfgZaiUrl(EXTERNAL_AI_PRESETS.openai.apiUrl);
-                        if (!/^gpt-/i.test(cfgZaiModel)) {
-                          setCfgZaiModel("gpt-4o-mini");
-                        }
+                        setCfgZaiModel("qwen/qwen3-32b");
                       } else if (/^sk-or-/i.test(k)) {
-                        setCfgZaiUrl(EXTERNAL_AI_PRESETS.openrouter.apiUrl);
+                        setCfgZaiUrl(EXTERNAL_AI_PRESETS.zai.apiUrl);
+                        if (!/qwen/i.test(cfgZaiModel)) {
+                          setCfgZaiModel("qwen/qwen3.8-27b:free");
+                        }
+                      } else if (/^sk-(?!or-)/i.test(k)) {
+                        setCfgZaiUrl(EXTERNAL_AI_PRESETS.qwen.apiUrl);
+                        if (!/^qwen\d/i.test(cfgZaiModel)) {
+                          setCfgZaiModel("qwen3.8-flash");
+                        }
                       }
                     }}
                     placeholder={
                       aiConfig?.zaiConfigured
-                        ? "Key ChatGPT / Slot 4 tersimpan (kosongkan jika tidak ganti)"
-                        : "Tempel API Key (gsk_... / sk-... / github_pat_...)"
+                        ? "Key Qwen tersimpan (kosongkan jika tidak ganti)"
+                        : "Tempel API Key Qwen (sk-or-v1-... / gsk_... / sk-...)"
                     }
                     autoComplete="off"
                   />
@@ -1261,12 +1261,12 @@ export default function AiChatWidget({
                         className={`ai-mini-chip ${cfgZaiModel === m.id ? "active" : ""}`}
                         onClick={() => {
                           setCfgZaiModel(m.id);
-                          if (m.id.startsWith("openai/gpt-oss")) {
+                          if (m.id === "qwen/qwen3-32b") {
                             setCfgZaiUrl(EXTERNAL_AI_PRESETS.groq.apiUrl);
-                          } else if (m.id.startsWith("gpt-")) {
-                            setCfgZaiUrl(EXTERNAL_AI_PRESETS.openai.apiUrl);
+                          } else if (m.id.includes(":free") || m.id === "openrouter/free") {
+                            setCfgZaiUrl(EXTERNAL_AI_PRESETS.zai.apiUrl);
                           } else {
-                            setCfgZaiUrl(EXTERNAL_AI_PRESETS.openrouter.apiUrl);
+                            setCfgZaiUrl(EXTERNAL_AI_PRESETS.qwen.apiUrl);
                           }
                         }}
                       >
@@ -1277,46 +1277,37 @@ export default function AiChatWidget({
                   <div className="ai-preset-row">
                     <button
                       type="button"
+                      className={`ai-mini-chip ${cfgZaiUrl.includes("openrouter.ai") ? "active" : ""}`}
+                      onClick={() => {
+                        setCfgZaiUrl(EXTERNAL_AI_PRESETS.zai.apiUrl);
+                        if (!cfgZaiModel.includes(":free") && cfgZaiModel !== "openrouter/free") {
+                          setCfgZaiModel("qwen/qwen3.8-27b:free");
+                        }
+                      }}
+                    >
+                      OpenRouter Free
+                    </button>
+                    <button
+                      type="button"
                       className={`ai-mini-chip ${cfgZaiUrl.includes("api.groq.com") ? "active" : ""}`}
                       onClick={() => {
                         setCfgZaiUrl(EXTERNAL_AI_PRESETS.groq.apiUrl);
-                        if (!cfgZaiModel.startsWith("openai/gpt-oss")) {
-                          setCfgZaiModel("openai/gpt-oss-120b");
-                        }
+                        setCfgZaiModel("qwen/qwen3-32b");
                       }}
                     >
-                      Groq Free (GPT-OSS)
+                      Groq Free (Qwen 3)
                     </button>
                     <button
                       type="button"
-                      className={`ai-mini-chip ${cfgZaiUrl.includes("api.openai.com") ? "active" : ""}`}
+                      className={`ai-mini-chip ${cfgZaiUrl.includes("aliyuncs.com") ? "active" : ""}`}
                       onClick={() => {
-                        setCfgZaiUrl(EXTERNAL_AI_PRESETS.openai.apiUrl);
-                        if (!cfgZaiModel.startsWith("gpt-")) {
-                          setCfgZaiModel("gpt-4o-mini");
+                        setCfgZaiUrl(EXTERNAL_AI_PRESETS.qwen.apiUrl);
+                        if (!/^qwen\d/i.test(cfgZaiModel)) {
+                          setCfgZaiModel("qwen3.8-flash");
                         }
                       }}
                     >
-                      OpenAI (ChatGPT)
-                    </button>
-                    <button
-                      type="button"
-                      className={`ai-mini-chip ${cfgZaiUrl.includes("models.inference.ai.azure.com") ? "active" : ""}`}
-                      onClick={() => {
-                        setCfgZaiUrl(EXTERNAL_AI_PRESETS.github.apiUrl);
-                        if (!cfgZaiModel.startsWith("gpt-")) {
-                          setCfgZaiModel("gpt-4o-mini");
-                        }
-                      }}
-                    >
-                      GitHub Free
-                    </button>
-                    <button
-                      type="button"
-                      className={`ai-mini-chip ${cfgZaiUrl.includes("openrouter.ai") ? "active" : ""}`}
-                      onClick={() => setCfgZaiUrl(EXTERNAL_AI_PRESETS.openrouter.apiUrl)}
-                    >
-                      OpenRouter
+                      Alibaba Intl (DashScope)
                     </button>
                   </div>
                   <div className="ai-settings-two">
@@ -1324,14 +1315,14 @@ export default function AiChatWidget({
                       type="text"
                       value={cfgZaiModel}
                       onChange={(e) => setCfgZaiModel(e.target.value)}
-                      placeholder="openai/gpt-oss-120b atau gpt-4o-mini"
+                      placeholder="qwen/qwen3.8-27b:free"
                       required
                     />
                     <input
                       type="url"
                       value={cfgZaiUrl}
                       onChange={(e) => setCfgZaiUrl(e.target.value)}
-                      placeholder="https://api.openai.com/v1/chat/completions"
+                      placeholder="https://openrouter.ai/api/v1/chat/completions"
                       required
                     />
                   </div>
@@ -1341,7 +1332,7 @@ export default function AiChatWidget({
               <div className="ai-settings-foot">
                 <span className="muted">
                   {demoMode
-                    ? "Mode Demo aman: API AI (DeepSeek, NVIDIA, Gemini, Z.ai) dikunci agar kuota & billing Anda terlindungi."
+                    ? "Mode Demo aman: API AI (DeepSeek, NVIDIA, Gemini, Qwen) dikunci agar kuota & billing Anda terlindungi."
                     : "Sinkron otomatis dengan key IDX Trading Desk di Apps Script."}
                 </span>
                 <button type="submit" disabled={savingCfg || demoMode} className="btn btn-primary btn-sm">

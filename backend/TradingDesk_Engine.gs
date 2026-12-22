@@ -1757,7 +1757,7 @@ function tdRunTriplePanel_(cfg, promptText, schema, temperature, skipGeminiReaso
     specs.push(
       tdBuildOpenAiFetchRequest_(
         "zai",
-        "Z.ai",
+        "Qwen",
         cfg.zaiKey,
         cfg.zaiApiUrl || TD_DEFAULT_ZAI_URL,
         cfg.zaiModel || TD_DEFAULT_ZAI_MODEL,
@@ -1769,7 +1769,7 @@ function tdRunTriplePanel_(cfg, promptText, schema, temperature, skipGeminiReaso
 
   if (!specs.length && !skippedFromPrev.length) {
     throw new Error(
-      "Belum ada API Key aktif. Isi API Key DeepSeek, NVIDIA, Gemini, atau Z.ai di menu Model & API."
+      "Belum ada API Key aktif. Isi API Key DeepSeek, NVIDIA, Gemini, atau Qwen di menu Model & API."
     );
   }
 
@@ -1861,7 +1861,7 @@ function tdRunTriplePanel_(cfg, promptText, schema, temperature, skipGeminiReaso
     try {
       const zRetrySpec = tdBuildOpenAiFetchRequest_(
         "zai",
-        "Z.ai",
+        "Qwen",
         cfg.zaiKey,
         cfg.zaiApiUrl || TD_DEFAULT_ZAI_URL,
         zRetryModel,
@@ -2105,14 +2105,14 @@ function tdActionTestModels_(payload) {
   if (!zaiKey) {
     results.push({
       provider: "zai",
-      label: "Z.ai",
+      label: "Qwen",
       model: zaiModel,
       ok: false,
       latencyMs: 0,
-      message: "API Key OpenRouter (Z.ai) belum diisi."
+      message: "API Key Qwen (OpenRouter / Groq / DashScope) belum diisi."
     });
   } else {
-    specs.push(tdBuildOpenAiFetchRequest_("zai", "Z.ai", zaiKey, zaiUrl, zaiModel, pingPrompt, 0));
+    specs.push(tdBuildOpenAiFetchRequest_("zai", "Qwen", zaiKey, zaiUrl, zaiModel, pingPrompt, 0));
   }
 
   const parallelRes = tdExecuteParallelSpecs_(specs);

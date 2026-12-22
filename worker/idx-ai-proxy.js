@@ -2,14 +2,14 @@
  * Cloudflare Worker — IDX Trading Desk Edge AI Proxy (pf-idx-ai-proxy)
  *
  * Proxy AI ringan & aman (zero GAS redirect, Jakarta PoP edge) untuk memanggil
- * Gemini, DeepSeek, NVIDIA NIM, dan Z.ai (OpenRouter) secara paralel.
+ * Gemini, DeepSeek, NVIDIA NIM, dan Qwen (OpenRouter / Groq / Alibaba Intl) secara paralel.
  *
  * Encrypted Secrets (set di Cloudflare Dashboard -> Workers & Pages -> pf-idx-ai-proxy -> Settings -> Variables and Secrets):
  *   - APP_PASSWORD      : password login web app (WAJIB; diverifikasi SHA-256 + timingSafeEqual)
  *   - GEMINI_API_KEY    : Google AI Studio API Key
  *   - DEEPSEEK_API_KEY  : DeepSeek API Key
  *   - TD_NVIDIA_API_KEY : NVIDIA NIM / OpenRouter API Key
- *   - TD_ZAI_API_KEY    : OpenRouter API Key untuk Z.ai GLM free
+ *   - TD_ZAI_API_KEY    : OpenRouter / Groq / Alibaba DashScope API Key untuk Qwen (Slot 4)
  */
 
 const ALLOWED_ORIGINS = [
@@ -24,7 +24,7 @@ const DEFAULTS = {
   nvidiaUrl: "https://integrate.api.nvidia.com/v1/chat/completions",
   nvidiaModel: "nvidia/nemotron-3-ultra-550b-a55b",
   zaiUrl: "https://openrouter.ai/api/v1/chat/completions",
-  zaiModel: "z-ai/glm-5.3:free",
+  zaiModel: "qwen/qwen3.8-27b:free",
   zaiFallback: "openrouter/free"
 };
 const MAX_BODY_BYTES = 262144;
@@ -78,7 +78,7 @@ function configuredMap(env) {
 }
 
 function brainLabel(b) {
-  return { gemini: "Gemini", deepseek: "DeepSeek", nvidia: "NVIDIA", zai: "Z.ai" }[b] || b;
+  return { gemini: "Gemini", deepseek: "DeepSeek", nvidia: "NVIDIA", zai: "Qwen" }[b] || b;
 }
 
 function geminiList(primary) {
@@ -199,11 +199,14 @@ function parseAffordableTokens(errMsg) {
 
 function resolveDefaultModelForUrl(url, fallbackModel) {
   const u = String(url || "").toLowerCase();
-  if (u.includes("api.openai.com") || u.includes("models.inference.ai.azure.com") || u.includes("models.github.ai")) {
-    return "gpt-4o-mini";
+  if (u.includes("aliyuncs.com") || u.includes("dashscope")) {
+    return "qwen3.8-flash";
   }
   if (u.includes("api.groq.com")) {
-    return "openai/gpt-oss-120b";
+    return "qwen/qwen3-32b";
+  }
+  if (u.includes("api.openai.com") || u.includes("models.inference.ai.azure.com") || u.includes("models.github.ai")) {
+    return "gpt-4o-mini";
   }
   return fallbackModel;
 }

@@ -22,9 +22,14 @@ export const EXTERNAL_AI_PRESETS = {
     model: "nvidia/nemotron-3-ultra-550b-a55b"
   },
   zai: {
-    label: "Z.ai (OpenRouter)",
+    label: "Qwen (OpenRouter Free)",
     apiUrl: "https://openrouter.ai/api/v1/chat/completions",
-    model: "z-ai/glm-5.3:free"
+    model: "qwen/qwen3.8-27b:free"
+  },
+  qwen: {
+    label: "Qwen (Alibaba Intl)",
+    apiUrl: "https://dashscope-intl.aliyuncs.com/compatible-mode/v1/chat/completions",
+    model: "qwen3.8-flash"
   },
   openrouter: {
     label: "OpenRouter",
@@ -32,19 +37,9 @@ export const EXTERNAL_AI_PRESETS = {
     model: "nvidia/nemotron-3-ultra-550b-a55b:free"
   },
   groq: {
-    label: "Groq Free (GPT-OSS)",
+    label: "Groq Free (Qwen 3)",
     apiUrl: "https://api.groq.com/openai/v1/chat/completions",
-    model: "openai/gpt-oss-120b"
-  },
-  openai: {
-    label: "OpenAI (ChatGPT)",
-    apiUrl: "https://api.openai.com/v1/chat/completions",
-    model: "gpt-4o-mini"
-  },
-  github: {
-    label: "GitHub Models Free",
-    apiUrl: "https://models.inference.ai.azure.com/chat/completions",
-    model: "gpt-4o-mini"
+    model: "qwen/qwen3-32b"
   }
 };
 
@@ -67,11 +62,11 @@ export const AI_CHAT_MODEL_OPTIONS = {
     { id: "gemini-4-neon", label: "gemini-4-neon (Reasoning)" }
   ],
   zai: [
-    { id: "openai/gpt-oss-120b", label: "GPT-OSS 120B (Groq Free)" },
-    { id: "openai/gpt-oss-20b", label: "GPT-OSS 20B (Groq Free)" },
-    { id: "gpt-4o-mini", label: "gpt-4o-mini (GitHub Free / OpenAI)" },
-    { id: "gpt-5.4-nano", label: "gpt-5.4-nano (OpenAI Hemat)" },
-    { id: "z-ai/glm-5.3:free", label: "z-ai/glm-5.3:free" },
+    { id: "qwen/qwen3.8-27b:free", label: "Qwen 3.8 27B (OpenRouter Free)" },
+    { id: "qwen/qwen3.6-plus:free", label: "Qwen 3.6 Plus (OpenRouter Free)" },
+    { id: "qwen/qwen3-32b", label: "Qwen 3 32B (Groq Free)" },
+    { id: "qwen3.8-flash", label: "Qwen 3.8 Flash (Alibaba Intl)" },
+    { id: "qwen3.7-plus", label: "Qwen 3.7 Plus (Alibaba Intl)" },
     { id: "openrouter/free", label: "openrouter/free (Auto Fallback)" }
   ]
 };
