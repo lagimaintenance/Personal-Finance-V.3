@@ -3,7 +3,12 @@ import { AnimatePresence, motion } from "motion/react";
 import { X, ChevronLeft, ChevronRight, Eye, EyeOff, Flame, Award, TrendingUp, ShoppingBag, Repeat } from "lucide-react";
 import { formatRpWhole, formatCompactRp } from "../utils/formatters";
 import { playSoftClick, playCelebrateChime } from "../utils/soundFx";
-import { AdvisorAvatar, AdvisorStack, resolveOwnerVariant, getOwnerFirstName } from "./AdvisorCast";
+import {
+  AdvisorCharacter,
+  AdvisorStack,
+  resolveOwnerVariant,
+  getOwnerFirstName
+} from "./AdvisorCast";
 
 const TOTAL_SLIDES = 5;
 
@@ -16,11 +21,11 @@ const CONFETTI_PIECES = Array.from({ length: 18 }, (_, i) => ({
 }));
 
 const STORY_HOSTS = [
-  { id: "deepseek", role: "Audit Belanja & Angka" },
-  { id: "gemini", role: "Pola & Kebiasaan" },
-  { id: "nvidia", role: "Sorotan Portofolio" },
-  { id: "user", role: "Disiplin Harian" },
-  { id: "zai", role: "Coach & Rapor Akhir", showStack: true }
+  { id: "deepseek", role: "Audit Belanja & Angka", pose: "present", motion: "present" },
+  { id: "gemini", role: "Pola & Kebiasaan", pose: "action", motion: "celebrate" },
+  { id: "nvidia", role: "Sorotan Portofolio", pose: "action", motion: "present" },
+  { id: "user", role: "Disiplin Harian", pose: "front", motion: "idle" },
+  { id: "zai", role: "Coach & Rapor Akhir", pose: "present", motion: "idle", showStack: true }
 ];
 
 export default function MonthlyStoryModal({
@@ -372,7 +377,20 @@ export default function MonthlyStoryModal({
         {/* Dedicated Editorial Cast Host per Slide */}
         <div className="story-host-strip">
           <div className="story-host-left">
-            <AdvisorAvatar id={activeHost.id} ownerVariant={ownerVariant} size={28} ring />
+            <div className="story-host-char">
+              <AdvisorCharacter
+                key={activeHost.id}
+                id={activeHost.id}
+                ownerVariant={ownerVariant}
+                pose={activeHost.pose}
+                crop="half"
+                motion={activeHost.motion}
+                interactive
+                width={44}
+                height={56}
+                title={`${hostName} · ${activeHost.role}`}
+              />
+            </div>
             <div className="story-host-meta">
               <strong>{hostName}</strong>
               <span>{activeHost.role}</span>

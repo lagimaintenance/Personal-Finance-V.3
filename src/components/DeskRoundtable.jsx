@@ -1,8 +1,13 @@
 import React, { useEffect, useMemo, useState } from "react";
-import { ChevronDown, ChevronUp, MessageSquare, User } from "lucide-react";
+import { ChevronDown, ChevronUp, MessageSquare } from "lucide-react";
 import { formatRpWhole } from "../utils/formatters";
 import { playSoftClick } from "../utils/soundFx";
-import { AdvisorAvatar, resolveOwnerVariant, getOwnerFirstName } from "./AdvisorCast";
+import {
+  AdvisorAvatar,
+  AdvisorCharacterGroup,
+  resolveOwnerVariant,
+  getOwnerFirstName
+} from "./AdvisorCast";
 
 const SEAT_DEFS = [
   { id: "deepseek", code: "DS", label: "DeepSeek", shortLabel: "DeepSeek", accent: "#14b8a6" },
@@ -371,6 +376,15 @@ export default function DeskRoundtable({
           role="img"
           aria-label={`Ruang diskusi ${tvSymbol} dengan 4 AI dan kamu duduk mengelilingi meja bundar`}
         >
+          <defs>
+            <clipPath id="rtBackSeatClip">
+              <rect x="0" y="0" width="860" height="248" />
+            </clipPath>
+            <clipPath id="rtUserSeatClip">
+              <rect x="330" y="180" width="200" height="175" />
+            </clipPath>
+          </defs>
+
           {/* Soft Room Floor Shadow */}
           <ellipse cx="430" cy="364" rx="315" ry="18" className="rt-floor-shadow" />
           <ellipse cx="164" cy="364" rx="68" ry="8" className="rt-chair-shadow" />
@@ -430,46 +444,15 @@ export default function DeskRoundtable({
               d="M276 172 c0 -12 8 -18 22 -18 l36 0 c14 0 22 6 22 18 l6 58 -92 0z"
               className="rt-chair-back"
             />
-            {/* Head group only (subtle CSS nod when thinking; torso/table stay still) */}
-            <g className="rt-head-anim">
-              {/* Flowing dark wavy hair back */}
-              <path
-                d="M312 106 c-18 0-30 11-31 28 -1 11-9 18-13 28 -4 11 4 21 15 21 l14 -3 38 -2 c10 -3 12 -14 5 -22 -6 -7 -6 -16 -6 -24 0 -16 -7 -26 -22 -26z"
-                className="rt-hair"
+            <g className="rt-head-anim" clipPath="url(#rtBackSeatClip)">
+              <AdvisorCharacterGroup
+                id="zai"
+                pose={za.thinking ? "present" : selectedSeat === "zai" ? "action" : "front"}
+                showShadow={false}
+                x={269}
+                y={114}
+                scale={0.54}
               />
-              {/* Neck */}
-              <path d="M310 156 h14 v18 l-7 5 -7 -5z" className="rt-skin-shade" />
-              {/* Sculpted face slightly facing right */}
-              <path
-                d="M303 129 c0 -14 9 -20 20 -19 10 1 16 9 15 21 -1 10 -6 21 -15 23 -9 2 -18 -5 -19 -16z"
-                className="rt-skin"
-              />
-              {/* Nose & brow hint */}
-              <path d="M329 135 l2.5 4.5 -2.5 1" fill="none" stroke="rgba(120,66,38,0.35)" strokeWidth="1.2" strokeLinecap="round" />
-              {/* Soft side hair bangs */}
-              <path
-                d="M300 129 c2 -14 14 -21 27 -17 6 2 10 6 11 11 -8 -5 -19 -5 -26 2 -5 5 -6 11 -7 16 -4 -2 -5 -7 -5 -12z"
-                className="rt-hair"
-              />
-            </g>
-            {/* Blazer & white blouse (static) */}
-            <path
-              d="M276 238 c4 -38 14 -59 35 -64 l13 4 12 -4 c22 5 33 26 37 64z"
-              fill="#4c1d95"
-              className="rt-suit"
-            />
-            {/* White blouse V */}
-            <path d="M309 174 l9 32 9 -32z" className="rt-shirt" />
-            {/* Lapels */}
-            <path d="M309 174 l-9 22 18 14 -6 -36z" fill="#5b21b6" />
-            <path d="M327 174 l9 22 -18 14 6 -36z" fill="#5b21b6" />
-            {/* Arms resting neatly on table (static) */}
-            <path d="M276 226 l26 -6 3 18 -26 5z" fill="#4c1d95" />
-            <path d="M366 226 l-28 -6 -3 18 28 5z" fill="#4c1d95" />
-            {/* Hands only (subtle tapping when thinking) */}
-            <g className="rt-hand-anim">
-              <ellipse cx="305" cy="233" rx="7" ry="4" className="rt-skin" />
-              <ellipse cx="335" cy="233" rx="7" ry="4" className="rt-skin" />
             </g>
             {/* Subtle accent focus halo */}
             <ellipse cx="318" cy="134" rx="28" ry="30" fill="none" stroke="#a78bfa" strokeWidth="1.6" strokeDasharray="4 4" className="rt-speak-ring" />
@@ -497,37 +480,16 @@ export default function DeskRoundtable({
               d="M504 170 c0 -12 8 -18 22 -18 l36 0 c14 0 22 6 22 18 l6 60 -92 0z"
               className="rt-chair-back"
             />
-            <g className="rt-head-anim">
-              {/* Neck */}
-              <path d="M535 154 h15 v20 l-7.5 5 -7.5 -5z" className="rt-skin-shade" />
-              {/* Head slightly turned left */}
-              <path
-                d="M526 126 c-1 -12 6 -21 17 -21 11 0 20 8 20 21 0 11 -7 23 -16 25 -10 2 -18 -5 -20 -16z"
-                className="rt-skin"
+            <g className="rt-head-anim" clipPath="url(#rtBackSeatClip)">
+              <AdvisorCharacterGroup
+                id="nvidia"
+                pose={nv.thinking ? "action" : selectedSeat === "nvidia" ? "present" : "front"}
+                flipX
+                showShadow={false}
+                x={492}
+                y={98}
+                scale={0.58}
               />
-              {/* Ear */}
-              <circle cx="562" cy="131" r="4" className="rt-skin-shade" />
-              {/* Styled modern brown hair */}
-              <path
-                d="M523 125 c0 -16 11 -26 26 -24 12 2 19 10 17 24 -3 -4 -6 -8 -10 -10 -11 -5 -24 -4 -33 10z"
-                className="rt-hair-brown"
-              />
-            </g>
-            {/* Tailored forest-slate blazer (static) */}
-            <path
-              d="M498 238 c4 -38 16 -61 38 -66 l9 5 9 -5 c22 5 34 28 38 66z"
-              fill="#14532d"
-              className="rt-suit"
-            />
-            {/* Crisp shirt */}
-            <path d="M534 172 l9 32 9 -32z" className="rt-shirt" />
-            {/* Blazer lapels */}
-            <path d="M534 172 l-10 24 19 14 -6 -38z" fill="#166534" />
-            <path d="M552 172 l10 24 -19 14 6 -38z" fill="#166534" />
-            {/* Hands near laptop (subtle typing motion) */}
-            <g className="rt-hand-anim">
-              <ellipse cx="520" cy="233" rx="7" ry="4" className="rt-skin" />
-              <ellipse cx="560" cy="233" rx="7" ry="4" className="rt-skin" />
             </g>
             <ellipse cx="544" cy="132" rx="28" ry="30" fill="none" stroke="#22c55e" strokeWidth="1.6" strokeDasharray="4 4" className="rt-speak-ring" />
             {nv.thinking && <ThinkingDotsSvg x={586} y={94} color="#22c55e" />}
@@ -573,63 +535,16 @@ export default function DeskRoundtable({
               }
             }}
           >
-            {/* Swivel base & wheels */}
-            <rect x="139" y="302" width="12" height="36" rx="3" className="rt-chair-base" />
-            <path d="M145 332 L92 354 L101 359 L145 343 L189 359 L198 354 Z" className="rt-chair-base" />
-            <circle cx="96" cy="360" r="4.5" className="rt-hair" />
-            <circle cx="194" cy="360" r="4.5" className="rt-hair" />
-            <circle cx="145" cy="356" r="4" className="rt-hair" />
-            {/* Seated dark trousers + bent legs + loafers */}
-            <path
-              d="M128 268 l82 2 c18 1 28 11 33 28 l18 52 -20 4 -19 -48 -11 -16 -74 0 c-14 0 -16 -12 -9 -22z"
-              className="rt-pants-dark"
-            />
-            <path
-              d="M138 282 l66 0 c15 0 24 8 30 22 l28 46 -18 8 -30 -44 -70 0z"
-              className="rt-pants-dark-hi"
-            />
-            {/* Shoes */}
-            <path d="M238 350 h26 c7 0 11 4 11 9 0 3 -2 4 -5 4 h-32z" className="rt-shoe" />
-            <path d="M248 344 l24 6 c6 2 8 7 4 11 h-28z" className="rt-shoe" opacity="0.88" />
-            {/* Curved ergonomic Scandinavian chair shell */}
-            <path
-              d="M84 196 c-3 -12 10 -15 18 0 l26 84 c5 13 13 17 28 17 h48 c12 0 12 14 -2 14 h-62 c-18 0 -27 -8 -32 -25z"
-              className="rt-chair-shell"
-            />
-            {/* Head group only (subtle tilt when thinking; torso/chair/table stay still) */}
-            <g className="rt-head-anim">
-              {/* Neck */}
-              <path d="M150 158 h16 l3 22 -18 4z" className="rt-skin-shade" />
-              {/* Profile head facing right (jaw, chin, nose, forehead) */}
-              <path
-                d="M144 134 c0 -15 10 -24 24 -22 12 1 18 10 18 19 0 4 4 7 4 10 0 3 -4 4 -4 7 0 7 -4 14 -12 15 -14 2 -28 -8 -30 -29z"
-                className="rt-skin"
+            <g className={ds.thinking ? "rt-head-anim" : undefined}>
+              <AdvisorCharacterGroup
+                id="deepseek"
+                pose={ds.thinking ? "present" : selectedSeat === "deepseek" ? "action" : "side"}
+                flipX={!ds.thinking && selectedSeat !== "deepseek"}
+                showShadow={false}
+                x={104}
+                y={98}
+                scale={0.66}
               />
-              {/* Ear */}
-              <circle cx="151" cy="140" r="4.5" className="rt-skin-shade" />
-              {/* Crisp short swept dark hair */}
-              <path
-                d="M136 142 c-4 -20 9 -36 30 -34 15 1 24 8 23 18 -6 -2 -10 -4 -18 -3 -10 1 -15 9 -18 19 -2 5 -5 7 -11 7 -3 0 -5 -3 -6 -7z"
-                className="rt-hair"
-              />
-            </g>
-            {/* Tailored teal-slate blazer + shoulder (static) */}
-            <path
-              d="M114 268 c0 -52 14 -88 46 -90 22 -1 38 14 45 40 l16 26 -62 24 c-22 8 -45 6 -45 0z"
-              fill="#0f766e"
-              className="rt-suit"
-            />
-            {/* Shirt collar & dark tie accent */}
-            <path d="M170 176 l14 24 -9 4 -12 -24z" className="rt-shirt" />
-            <path d="M177 184 l7 16 -4 2 -6 -16z" fill="#18181b" />
-            {/* Sleeve angled toward left rim of table (static) */}
-            <path
-              d="M150 202 l18 32 76 6 c8 1 9 14 -2 15 l-84 -3 c-10 -1 -17 -7 -22 -16 l-10 -22z"
-              fill="#115e59"
-            />
-            {/* Resting hand only (subtle motion when thinking) */}
-            <g className="rt-hand-anim">
-              <path d="M242 239 h22 c6 0 7 9 -2 10 h-20z" className="rt-skin" />
             </g>
             <ellipse cx="164" cy="138" rx="31" ry="33" fill="none" stroke="#14b8a6" strokeWidth="1.7" strokeDasharray="4 4" className="rt-speak-ring" />
             {ds.thinking && <ThinkingDotsSvg x={194} y={104} color="#14b8a6" />}
@@ -651,65 +566,21 @@ export default function DeskRoundtable({
               }
             }}
           >
-            {/* Swivel base & wheels */}
-            <rect x="709" y="302" width="12" height="36" rx="3" className="rt-chair-base" />
-            <path d="M715 332 L662 354 L671 359 L715 343 L759 359 L768 354 Z" className="rt-chair-base" />
-            <circle cx="666" cy="360" r="4.5" className="rt-hair" />
-            <circle cx="764" cy="360" r="4.5" className="rt-hair" />
-            <circle cx="715" cy="356" r="4" className="rt-hair" />
-            {/* Seated trousers + legs + shoes */}
-            <path
-              d="M732 268 l-82 2 c-18 1 -28 11 -33 28 l-18 52 20 4 19 -48 11 -16 74 0 c14 0 16 -12 9 -22z"
-              className="rt-pants-slate"
-            />
-            <path
-              d="M722 282 l-66 0 c-15 0 -24 8 -30 22 l-28 46 18 8 30 -44 70 0z"
-              className="rt-pants-slate-hi"
-            />
-            <path d="M622 350 h-26 c-7 0 -11 4 -11 9 0 3 2 4 5 4 h32z" className="rt-shoe" />
-            <path d="M612 344 l-24 6 c-6 2 -8 7 -4 11 h28z" className="rt-shoe" opacity="0.88" />
-            {/* Curved ergonomic chair shell (mirrored) */}
-            <path
-              d="M776 196 c3 -12 -10 -15 -18 0 l-26 84 c-5 13 -13 17 -28 17 h-48 c-12 0 -12 14 2 14 h62 c18 0 27 -8 32 -25z"
-              className="rt-chair-shell"
-            />
-            <g className="rt-head-anim">
-              {/* Neck */}
-              <path d="M710 158 h-16 l-3 22 18 4z" className="rt-skin-shade" />
-              {/* Profile head facing left */}
-              <path
-                d="M716 134 c0 -15 -10 -24 -24 -22 -12 1 -18 10 -18 19 0 4 -4 7 -4 10 0 3 4 4 4 7 0 7 4 14 12 15 14 2 28 -8 30 -29z"
-                className="rt-skin"
+            <g className={gm.thinking ? "rt-head-anim" : undefined}>
+              <AdvisorCharacterGroup
+                id="gemini"
+                pose={gm.thinking ? "present" : selectedSeat === "gemini" ? "action" : "side"}
+                showShadow={false}
+                x={637}
+                y={98}
+                scale={0.66}
               />
-              {/* Ear */}
-              <circle cx="709" cy="140" r="4.5" className="rt-skin-shade" />
-              {/* Crisp swept brown hair */}
-              <path
-                d="M724 142 c4 -20 -9 -36 -30 -34 -15 1 -24 8 -23 18 6 -2 10 -4 18 -3 10 1 15 9 18 19 2 5 5 7 11 7 3 0 5 -3 6 -7z"
-                className="rt-hair-brown"
-              />
-            </g>
-            {/* Tailored navy-blue blazer (static) */}
-            <path
-              d="M746 268 c0 -52 -14 -88 -46 -90 -22 -1 -38 14 -45 40 l-16 26 62 24 c22 8 45 6 45 0z"
-              fill="#075985"
-              className="rt-suit"
-            />
-            {/* Shirt collar */}
-            <path d="M690 176 l-14 24 9 4 12 -24z" className="rt-shirt" />
-            {/* Sleeve angled toward right rim of table (static) */}
-            <path
-              d="M710 202 l-18 32 -76 6 c-8 1 -9 14 2 15 l84 -3 c10 -1 17 -7 22 -16 l10 -22z"
-              fill="#0c4a6e"
-            />
-            <g className="rt-hand-anim">
-              <path d="M618 239 h-22 c-6 0 -7 9 2 10 h20z" className="rt-skin" />
             </g>
             <ellipse cx="696" cy="138" rx="31" ry="33" fill="none" stroke="#38bdf8" strokeWidth="1.7" strokeDasharray="4 4" className="rt-speak-ring" />
             {gm.thinking && <ThinkingDotsSvg x={632} y={104} color="#38bdf8" />}
           </g>
 
-          {/* ==================== FRONT-CENTER: KAMU (BACK VIEW) ==================== */}
+          {/* ==================== FRONT-CENTER: KAMU (TURNS AROUND WHEN SELECTED) ==================== */}
           <g
             className={`rt-person rt-person-user ${selectedSeat === "user" ? "is-selected" : ""}`}
             role="button"
@@ -728,45 +599,18 @@ export default function DeskRoundtable({
             <path d="M430 352 L380 364 L388 369 L430 359 L472 369 L480 364 Z" className="rt-chair-base" />
             <circle cx="384" cy="369" r="3.5" className="rt-hair" />
             <circle cx="476" cy="369" r="3.5" className="rt-hair" />
-            {/* Dynamic Owner Back Silhouette: Rifqi (midnight-navy suit + short swept hair) vs Laura (warm amber blazer + flowing dark-chestnut hair) */}
-            {ownerVariant === "laura" ? (
-              <>
-                <path
-                  d="M382 302 c0 -26 17 -44 48 -44 31 0 48 18 48 44z"
-                  fill="#b45309"
-                  className="rt-suit"
-                />
-                <path d="M421 258 h18 l-3 12 h-12z" className="rt-skin-shade" />
-                <path
-                  d="M407 242 c0 -16 9 -25 23 -25 14 0 23 9 23 25 2 18 0 36 -5 46 h-36 c-5 -10 -7 -28 -5 -46z"
-                  fill="#3b231d"
-                />
-                <path
-                  d="M416 226 q14 -5 28 0"
-                  fill="none"
-                  stroke="#6b4234"
-                  strokeWidth="2.2"
-                  strokeLinecap="round"
-                  opacity="0.55"
-                />
-              </>
-            ) : (
-              <>
-                <path
-                  d="M380 302 c0 -28 18 -46 50 -46 32 0 50 18 50 46z"
-                  fill="#00223d"
-                  className="rt-suit"
-                />
-                <path d="M417 256 h26 l-5 8 h-16z" fill="#fff9ee" opacity="0.9" />
-                <path d="M419 258 h22 l-4 14 h-14z" className="rt-skin-shade" />
-                <circle cx="411" cy="240" r="3.5" className="rt-skin-shade" />
-                <circle cx="449" cy="240" r="3.5" className="rt-skin-shade" />
-                <path
-                  d="M411 242 c0 -15 8 -24 19 -24 11 0 19 9 19 24 0 12 -6 20 -19 20 -13 0 -19 -8 -19 -20z"
-                  fill="#07171c"
-                />
-              </>
-            )}
+            {/* Authentic Rifqi / Laura vector figure facing whiteboard (back), turning to present when selected */}
+            <g clipPath="url(#rtUserSeatClip)">
+              <AdvisorCharacterGroup
+                id="user"
+                ownerVariant={ownerVariant}
+                pose={selectedSeat === "user" ? "present" : "back"}
+                showShadow={false}
+                x={369}
+                y={188}
+                scale={0.68}
+              />
+            </g>
             {/* Sleek curved executive backrest */}
             <path
               d="M388 292 c0 -10 8 -16 20 -16 h44 c12 0 20 6 20 16 l-6 46 c-1 7 -6 11 -13 11 h-46 c-7 0 -12 -4 -13 -11z"
@@ -834,7 +678,7 @@ export default function DeskRoundtable({
       {/* COMPACT MOBILE-FRIENDLY SEAT CHIPS + LIVE SPOTLIGHT QUOTE */}
       <div className="rt-spotlight">
         <div className="rt-spotlight-head">
-          <span className={`rt-avatar-sm is-${spotlightMeta.id}`}>{spotlightMeta.code}</span>
+          <AdvisorAvatar id={spotlightMeta.id} ownerVariant={ownerVariant} size={22} ring />
           <strong>{spotlightMeta.label}</strong>
           <span className={`rt-pill ${spotlightInfo.tone}`}>{spotlightInfo.status}</span>
           <span className="rt-spotlight-quote muted">{spotlightInfo.speech}</span>
@@ -889,9 +733,7 @@ export default function DeskRoundtable({
               {(selectedSeat === "all" || selectedSeat === "user") && (
                 <div className="rt-msg is-user">
                   <div className="rt-msg-head">
-                    <span className="rt-avatar is-user">
-                      <User size={12} />
-                    </span>
+                    <AdvisorAvatar id="user" ownerVariant={ownerVariant} size={24} />
                     <strong>Kamu</strong>
                     <span className="rt-msg-tag">
                       {existingHolding ? "Posisi Eksisting" : "Rencana Beli"}
