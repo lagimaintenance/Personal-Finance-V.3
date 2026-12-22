@@ -252,6 +252,7 @@ async function callOpenAiOne(brain, key, url, model, prompt, temp, noJsonMode = 
 async function runBrain(brain, env, prompt, schema, temp, maxTokens = 2600) {
   if (brain === "gemini") return callGeminiChain(env, prompt, schema, temp, maxTokens);
   const nvidiaUrl = String(env.NVIDIA_API_URL || DEFAULTS.nvidiaUrl).trim();
+  const zaiUrl = String(env.ZAI_API_URL || DEFAULTS.zaiUrl).trim();
   const spec = {
     deepseek: [env.DEEPSEEK_API_KEY, env.DEEPSEEK_API_URL || DEFAULTS.deepseekUrl, env.DEEPSEEK_MODEL || DEFAULTS.deepseekModel],
     nvidia: [
@@ -259,7 +260,11 @@ async function runBrain(brain, env, prompt, schema, temp, maxTokens = 2600) {
       nvidiaUrl,
       env.NVIDIA_MODEL || resolveDefaultModelForUrl(nvidiaUrl, DEFAULTS.nvidiaModel)
     ],
-    zai: [env.TD_ZAI_API_KEY, env.ZAI_API_URL || DEFAULTS.zaiUrl, env.ZAI_MODEL || DEFAULTS.zaiModel]
+    zai: [
+      env.TD_ZAI_API_KEY,
+      zaiUrl,
+      env.ZAI_MODEL || resolveDefaultModelForUrl(zaiUrl, DEFAULTS.zaiModel)
+    ]
   }[brain];
   if (!spec) throw new Error("Brain tidak valid.");
   const key = String(spec[0] || "").trim();

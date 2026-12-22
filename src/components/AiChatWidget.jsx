@@ -1078,7 +1078,7 @@ export default function AiChatWidget({
                   { id: "deepseek", label: "DeepSeek", ready: aiConfig?.deepseekConfigured },
                   { id: "nvidia", label: "NVIDIA", ready: aiConfig?.nvidiaConfigured },
                   { id: "gemini", label: "Gemini", ready: aiConfig?.geminiConfigured },
-                  { id: "zai", label: "Z.ai", ready: aiConfig?.zaiConfigured }
+                  { id: "zai", label: "ChatGPT / Z.ai", ready: aiConfig?.zaiConfigured }
                 ].map((tab) => (
                   <button
                     key={tab.id}
@@ -1141,31 +1141,11 @@ export default function AiChatWidget({
                   <input
                     type="password"
                     value={cfgNvidiaKey}
-                    onChange={(e) => {
-                      const val = e.target.value;
-                      setCfgNvidiaKey(val);
-                      const k = val.trim();
-                      if (/^gsk_/i.test(k)) {
-                        setCfgNvidiaUrl(EXTERNAL_AI_PRESETS.groq.apiUrl);
-                        setCfgNvidiaModel("openai/gpt-oss-120b");
-                      } else if (/^(?:github_pat_|ghp_)/i.test(k)) {
-                        setCfgNvidiaUrl(EXTERNAL_AI_PRESETS.github.apiUrl);
-                        setCfgNvidiaModel("gpt-4o-mini");
-                      } else if (/^sk-(?!or-)/i.test(k)) {
-                        setCfgNvidiaUrl(EXTERNAL_AI_PRESETS.openai.apiUrl);
-                        if (!/^gpt-/i.test(cfgNvidiaModel)) {
-                          setCfgNvidiaModel("gpt-4o-mini");
-                        }
-                      } else if (/^sk-or-/i.test(k)) {
-                        setCfgNvidiaUrl(EXTERNAL_AI_PRESETS.openrouter.apiUrl);
-                      } else if (/^nvapi-/i.test(k)) {
-                        setCfgNvidiaUrl(EXTERNAL_AI_PRESETS.nvidia.apiUrl);
-                      }
-                    }}
+                    onChange={(e) => setCfgNvidiaKey(e.target.value)}
                     placeholder={
                       aiConfig?.nvidiaConfigured
-                        ? "Key AI tersimpan (kosongkan jika tidak ganti)"
-                        : "Tempel API Key (sk-... / gsk_... / nvapi-...)"
+                        ? "Key NVIDIA tersimpan (kosongkan jika tidak ganti)"
+                        : "Tempel API Key NVIDIA NIM (nvapi-...)"
                     }
                     autoComplete="off"
                   />
@@ -1177,11 +1157,7 @@ export default function AiChatWidget({
                         className={`ai-mini-chip ${cfgNvidiaModel === m.id ? "active" : ""}`}
                         onClick={() => {
                           setCfgNvidiaModel(m.id);
-                          if (m.id.startsWith("openai/gpt-oss")) {
-                            setCfgNvidiaUrl(EXTERNAL_AI_PRESETS.groq.apiUrl);
-                          } else if (m.id.startsWith("gpt-")) {
-                            setCfgNvidiaUrl(EXTERNAL_AI_PRESETS.openai.apiUrl);
-                          } else if (m.id.includes(":free")) {
+                          if (m.id.includes(":free")) {
                             setCfgNvidiaUrl(EXTERNAL_AI_PRESETS.openrouter.apiUrl);
                           } else {
                             setCfgNvidiaUrl(EXTERNAL_AI_PRESETS.nvidia.apiUrl);
@@ -1192,57 +1168,12 @@ export default function AiChatWidget({
                       </button>
                     ))}
                   </div>
-                  <div className="ai-preset-row">
-                    <button
-                      type="button"
-                      className={`ai-mini-chip ${cfgNvidiaUrl.includes("api.groq.com") ? "active" : ""}`}
-                      onClick={() => {
-                        setCfgNvidiaUrl(EXTERNAL_AI_PRESETS.groq.apiUrl);
-                        if (!cfgNvidiaModel.startsWith("openai/gpt-oss")) {
-                          setCfgNvidiaModel("openai/gpt-oss-120b");
-                        }
-                      }}
-                    >
-                      Groq Free (GPT-OSS)
-                    </button>
-                    <button
-                      type="button"
-                      className={`ai-mini-chip ${cfgNvidiaUrl.includes("api.openai.com") ? "active" : ""}`}
-                      onClick={() => {
-                        setCfgNvidiaUrl(EXTERNAL_AI_PRESETS.openai.apiUrl);
-                        if (!cfgNvidiaModel.startsWith("gpt-")) {
-                          setCfgNvidiaModel("gpt-4o-mini");
-                        }
-                      }}
-                    >
-                      OpenAI (ChatGPT)
-                    </button>
-                    <button
-                      type="button"
-                      className={`ai-mini-chip ${cfgNvidiaUrl.includes("models.inference.ai.azure.com") ? "active" : ""}`}
-                      onClick={() => {
-                        setCfgNvidiaUrl(EXTERNAL_AI_PRESETS.github.apiUrl);
-                        if (!cfgNvidiaModel.startsWith("gpt-")) {
-                          setCfgNvidiaModel("gpt-4o-mini");
-                        }
-                      }}
-                    >
-                      GitHub Free
-                    </button>
-                    <button
-                      type="button"
-                      className={`ai-mini-chip ${cfgNvidiaUrl.includes("integrate.api.nvidia.com") ? "active" : ""}`}
-                      onClick={() => setCfgNvidiaUrl(EXTERNAL_AI_PRESETS.nvidia.apiUrl)}
-                    >
-                      NVIDIA NIM
-                    </button>
-                  </div>
                   <div className="ai-settings-two">
                     <input
                       type="text"
                       value={cfgNvidiaModel}
                       onChange={(e) => setCfgNvidiaModel(e.target.value)}
-                      placeholder="openai/gpt-oss-120b atau gpt-4o-mini"
+                      placeholder="nvidia/nemotron-3-ultra-550b-a55b"
                       required
                     />
                     <input
@@ -1296,11 +1227,29 @@ export default function AiChatWidget({
                   <input
                     type="password"
                     value={cfgZaiKey}
-                    onChange={(e) => setCfgZaiKey(e.target.value)}
+                    onChange={(e) => {
+                      const val = e.target.value;
+                      setCfgZaiKey(val);
+                      const k = val.trim();
+                      if (/^gsk_/i.test(k)) {
+                        setCfgZaiUrl(EXTERNAL_AI_PRESETS.groq.apiUrl);
+                        setCfgZaiModel("openai/gpt-oss-120b");
+                      } else if (/^(?:github_pat_|ghp_)/i.test(k)) {
+                        setCfgZaiUrl(EXTERNAL_AI_PRESETS.github.apiUrl);
+                        setCfgZaiModel("gpt-4o-mini");
+                      } else if (/^sk-(?!or-)/i.test(k)) {
+                        setCfgZaiUrl(EXTERNAL_AI_PRESETS.openai.apiUrl);
+                        if (!/^gpt-/i.test(cfgZaiModel)) {
+                          setCfgZaiModel("gpt-4o-mini");
+                        }
+                      } else if (/^sk-or-/i.test(k)) {
+                        setCfgZaiUrl(EXTERNAL_AI_PRESETS.openrouter.apiUrl);
+                      }
+                    }}
                     placeholder={
                       aiConfig?.zaiConfigured
-                        ? "Key OpenRouter (Z.ai) tersimpan (kosongkan jika tidak ganti)"
-                        : "Tempel API Key OpenRouter (sk-or-v1-...)"
+                        ? "Key ChatGPT / Slot 4 tersimpan (kosongkan jika tidak ganti)"
+                        : "Tempel API Key (gsk_... / sk-... / github_pat_...)"
                     }
                     autoComplete="off"
                   />
@@ -1310,25 +1259,79 @@ export default function AiChatWidget({
                         key={m.id}
                         type="button"
                         className={`ai-mini-chip ${cfgZaiModel === m.id ? "active" : ""}`}
-                        onClick={() => setCfgZaiModel(m.id)}
+                        onClick={() => {
+                          setCfgZaiModel(m.id);
+                          if (m.id.startsWith("openai/gpt-oss")) {
+                            setCfgZaiUrl(EXTERNAL_AI_PRESETS.groq.apiUrl);
+                          } else if (m.id.startsWith("gpt-")) {
+                            setCfgZaiUrl(EXTERNAL_AI_PRESETS.openai.apiUrl);
+                          } else {
+                            setCfgZaiUrl(EXTERNAL_AI_PRESETS.openrouter.apiUrl);
+                          }
+                        }}
                       >
                         {m.label}
                       </button>
                     ))}
+                  </div>
+                  <div className="ai-preset-row">
+                    <button
+                      type="button"
+                      className={`ai-mini-chip ${cfgZaiUrl.includes("api.groq.com") ? "active" : ""}`}
+                      onClick={() => {
+                        setCfgZaiUrl(EXTERNAL_AI_PRESETS.groq.apiUrl);
+                        if (!cfgZaiModel.startsWith("openai/gpt-oss")) {
+                          setCfgZaiModel("openai/gpt-oss-120b");
+                        }
+                      }}
+                    >
+                      Groq Free (GPT-OSS)
+                    </button>
+                    <button
+                      type="button"
+                      className={`ai-mini-chip ${cfgZaiUrl.includes("api.openai.com") ? "active" : ""}`}
+                      onClick={() => {
+                        setCfgZaiUrl(EXTERNAL_AI_PRESETS.openai.apiUrl);
+                        if (!cfgZaiModel.startsWith("gpt-")) {
+                          setCfgZaiModel("gpt-4o-mini");
+                        }
+                      }}
+                    >
+                      OpenAI (ChatGPT)
+                    </button>
+                    <button
+                      type="button"
+                      className={`ai-mini-chip ${cfgZaiUrl.includes("models.inference.ai.azure.com") ? "active" : ""}`}
+                      onClick={() => {
+                        setCfgZaiUrl(EXTERNAL_AI_PRESETS.github.apiUrl);
+                        if (!cfgZaiModel.startsWith("gpt-")) {
+                          setCfgZaiModel("gpt-4o-mini");
+                        }
+                      }}
+                    >
+                      GitHub Free
+                    </button>
+                    <button
+                      type="button"
+                      className={`ai-mini-chip ${cfgZaiUrl.includes("openrouter.ai") ? "active" : ""}`}
+                      onClick={() => setCfgZaiUrl(EXTERNAL_AI_PRESETS.openrouter.apiUrl)}
+                    >
+                      OpenRouter
+                    </button>
                   </div>
                   <div className="ai-settings-two">
                     <input
                       type="text"
                       value={cfgZaiModel}
                       onChange={(e) => setCfgZaiModel(e.target.value)}
-                      placeholder="z-ai/glm-5.3:free"
+                      placeholder="openai/gpt-oss-120b atau gpt-4o-mini"
                       required
                     />
                     <input
                       type="url"
                       value={cfgZaiUrl}
                       onChange={(e) => setCfgZaiUrl(e.target.value)}
-                      placeholder="https://openrouter.ai/api/v1/chat/completions"
+                      placeholder="https://api.openai.com/v1/chat/completions"
                       required
                     />
                   </div>
