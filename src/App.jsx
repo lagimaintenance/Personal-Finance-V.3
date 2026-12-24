@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useCallback, useMemo, useRef } from "react";
 import { AnimatePresence, motion } from "motion/react";
-import { LayoutGrid, ArrowLeftRight, Wallet, TrendingUp, ArrowLeft, ShieldCheck } from "lucide-react";
+import { LayoutGrid, ArrowLeftRight, TrendingUp, ArrowLeft, ShieldCheck } from "lucide-react";
 import { STORAGE_KEYS } from "./config";
 import {
   getSavedCredentials,
@@ -55,7 +55,6 @@ import Toast from "./components/Toast";
 
 const TABS = [
   { id: "overview", label: "Ringkasan", icon: LayoutGrid },
-  { id: "wallet", label: "Dompet", icon: Wallet },
   { id: "transactions", label: "Transaksi", icon: ArrowLeftRight },
   { id: "portfolio", label: "Investasi", icon: TrendingUp }
 ];

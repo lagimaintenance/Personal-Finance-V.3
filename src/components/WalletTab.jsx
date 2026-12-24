@@ -67,16 +67,22 @@ export default function WalletTab({
   const [metaColor, setMetaColor] = useState("orange");
   const [metaKind, setMetaKind] = useState("bank");
 
+  function handleSelectCard(card) {
+    if (!card) return;
+    setSelectedId(card.id);
+    setBalanceDraft(String(card.balance ?? 0));
+    setEditingMeta(false);
+    setMetaName(card.name || "");
+    setMetaInst(card.institution || "");
+    setMetaLast4(card.last4 || "");
+    setMetaColor(card.color || "slate");
+    setMetaKind(card.kind || "bank");
+  }
+
   useEffect(() => {
     if (!selectedCard) return;
     setBalanceDraft(String(selectedCard.balance ?? 0));
-    setEditingMeta(false);
-    setMetaName(selectedCard.name || "");
-    setMetaInst(selectedCard.institution || "");
-    setMetaLast4(selectedCard.last4 || "");
-    setMetaColor(selectedCard.color || "slate");
-    setMetaKind(selectedCard.kind || "bank");
-  }, [selectedCard?.id, selectedCard?.balance]);
+  }, [selectedCard?.balance]);
 
   // New account modal state
   const [newName, setNewName] = useState("");
@@ -542,7 +548,7 @@ export default function WalletTab({
                 }}
                 onClick={() => {
                   playSoftClick();
-                  setSelectedId(card.id);
+                  handleSelectCard(card);
                 }}
               >
                 <div className="wl-card-top">

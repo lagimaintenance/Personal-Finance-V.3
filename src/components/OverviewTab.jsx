@@ -14,7 +14,8 @@ import {
   RefreshCw,
   Sparkles,
   Flame,
-  TrendingUp
+  TrendingUp,
+  Wallet
 } from "lucide-react";
 import {
   formatRpWhole,
@@ -1387,8 +1388,20 @@ export default function OverviewTab({
       {/* ==================== STAGE 2: UNIFIED ANALYTICAL BENTO (KPIs + TWINS + BREAKDOWN + INSIGHTS) ==================== */}
       <div className="ov-visual-stage">
         <div className="ov-kpi-trio" aria-label="Ringkasan Saldo dan Investasi">
-          {/* Cash Bersih */}
-          <div className="ov-kpi-tile">
+          {/* Cash Bersih — Klik untuk buka Dompet & Multi-Rekening */}
+          <div
+            className="ov-kpi-tile is-wallet-link"
+            role="button"
+            tabIndex={0}
+            onClick={() => onOpenWallet?.()}
+            onKeyDown={(e) => {
+              if (e.key === "Enter" || e.key === " ") {
+                e.preventDefault();
+                onOpenWallet?.();
+              }
+            }}
+            title="Buka Dompet & Multi-Rekening"
+          >
             <div className="ed-metric-top">
               <span className="ed-lbl">
                 Cash Bersih
@@ -1397,11 +1410,28 @@ export default function OverviewTab({
                     Live
                   </span>
                 )}
+                {onOpenWallet && (
+                  <button
+                    type="button"
+                    className="ov-hero-hist-btn"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      onOpenWallet();
+                    }}
+                    title="Buka Dompet & Multi-Rekening"
+                    aria-label="Buka Dompet & Multi-Rekening"
+                  >
+                    <Wallet size={13} />
+                  </button>
+                )}
               </span>
               <button
                 type="button"
                 className="ed-inline-icon"
-                onClick={() => openLiquidityEditor()}
+                onClick={(e) => {
+                  e.stopPropagation();
+                  openLiquidityEditor();
+                }}
                 title="Edit BCA, RDN & CC"
                 aria-label="Edit Cash Bersih"
               >
@@ -1420,6 +1450,9 @@ export default function OverviewTab({
               BCA {mask(formatCompactRp(metrics.saldoBcaNum))}
               {metrics.cashRdnNum > 0 ? ` · RDN ${mask(formatCompactRp(metrics.cashRdnNum))}` : ""} · CC{" "}
               {mask(formatCompactRp(metrics.tagihanCcNum))}
+              {metrics.manualWalletNet !== 0
+                ? ` · Lain ${mask(formatCompactRp(metrics.manualWalletNet))}`
+                : ""}
             </div>
           </div>
 

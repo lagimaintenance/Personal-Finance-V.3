@@ -205,11 +205,11 @@
 .wl-deck.is-stack {
   display: flex;
   flex-direction: column;
-  padding-top: 0.25rem;
+  padding-top: 0.45rem;
 }
 
 .wl-deck.is-stack .wl-card {
-  margin-top: -58px;
+  margin-top: -50px;
 }
 
 .wl-deck.is-stack .wl-card:first-child {
@@ -217,15 +217,9 @@
 }
 
 .wl-deck.is-stack .wl-card.is-selected {
-  transform: translateY(-8px) scale(1.015);
-  margin-bottom: 18px;
-  box-shadow:
-    0 18px 34px -10px rgba(0, 0, 0, 0.55),
-    0 0 0 2px var(--wl-accent, #38bdf8);
-}
-
-.wl-deck.is-stack .wl-card.is-selected + .wl-card {
-  margin-top: 0;
+  transform: translate3d(0, -10px, 0);
+  border-color: var(--wl-accent, #38bdf8);
+  box-shadow: 0 8px 18px rgba(0, 0, 0, 0.36);
 }
 
 .wl-deck.is-grid {
@@ -235,18 +229,17 @@
 }
 
 .wl-deck.is-grid .wl-card.is-selected {
-  box-shadow:
-    0 14px 28px -10px rgba(0, 0, 0, 0.48),
-    0 0 0 2px var(--wl-accent, #38bdf8);
+  transform: translate3d(0, -3px, 0);
+  border-color: var(--wl-accent, #38bdf8);
 }
 
 .wl-card {
   position: relative;
   width: 100%;
-  min-height: 136px;
+  min-height: 132px;
   padding: 0.95rem 1.05rem;
   border-radius: 18px;
-  border: 1px solid rgba(255, 255, 255, 0.16);
+  border: 1.5px solid rgba(255, 255, 255, 0.16);
   color: #f8fafc;
   text-align: left;
   cursor: pointer;
@@ -254,21 +247,26 @@
   flex-direction: column;
   justify-content: space-between;
   gap: 0.65rem;
-  box-shadow: 0 -4px 16px rgba(0, 0, 0, 0.28), 0 10px 24px -10px rgba(0, 0, 0, 0.45);
-  transition: transform 0.22s cubic-bezier(0.22, 1, 0.36, 1), margin 0.22s ease, box-shadow 0.22s ease;
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.28);
+  transition: transform 0.18s cubic-bezier(0.22, 1, 0.36, 1), border-color 0.15s ease;
+  will-change: transform;
+  contain: layout style paint;
   overflow: hidden;
+  -webkit-tap-highlight-color: transparent;
 }
 
 .wl-card::after {
   content: "";
   position: absolute;
   inset: 0;
-  background: radial-gradient(circle at 85% 18%, rgba(255, 255, 255, 0.16), transparent 55%);
+  background: radial-gradient(circle at 85% 18%, rgba(255, 255, 255, 0.14), transparent 55%);
   pointer-events: none;
 }
 
-.wl-card:hover {
-  transform: translateY(-4px);
+@media (hover: hover) {
+  .wl-card:hover {
+    transform: translate3d(0, -4px, 0);
+  }
 }
 
 .wl-card-top {
