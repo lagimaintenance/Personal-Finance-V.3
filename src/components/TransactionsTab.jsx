@@ -3233,6 +3233,12 @@ export default function TransactionsTab({
                     >
                       <option value="BCA / Manual">RK (Rekening BCA)</option>
                       <option value="Kartu Kredit (CC)">CC (Kartu Kredit BCA)</option>
+                      <option value="SeaBank">SeaBank</option>
+                      <option value="GoPay">GoPay</option>
+                      <option value="OVO">OVO</option>
+                      <option value="DANA">DANA</option>
+                      <option value="Bank Jago">Bank Jago</option>
+                      <option value="blu by BCA">blu by BCA</option>
                       <option value="Tunai / Cash">Tunai / Dompet</option>
                     </select>
                   </div>

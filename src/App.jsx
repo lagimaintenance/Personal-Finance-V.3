@@ -49,7 +49,9 @@ import { resetSesiAgen } from "./services/aiAgent";
 import {
   loadManualWalletAccounts,
   saveManualWalletAccounts,
-  computeWalletSummary
+  computeWalletSummary,
+  applyWalletDeltaFromTransactions,
+  upsertManualWalletAccount
 } from "./utils/walletAccounts";
 import Toast from "./components/Toast";
 
@@ -1345,6 +1347,29 @@ export default function App() {
         };
       });
       await handleAddTransactions(formattedItems);
+      const walletDelta = applyWalletDeltaFromTransactions(manualWalletAccounts, formattedItems);
+      if (walletDelta.changed) {
+        handleUpdateManualWalletAccounts(
+          walletDelta.accounts,
+          `Saldo ${walletDelta.touchedNames.join(", ")} otomatis disesuaikan.`
+        );
+      }
+      return;
+    }
+
+    if (action.type === "update_wallet_balance") {
+      const up = upsertManualWalletAccount(manualWalletAccounts, {
+        name: action.name,
+        balance: action.balance,
+        kind: action.kind,
+        institution: action.institution
+      });
+      if (up.updated) {
+        handleUpdateManualWalletAccounts(
+          up.accounts,
+          `Saldo ${up.name} diperbarui via AI.`
+        );
+      }
       return;
     }
 

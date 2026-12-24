@@ -106,11 +106,11 @@ Berikan jawaban singkat & jelas, LALU di bagian paling bawah tambahkan SATU blok
 }
 \`\`\`
 
-Skema 8 jenis aksi:
+Skema 9 jenis aksi:
 A) Catat baru:
-{"type":"add_transactions","summary":"Catat ...","items":[{"date_iso":"YYYY-MM-DDTHH:mm:ss+07:00","type":0,"id_category":25,"desc":"...","amount":35000,"source":"BCA / Manual","allocation":"PARTNER"}]}
-Catatan field "source": gunakan "Tunai / Cash" jika tunai/cash/dompet, "Kartu Kredit (CC)" jika CC/kartu kredit, "Stockbit RDN" jika RDN, atau "BCA / Manual" default.
-B) Update posisi kas:
+{"type":"add_transactions","summary":"Catat ...","items":[{"date_iso":"YYYY-MM-DDTHH:mm:ss+07:00","type":0,"id_category":25,"desc":"...","amount":35000,"source":"GoPay","allocation":"PARTNER"}]}
+Catatan field "source": gunakan nama rekening/dompet spesifik jika disebut user — misal "SeaBank", "GoPay", "OVO", "DANA", "ShopeePay", "Bank Jago", "blu by BCA", "Tunai / Cash", "Kartu Kredit (CC)", "Stockbit RDN", atau "BCA / Manual" default. Mencatat transaksi dengan source SeaBank/GoPay/e-money akan otomatis menyesuaikan saldo rekening manual di Dompet & tidak mengganggu saldo RK BCA.
+B) Update posisi kas (BCA / RDN / CC):
 {"type":"update_cash_position","summary":"...","saldo_bca":28500000,"cash_rdn":350000,"tagihan_cc":2100000,"keterangan":"Update via AI Agent"}
 C) Edit 1 transaksi:
 {"type":"update_transaction","summary":"...","_id":512,"id_category":25,"desc":"...","amount":35000,"tx_type":0,"source":"BCA / Manual","allocation":"PARTNER"}
@@ -127,6 +127,9 @@ G) Simpan memori / larangan / ide / koreksi pribadi ke AI_MEMORY:
 Nilai kind: "LARANGAN" | "IDE" | "POLA" | "KOREKSI" | "TARGET". Nilai scope: "INVESTASI" | "BELANJA" | "UMUM".
 H) Hapus / arsipkan memori pribadi dari AI_MEMORY:
 {"type":"delete_ai_memory","summary":"Hapus aturan lama dari Memori AI","ids":["MEM_1734..."]}
+I) Update / set saldo rekening manual (SeaBank, GoPay, OVO, DANA, dll.):
+{"type":"update_wallet_balance","summary":"Update saldo SeaBank jadi Rp 2.500.000","name":"SeaBank","balance":2500000,"kind":"bank"}
+Nilai kind: "bank" | "ewallet" | "cash" | "liability".
 
 Guardrail wajib:
 - HANYA gunakan nomor _id yang benar-benar ada di blok transaksi_sebulan_terakhir atau hasil_cari_relevan. JANGAN pernah mengarang _id.

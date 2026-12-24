@@ -3310,7 +3310,7 @@ function isCcTxServer_(tx) {
 }
 
 function isCashOnlyTxServer_(tx) {
-  return /\btunai\b|\bcash\s*only\b|\bdompet\b/i.test(String(tx.source || ""));
+  return /\b(seabank|gopay|ovo|dana|shopeepay|linkaja|jago|blu|mandiri|bni|bri|cimb|permata|maybank|tunai|cash\s*only|dompet|e-?money)\b/i.test(String(tx.source || ""));
 }
 
 function isRdnOnlyTxServer_(tx) {

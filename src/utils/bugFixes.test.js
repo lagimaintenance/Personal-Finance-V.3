@@ -1510,4 +1510,36 @@ test("computeWalletSummary combines auto RK BCA/RDN/CC with manual SeaBank & GoP
   assert.equal(summary.cashBersih, 16_650_000);
 });
 
+test("SeaBank & GoPay transactions do not alter RK BCA and auto-update manual wallet balances", async () => {
+  const { buildDefaultManualWalletAccounts, applyWalletDeltaFromTransactions } = await import("./walletAccounts.js");
+  const gopayTx = { date: Date.now(), type: 0, amount: 45_000, source: "GoPay", desc: "Kopi" };
+  const seabankTx = { date: Date.now(), type: 1, amount: 1_000_000, source: "SeaBank", desc: "Transfer masuk" };
+
+  assert.equal(getTxSourceBadge(gopayTx).label, "GoPay");
+  assert.equal(getTxSourceBadge(seabankTx).label, "SeaBank");
+
+  const anchorMs = new Date("2026-12-01T00:00:00+07:00").getTime();
+  const live = computeLiveCashState({
+    cashPosition: { saldo_bca: 10_000_000, cash_rdn: 0, tagihan_cc: 0 },
+    cashAnchors: [{ account: "BCA", anchor_date_ms: anchorMs, anchor_amount: 10_000_000 }],
+    transactions: [
+      { ...gopayTx, date: anchorMs + 60_000 },
+      { ...seabankTx, date: anchorMs + 120_000 }
+    ],
+    cashTransfers: [],
+    stockTransactions: [],
+    accountSettings: {}
+  });
+  assert.equal(live.effectiveCashPosition.saldo_bca, 10_000_000);
+
+  const seeded = buildDefaultManualWalletAccounts().map((a) =>
+    a.name === "GoPay" ? { ...a, balance: 200_000 } : { ...a, balance: 500_000 }
+  );
+  const deltaRes = applyWalletDeltaFromTransactions(seeded, [gopayTx, seabankTx]);
+  assert.equal(deltaRes.changed, true);
+  assert.equal(deltaRes.accounts.find((a) => a.name === "GoPay").balance, 155_000);
+  assert.equal(deltaRes.accounts.find((a) => a.name === "SeaBank").balance, 1_500_000);
+});
+
+
 

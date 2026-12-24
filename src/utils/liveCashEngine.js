@@ -57,10 +57,13 @@ export function isCreditCardTx(tx) {
   return false;
 }
 
+const EXTERNAL_WALLET_RE =
+  /\b(seabank|gopay|ovo|dana|shopeepay|linkaja|jago|blu|mandiri|bni|bri|cimb|permata|maybank|tunai|cash\s*only|dompet|e-?money)\b/i;
+
 export function isCashOnlyTx(tx) {
   if (!tx) return false;
   const src = String(tx.source || "").toLowerCase().trim();
-  return /\btunai\b|\bcash\s*only\b|\bdompet\b/.test(src);
+  return EXTERNAL_WALLET_RE.test(src);
 }
 
 export function isRdnOnlyTx(tx) {
@@ -74,7 +77,7 @@ export function isRdnOnlyTx(tx) {
 /**
  * Klasifikasi ringkas sumber transaksi untuk badge di daftar transaksi (desktop & mobile)
  * sekaligus filter & edit sumber inline.
- * Returns { code: "CC"|"RK"|"RDN"|"TUNAI"|"OTHER", label: "CC"|"RK"|"RDN"|"Tunai"|"—", title: string, variant: string }
+ * Returns { code: "CC"|"RK"|"RDN"|"TUNAI"|"WALLET"|"OTHER", label: string, title: string, variant: string }
  */
 export function getTxSourceBadge(tx) {
   const rawSrc = String(tx?.source || "").trim();
@@ -102,8 +105,30 @@ export function getTxSourceBadge(tx) {
     return { code: "RDN", label: "RDN", title: rawSrc || "RDN Stockbit", variant: "rdn" };
   }
 
+  if (/\bseabank\b/i.test(srcLower)) {
+    return { code: "WALLET", label: "SeaBank", title: rawSrc, variant: "cash" };
+  }
+  if (/\bgopay\b/i.test(srcLower)) {
+    return { code: "WALLET", label: "GoPay", title: rawSrc, variant: "cash" };
+  }
+  if (/\bovo\b/i.test(srcLower)) {
+    return { code: "WALLET", label: "OVO", title: rawSrc, variant: "cash" };
+  }
+  if (/\bdana\b/i.test(srcLower)) {
+    return { code: "WALLET", label: "DANA", title: rawSrc, variant: "cash" };
+  }
+  if (/\bshopeepay\b/i.test(srcLower)) {
+    return { code: "WALLET", label: "SPay", title: rawSrc, variant: "cash" };
+  }
+  if (/\bjago\b/i.test(srcLower)) {
+    return { code: "WALLET", label: "Jago", title: rawSrc, variant: "cash" };
+  }
+  if (/\bblu\b/i.test(srcLower)) {
+    return { code: "WALLET", label: "blu", title: rawSrc, variant: "cash" };
+  }
+
   if (isCashOnlyTx(tx)) {
-    return { code: "TUNAI", label: "Tunai", title: rawSrc || "Tunai / Dompet", variant: "cash" };
+    return { code: "TUNAI", label: rawSrc || "Tunai", title: rawSrc || "Tunai / Dompet", variant: "cash" };
   }
 
   if (

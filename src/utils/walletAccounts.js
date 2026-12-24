@@ -204,3 +204,74 @@ export function computeWalletSummary(cashPosition = {}, manualAccounts = [], acc
     cashBersih
   };
 }
+
+/**
+ * Adjusts matching manual wallet balances (SeaBank, GoPay, OVO, DANA, etc.)
+ * when transactions are recorded via AI chat or manual form.
+ * Returns { accounts, changed, touchedNames }.
+ */
+export function applyWalletDeltaFromTransactions(manualAccounts = [], txItems = []) {
+  const list = (Array.isArray(manualAccounts) ? manualAccounts : []).map((a) => ({ ...a }));
+  const touched = new Set();
+  let changed = false;
+
+  (Array.isArray(txItems) ? txItems : []).forEach((tx) => {
+    const src = String(tx?.source || "").toLowerCase().trim();
+    const amt = Math.round(Number(tx?.amount) || 0);
+    if (!src || amt <= 0) return;
+
+    const matchIdx = list.findIndex((acc) => {
+      const nameLower = String(acc?.name || "").toLowerCase().trim();
+      if (!nameLower) return false;
+      return src === nameLower || src.includes(nameLower) || nameLower.includes(src);
+    });
+    if (matchIdx === -1) return;
+
+    const acc = list[matchIdx];
+    const isIncome = Number(tx?.type) === 1;
+    const isLiability = acc.kind === "liability";
+    const delta = isLiability ? (isIncome ? -amt : amt) : isIncome ? amt : -amt;
+    list[matchIdx] = {
+      ...acc,
+      balance: Math.round((Number(acc.balance) || 0) + delta),
+      updatedAt: new Date().toISOString()
+    };
+    touched.add(acc.name);
+    changed = true;
+  });
+
+  return { accounts: list, changed, touchedNames: Array.from(touched) };
+}
+
+export function upsertManualWalletAccount(manualAccounts = [], { name, balance, kind, institution } = {}) {
+  const cleanName = String(name || "").trim();
+  if (!cleanName) return { accounts: manualAccounts, updated: false };
+  const list = (Array.isArray(manualAccounts) ? manualAccounts : []).map((a) => ({ ...a }));
+  const idx = list.findIndex((a) => {
+    const n = String(a?.name || "").toLowerCase().trim();
+    const q = cleanName.toLowerCase();
+    return n === q || n.includes(q) || q.includes(n);
+  });
+  const nextBal = Math.round(Number(balance) || 0);
+  if (idx !== -1) {
+    list[idx] = {
+      ...list[idx],
+      balance: nextBal,
+      updatedAt: new Date().toISOString()
+    };
+    return { accounts: list, updated: true, name: list[idx].name };
+  }
+  const tpl = WALLET_TEMPLATES.find((t) => t.name.toLowerCase() === cleanName.toLowerCase());
+  const created = normalizeManualWalletAccount({
+    id: `manual_${Date.now()}_ai`,
+    name: tpl?.name || cleanName,
+    institution: institution || tpl?.institution || (kind === "ewallet" ? "E-Money" : "Bank"),
+    kind: kind || tpl?.kind || "bank",
+    balance: nextBal,
+    last4: tpl?.last4 || cleanName.slice(0, 6).toUpperCase(),
+    color: tpl?.color || "slate",
+    updatedAt: new Date().toISOString()
+  });
+  return { accounts: [...list, created].filter(Boolean), updated: true, name: created.name };
+}
+
