@@ -537,14 +537,14 @@ export function buildLiveFinancialContext(state, userMessage = "") {
     };
   }
 
-  const walletCards = Array.isArray(liveState?.walletSummary?.cards)
-    ? liveState.walletSummary.cards
+  const walletCards = Array.isArray(state?.walletSummary?.cards)
+    ? state.walletSummary.cards
     : null;
-  const manualList = Array.isArray(liveState?.manualWalletAccounts)
-    ? liveState.manualWalletAccounts
+  const manualList = Array.isArray(state?.manualWalletAccounts)
+    ? state.manualWalletAccounts
     : [];
   const manualNet = walletCards
-    ? Number(liveState.walletSummary.manualNet) || 0
+    ? Number(state.walletSummary.manualNet) || 0
     : manualList.reduce((acc, m) => acc + (m.kind === "liability" ? -1 : 1) * (Number(m.balance) || 0), 0);
 
   const saldoBca = Number(cashPosition.saldo_bca || 0);
