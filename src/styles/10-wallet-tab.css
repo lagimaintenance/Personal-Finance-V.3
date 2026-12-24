@@ -635,6 +635,38 @@
   color: var(--accent-green);
 }
 
+.wl-bottom-total {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.85rem;
+  flex-wrap: wrap;
+  padding: 0.85rem 1.05rem;
+  border-radius: var(--radius-md);
+  background: var(--bg-card);
+  border: 1px solid var(--border);
+}
+
+.wl-bottom-total-left {
+  display: flex;
+  align-items: baseline;
+  gap: 0.65rem;
+  flex-wrap: wrap;
+}
+
+.wl-bottom-lbl {
+  font-size: 0.78rem;
+  font-weight: 600;
+  color: var(--text-muted);
+}
+
+.wl-bottom-val {
+  font-size: 1.25rem;
+  font-weight: 800;
+  letter-spacing: -0.02em;
+  color: var(--text);
+}
+
 @media (max-width: 860px) {
   .wl-stage {
     grid-template-columns: 1fr;
@@ -644,5 +676,25 @@
 @media (max-width: 520px) {
   .wl-two-col {
     grid-template-columns: 1fr;
+  }
+
+  .wl-deck.is-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 0.55rem;
+  }
+
+  .wl-deck.is-grid .wl-card {
+    min-height: 118px;
+    padding: 0.75rem 0.8rem;
+  }
+
+  .wl-deck.is-grid .wl-card-bal {
+    font-size: 1.02rem;
+  }
+
+  .wl-deck.is-grid .wl-add-card-slot {
+    min-height: 118px;
+    font-size: 0.74rem;
+    padding: 0.65rem;
   }
 }

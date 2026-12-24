@@ -48,7 +48,7 @@ export default function WalletTab({
   );
 
   const [selectedId, setSelectedId] = useState("auto_bca");
-  const [deckView, setDeckView] = useState("stack"); // "stack" | "grid"
+  const [deckView, setDeckView] = useState("grid"); // "grid" | "stack"
   const [addOpen, setAddOpen] = useState(false);
   const [anchorPanelOpen, setAnchorPanelOpen] = useState(false);
   const [transferOpen, setTransferOpen] = useState(false);
@@ -282,18 +282,6 @@ export default function WalletTab({
           <div className="wl-view-toggle" role="group" aria-label="Mode tampilan kartu">
             <button
               type="button"
-              className={`wl-toggle-btn ${deckView === "stack" ? "is-active" : ""}`}
-              onClick={() => {
-                playSoftClick();
-                setDeckView("stack");
-              }}
-              title="Tampilan Apple Wallet Stack"
-            >
-              <Layers size={13} />
-              <span>Wallet</span>
-            </button>
-            <button
-              type="button"
               className={`wl-toggle-btn ${deckView === "grid" ? "is-active" : ""}`}
               onClick={() => {
                 playSoftClick();
@@ -303,6 +291,18 @@ export default function WalletTab({
             >
               <LayoutGrid size={13} />
               <span>Grid</span>
+            </button>
+            <button
+              type="button"
+              className={`wl-toggle-btn ${deckView === "stack" ? "is-active" : ""}`}
+              onClick={() => {
+                playSoftClick();
+                setDeckView("stack");
+              }}
+              title="Tampilan Apple Wallet Stack"
+            >
+              <Layers size={13} />
+              <span>Wallet</span>
             </button>
           </div>
           <button
@@ -315,64 +315,6 @@ export default function WalletTab({
           >
             <Plus size={14} />
             <span>Tambah Rekening</span>
-          </button>
-        </div>
-      </div>
-
-      {/* Hero Summary Card */}
-      <div className="wl-hero-card">
-        <div className="wl-hero-main">
-          <div className="wl-hero-label">
-            <span>TOTAL CASH BERSIH ({summary.cards.length} REKENING)</span>
-            {liveCashState?.anyAnchored && <span className="ed-live-chip">Auto Live</span>}
-          </div>
-          <div className={`wl-hero-value num-cell ${summary.cashBersih < 0 ? "text-danger" : ""}`}>
-            <RollingNumber
-              value={summary.cashBersih}
-              formatter={formatRpWhole}
-              masked={isMasked}
-              maskFn={mask}
-            />
-          </div>
-          <div className="wl-hero-pills">
-            <span className="wl-pill is-asset">
-              Likuiditas Aktif: <strong>{mask(formatCompactRp(summary.totalAssets))}</strong>
-            </span>
-            <span className="wl-pill is-cc">
-              Tagihan CC / Hutang: <strong>{mask(formatCompactRp(summary.totalLiabilities))}</strong>
-            </span>
-            {summary.manualNet !== 0 && (
-              <span className="wl-pill is-manual">
-                Bank & E-Money Lain: <strong>{mask(formatCompactRp(summary.manualNet))}</strong>
-              </span>
-            )}
-          </div>
-        </div>
-
-        <div className="wl-hero-actions">
-          <button
-            type="button"
-            className="btn btn-ghost btn-sm"
-            onClick={() => {
-              playSoftClick();
-              setTransferOpen((v) => !v);
-              setAnchorPanelOpen(false);
-            }}
-          >
-            <ArrowLeftRight size={13} />
-            <span>Pelunasan CC / Tarik RDN</span>
-          </button>
-          <button
-            type="button"
-            className="btn btn-ghost btn-sm"
-            onClick={() => {
-              playSoftClick();
-              setAnchorPanelOpen((v) => !v);
-              setTransferOpen(false);
-            }}
-          >
-            <SlidersHorizontal size={13} />
-            <span>Atur Anchor Auto</span>
           </button>
         </div>
       </div>
@@ -528,8 +470,8 @@ export default function WalletTab({
         </form>
       )}
 
-      {/* Main Split: Apple Wallet Stack + Inspector */}
-      <div className="wl-stage">
+      {/* Main Split: Grid / Apple Wallet Stack + Inspector */}
+      <div className={`wl-stage ${deckView === "grid" ? "is-grid-mode" : ""}`}>
         <div className={`wl-deck ${deckView === "grid" ? "is-grid" : "is-stack"}`}>
           {summary.cards.map((card, idx) => {
             const theme = WALLET_CARD_THEMES[card.color] || WALLET_CARD_THEMES.slate;
@@ -902,6 +844,47 @@ export default function WalletTab({
             )}
           </div>
         )}
+      </div>
+
+      {/* Compact Bottom Total Cash Bersih */}
+      <div className="wl-bottom-total">
+        <div className="wl-bottom-total-left">
+          <span className="wl-bottom-lbl">Total Cash Bersih</span>
+          <strong className={`wl-bottom-val num-cell ${summary.cashBersih < 0 ? "text-danger" : ""}`}>
+            <RollingNumber
+              value={summary.cashBersih}
+              formatter={formatRpWhole}
+              masked={isMasked}
+              maskFn={mask}
+            />
+          </strong>
+        </div>
+        <div className="wl-hero-actions">
+          <button
+            type="button"
+            className="btn btn-ghost btn-sm"
+            onClick={() => {
+              playSoftClick();
+              setTransferOpen((v) => !v);
+              setAnchorPanelOpen(false);
+            }}
+          >
+            <ArrowLeftRight size={13} />
+            <span>Pelunasan CC / Tarik RDN</span>
+          </button>
+          <button
+            type="button"
+            className="btn btn-ghost btn-sm"
+            onClick={() => {
+              playSoftClick();
+              setAnchorPanelOpen((v) => !v);
+              setTransferOpen(false);
+            }}
+          >
+            <SlidersHorizontal size={13} />
+            <span>Atur Anchor Auto</span>
+          </button>
+        </div>
       </div>
 
       {/* Add Account Modal */}
