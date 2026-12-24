@@ -2976,15 +2976,34 @@ function callExternalAiChat_(payload) {
         message: "API Key NVIDIA / OpenRouter belum diatur. Klik ikon gear di header chat AI untuk memasukkan key."
       };
     }
-    return callOpenAiCompatibleChat_(
+    const nvUrl = cfg.nvidiaApiUrl || cfg.apiUrl || "https://integrate.api.nvidia.com/v1/chat/completions";
+    const nvModel = p.model || cfg.nvidiaModel || cfg.model || "nvidia/nemotron-3-ultra-550b-a55b";
+    const nvOut = callOpenAiCompatibleChat_(
       "NVIDIA",
       nvKey,
-      cfg.nvidiaApiUrl || cfg.apiUrl || "https://integrate.api.nvidia.com/v1/chat/completions",
-      p.model || cfg.nvidiaModel || cfg.model || "nvidia/nemotron-3-ultra-550b-a55b",
+      nvUrl,
+      nvModel,
       systemPrompt,
       messagesIn,
       temperature
     );
+    if (
+      nvOut &&
+      nvOut.status === "error" &&
+      String(nvUrl).indexOf("openrouter.ai") !== -1 &&
+      nvModel !== "openrouter/free"
+    ) {
+      const fbModel = nvModel !== "nvidia/nemotron-3.5-super-vl:free"
+        ? "nvidia/nemotron-3.5-super-vl:free"
+        : "openrouter/free";
+      const nvFb = callOpenAiCompatibleChat_("NVIDIA", nvKey, nvUrl, fbModel, systemPrompt, messagesIn, temperature);
+      if (nvFb && nvFb.status === "ok") return nvFb;
+      if (fbModel !== "openrouter/free") {
+        return callOpenAiCompatibleChat_("NVIDIA", nvKey, nvUrl, "openrouter/free", systemPrompt, messagesIn, temperature);
+      }
+      return nvFb;
+    }
+    return nvOut;
   } catch (err) {
     return {
       status: "error",

@@ -34,7 +34,7 @@ export const EXTERNAL_AI_PRESETS = {
   openrouter: {
     label: "OpenRouter",
     apiUrl: "https://openrouter.ai/api/v1/chat/completions",
-    model: "nvidia/nemotron-3-ultra-550b-a55b:free"
+    model: "nvidia/nemotron-3.5-super-vl:free"
   },
   groq: {
     label: "Groq Free (Qwen 3.8 27B)",
@@ -51,8 +51,9 @@ export const AI_CHAT_MODEL_OPTIONS = {
   nvidia: [
     { id: "nvidia/nemotron-3-ultra-550b-a55b", label: "Nemotron 3 Ultra (NIM)" },
     { id: "nvidia/nemotron-3-super-120b-a12b", label: "Nemotron 3 Super (NIM)" },
-    { id: "nvidia/llama-3.3-nemotron-super-49b-v1.5", label: "Llama 3.3 Nemotron 49B" },
-    { id: "nvidia/nemotron-3-ultra-550b-a55b:free", label: "Nemotron 3 Ultra (OpenRouter)" }
+    { id: "nvidia/nemotron-3.5-super-vl:free", label: "Nemotron 3.5 Super VL (OpenRouter Free)" },
+    { id: "nvidia/nemotron-3.5-lightning:free", label: "Nemotron 3.5 Lightning (OpenRouter Free)" },
+    { id: "nvidia/nemotron-3-ultra-550b-a55b:free", label: "Nemotron 3 Ultra (OpenRouter Free)" }
   ],
   gemini: [
     { id: "gemini-helium", label: "gemini-helium (Prioritas)" },

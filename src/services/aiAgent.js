@@ -909,13 +909,49 @@ export async function kirimPesanKeAgen(pesanUser, liveState, options = {}) {
     }
 
     try {
-      const res = await postFn({
-        action: "aiChat",
-        provider: normalizedProvider,
-        systemPrompt: AGENT_SYSTEM_INSTRUCTION,
-        messages: messagesPayload,
-        temperature: 0.35
-      });
+      let res;
+      try {
+        res = await postFn({
+          action: "aiChat",
+          provider: normalizedProvider,
+          systemPrompt: AGENT_SYSTEM_INSTRUCTION,
+          messages: messagesPayload,
+          temperature: 0.35
+        });
+      } catch (firstErr) {
+        const msg = String(firstErr?.message || "").toLowerCase();
+        const isRetryableProviderErr =
+          msg.includes("404") ||
+          msg.includes("provider returned error") ||
+          msg.includes("429") ||
+          msg.includes("402") ||
+          msg.includes("quota");
+        if (!isRetryableProviderErr || (normalizedProvider !== "nvidia" && normalizedProvider !== "zai")) {
+          throw firstErr;
+        }
+        const fallbackChain =
+          normalizedProvider === "nvidia"
+            ? ["nvidia/nemotron-3.5-super-vl:free", "openrouter/free"]
+            : ["openrouter/free"];
+        let lastErr = firstErr;
+        for (const fbModel of fallbackChain) {
+          try {
+            res = await postFn({
+              action: "aiChat",
+              provider: normalizedProvider,
+              model: fbModel,
+              systemPrompt: AGENT_SYSTEM_INSTRUCTION,
+              messages: messagesPayload,
+              temperature: 0.35
+            });
+            lastErr = null;
+            break;
+          } catch (fbErr) {
+            lastErr = fbErr;
+          }
+        }
+        if (lastErr) throw lastErr;
+      }
 
       const rawReply = res?.data?.text || "";
       const parsed = parseAgentResponse(rawReply);
