@@ -201,6 +201,10 @@
   align-items: start;
 }
 
+.wl-stage.is-grid-mode {
+  grid-template-columns: 1fr;
+}
+
 /* Apple Wallet Stack Deck */
 .wl-deck.is-stack {
   display: flex;
@@ -224,8 +228,14 @@
 
 .wl-deck.is-grid {
   display: grid;
-  grid-template-columns: 1fr;
-  gap: 0.75rem;
+  grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
+  gap: 0.85rem;
+}
+
+.wl-deck.is-grid .wl-card,
+.wl-deck.is-grid .wl-add-card-slot {
+  aspect-ratio: 1.62 / 1;
+  min-height: 0;
 }
 
 .wl-deck.is-grid .wl-card.is-selected {
@@ -679,22 +689,23 @@
   }
 
   .wl-deck.is-grid {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-    gap: 0.55rem;
+    grid-template-columns: 1fr;
+    gap: 0.7rem;
   }
 
-  .wl-deck.is-grid .wl-card {
-    min-height: 118px;
-    padding: 0.75rem 0.8rem;
+  .wl-deck.is-grid .wl-card,
+  .wl-deck.is-grid .wl-add-card-slot {
+    aspect-ratio: 1.72 / 1;
+    min-height: 0;
+    padding: 0.85rem 0.95rem;
   }
 
   .wl-deck.is-grid .wl-card-bal {
-    font-size: 1.02rem;
+    font-size: 1.12rem;
   }
 
   .wl-deck.is-grid .wl-add-card-slot {
-    min-height: 118px;
-    font-size: 0.74rem;
-    padding: 0.65rem;
+    font-size: 0.78rem;
+    padding: 0.75rem;
   }
 }
