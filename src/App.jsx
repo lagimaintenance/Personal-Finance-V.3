@@ -43,8 +43,14 @@ import IdxTradingDeskPanel from "./components/IdxTradingDeskPanel";
 import BackupModal from "./components/BackupModal";
 import MorningGuardModal from "./components/MorningGuardModal";
 import DailyNetWorthPage from "./components/DailyNetWorthPage";
+import WalletTab from "./components/WalletTab";
 import AiChatWidget from "./components/AiChatWidget";
 import { resetSesiAgen } from "./services/aiAgent";
+import {
+  loadManualWalletAccounts,
+  saveManualWalletAccounts,
+  computeWalletSummary
+} from "./utils/walletAccounts";
 import Toast from "./components/Toast";
 
 const TABS = [
