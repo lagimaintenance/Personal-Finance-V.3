@@ -602,7 +602,7 @@ export function computeLiveCashState({
     });
 
     const delta = Math.round(spendTotal - refundTotal - paidTotal);
-    tagihanCc = Math.max(0, Math.round(a.anchor_amount + delta));
+    tagihanCc = Math.round(a.anchor_amount + delta);
 
     ccBreakdown.anchored = true;
     ccBreakdown.anchorAmount = a.anchor_amount;

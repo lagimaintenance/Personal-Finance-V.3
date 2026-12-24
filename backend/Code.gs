@@ -3491,7 +3491,7 @@ function computeLiveCashPositionServer_(anchors, fallbackPos, transactions, stoc
     cfs.forEach(cf => {
       if (cf.kind === "CC_PAYMENT" && cf.date_ms > ms) delta -= cf.amount;
     });
-    tagihanCc = Math.max(0, Math.round(anchors.CC.anchor_amount + delta));
+    tagihanCc = Math.round(anchors.CC.anchor_amount + delta);
   }
 
   return {

@@ -1462,3 +1462,29 @@ test("batchUpdateTransactions_ and batchDeleteTransactions_ use targeted row-bat
   assert.deepEqual(deleteRowsCalls[0], { startRow: 3, count: 2 });
   assert.deepEqual(rows.map((r) => r[0]), [201, 204]);
 });
+
+test("computeLiveCashState keeps negative tagihan_cc (credit balance) on CC overpayment", () => {
+  const anchorMs = new Date("2026-12-01T00:00:00+07:00").getTime();
+  const res = computeLiveCashState({
+    cashPosition: { saldo_bca: 10_000_000, cash_rdn: 0, tagihan_cc: 3_000_000 },
+    cashAnchors: [
+      { account: "BCA", anchor_date_ms: anchorMs, anchor_amount: 10_000_000 },
+      { account: "CC", anchor_date_ms: anchorMs, anchor_amount: 3_000_000 }
+    ],
+    transactions: [],
+    cashTransfers: [
+      {
+        date_ms: new Date("2026-12-24T10:00:00+07:00").getTime(),
+        kind: "CC_PAYMENT",
+        amount: 3_500_000,
+        ref_no: "CC_OVERPAY_1"
+      }
+    ],
+    stockTransactions: [],
+    accountSettings: {}
+  });
+  assert.equal(res.effectiveCashPosition.saldo_bca, 6_500_000);
+  assert.equal(res.effectiveCashPosition.tagihan_cc, -500_000);
+  assert.equal(res.effectiveCashPosition.aktual_cash, 7_000_000);
+});
+
