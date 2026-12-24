@@ -10,19 +10,23 @@
   border-radius: 999px;
   overflow: hidden;
   flex-shrink: 0;
-  background: var(--adv-tint, var(--bg-subtle));
-  border: 1px solid color-mix(in srgb, var(--adv-accent, var(--border-strong)) 35%, transparent);
-  box-shadow: 0 2px 6px -2px rgba(0, 0, 0, 0.32);
+  background: radial-gradient(
+    circle at 50% 35%,
+    color-mix(in srgb, var(--adv-accent, var(--border-strong)) 16%, transparent) 0%,
+    var(--adv-tint, var(--bg-subtle)) 100%
+  );
+  border: 1px solid color-mix(in srgb, var(--adv-accent, var(--border-strong)) 42%, transparent);
+  box-shadow: 0 2px 8px -2px rgba(0, 0, 0, 0.28);
   transition: transform 0.16s var(--ease-ui), box-shadow 0.16s var(--ease-ui);
 }
 
 [data-theme="light"] .adv-avatar {
-  box-shadow: 0 2px 6px -2px rgba(15, 23, 42, 0.14);
+  box-shadow: 0 2px 6px -2px rgba(15, 23, 42, 0.12);
 }
 
 .adv-avatar.has-ring {
   border: 1.5px solid var(--adv-accent, var(--accent-green));
-  box-shadow: 0 0 0 2px color-mix(in srgb, var(--adv-accent, var(--accent-green)) 22%, transparent);
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--adv-accent, var(--accent-green)) 24%, transparent);
 }
 
 .adv-avatar.is-thinking {

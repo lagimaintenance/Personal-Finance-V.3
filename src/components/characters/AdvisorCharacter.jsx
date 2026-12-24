@@ -1,11 +1,7 @@
 import React, { useMemo, useState } from "react";
-import { CAST_VIEWBOX, EXTRACTED_CAST_POSES } from "./extractedCastData";
-import { RIFQI_CAST_POSES } from "./rifqiCastData";
+import { CAST_VIEWBOX, SILHOUETTE_CAST_POSES } from "./silhouetteCastData";
 
-const CAST_REGISTRY = {
-  ...EXTRACTED_CAST_POSES,
-  rifqi: RIFQI_CAST_POSES
-};
+const CAST_REGISTRY = SILHOUETTE_CAST_POSES;
 
 export const TURN_CYCLE = [
   { pose: "front", flipX: false, label: "Depan" },
@@ -17,7 +13,7 @@ export const TURN_CYCLE = [
 ];
 
 const BUST_CROP_OVERRIDES = {
-  rifqi: { x: 45, dy: -4, size: 90 }
+  rifqi: { x: 45, dy: -6, size: 90 }
 };
 
 export function resolveCharacterId(id = "deepseek", ownerVariant = "rifqi") {
@@ -37,7 +33,7 @@ export function getCharacterPose(id = "deepseek", pose = "front", ownerVariant =
   return {
     charId,
     poseName,
-    headY: data.headY ?? 40,
+    headY: data.headY ?? 20,
     paths: data.paths || []
   };
 }
@@ -49,13 +45,13 @@ export function getCharacterViewBox(charId, headY, crop = "full") {
     return `${cfg.x} ${vy} ${cfg.size} ${cfg.size}`;
   }
   if (crop === "half") {
-    return "4 8 172 232";
+    return "4 8 172 200";
   }
   return CAST_VIEWBOX;
 }
 
 /**
- * Renders pure vector <g> paths for a character inside an existing <svg> canvas
+ * Renders pure outline silhouette <g> paths for a character inside an existing <svg> canvas
  * (for example DeskRoundtable conference room seats).
  */
 export function AdvisorCharacterGroup({
@@ -82,15 +78,18 @@ export function AdvisorCharacterGroup({
       <g transform={innerTransform}>
         {paths.map((p, idx) => {
           if (p.sh && !showShadow) return null;
+          const isDetail = p.role === "detail";
           return (
             <path
               key={idx}
               d={p.d}
-              fill={p.f || "none"}
-              stroke={p.s || undefined}
-              strokeWidth={p.w || undefined}
-              strokeLinecap={p.s ? "round" : undefined}
-              strokeLinejoin={p.s ? "round" : undefined}
+              fill="none"
+              stroke={p.s || "currentColor"}
+              strokeWidth={isDetail ? 1.25 : 1.75}
+              strokeOpacity={isDetail ? 0.72 : 0.96}
+              strokeLinecap="round"
+              strokeLinejoin="round"
+              vectorEffect="non-scaling-stroke"
             />
           );
         })}
@@ -180,15 +179,19 @@ export function AdvisorCharacter({
       >
         {paths.map((p, idx) => {
           if (p.sh && !resolvedShowShadow) return null;
+          const isDetail = p.role === "detail";
+          const baseStroke = crop === "bust" ? 1.55 : 1.75;
           return (
             <path
               key={idx}
               d={p.d}
-              fill={p.f || "none"}
-              stroke={p.s || undefined}
-              strokeWidth={p.w || undefined}
-              strokeLinecap={p.s ? "round" : undefined}
-              strokeLinejoin={p.s ? "round" : undefined}
+              fill="none"
+              stroke={p.s || "currentColor"}
+              strokeWidth={isDetail ? baseStroke * 0.72 : baseStroke}
+              strokeOpacity={isDetail ? 0.72 : 0.96}
+              strokeLinecap="round"
+              strokeLinejoin="round"
+              vectorEffect="non-scaling-stroke"
             />
           );
         })}
