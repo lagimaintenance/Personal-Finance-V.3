@@ -138,8 +138,15 @@ export default function App() {
   const [netWorthDaily, setNetWorthDaily] = useState([]);
   const [selectedOverviewMonth, setSelectedOverviewMonth] = useState("all");
   const [accountSettings, setAccountSettings] = useState(null);
+  const [manualWalletAccounts, setManualWalletAccounts] = useState(() =>
+    loadManualWalletAccounts(null)
+  );
   const [contextSession, setContextSession] = useState(null);
   const [aiMemory, setAiMemory] = useState([]);
+
+  useEffect(() => {
+    setManualWalletAccounts(loadManualWalletAccounts(accountSettings));
+  }, [accountSettings?.owner_name]);
 
   const [toast, setToast] = useState(null);
   const toastTimerRef = useRef(null);
@@ -149,6 +156,15 @@ export default function App() {
     if (toastTimerRef.current) clearTimeout(toastTimerRef.current);
     toastTimerRef.current = setTimeout(() => setToast(null), 3200);
   }, []);
+
+  const handleUpdateManualWalletAccounts = useCallback(
+    (nextAccounts, toastMsg = "") => {
+      const saved = saveManualWalletAccounts(accountSettings, nextAccounts);
+      setManualWalletAccounts(saved);
+      if (toastMsg) showToast(toastMsg, "success");
+    },
+    [accountSettings, showToast]
+  );
 
   useEffect(() => {
     document.documentElement.setAttribute("data-theme", theme);
@@ -481,6 +497,11 @@ export default function App() {
   );
 
   const effectiveCashPosition = liveCashState.effectiveCashPosition;
+
+  const walletSummary = useMemo(
+    () => computeWalletSummary(effectiveCashPosition, manualWalletAccounts, accountSettings),
+    [effectiveCashPosition, manualWalletAccounts, accountSettings]
+  );
 
   const dailyNetWorthData = useMemo(
     () =>
@@ -1957,6 +1978,31 @@ export default function App() {
             </motion.div>
           )}
 
+          {activeTab === "wallet" && (
+            <motion.div
+              key="wallet"
+              initial={{ opacity: 0, y: 8 }}
+              animate={{ opacity: 1, y: 0 }}
+              exit={{ opacity: 0, y: -6 }}
+              transition={{ duration: 0.18, ease: [0.16, 1, 0.3, 1] }}
+            >
+              <WalletTab
+                cashPosition={effectiveCashPosition}
+                liveCashState={liveCashState}
+                cashTransfers={cashTransfers}
+                accountSettings={accountSettings}
+                manualAccounts={manualWalletAccounts}
+                onUpdateManualAccounts={handleUpdateManualWalletAccounts}
+                onSaveCashPosition={handleSaveCashPosition}
+                onSaveCashAnchors={handleSaveCashAnchors}
+                onAddCashTransfer={handleAddCashTransfer}
+                onDeleteCashTransfer={handleDeleteCashTransfer}
+                onBack={() => setActiveTab("overview")}
+                isMasked={effectiveZenLocked}
+              />
+            </motion.div>
+          )}
+
           {activeTab === "networth" && (
             <motion.div
               key="networth"
@@ -2036,6 +2082,8 @@ export default function App() {
           transactions,
           categories,
           cashPosition: effectiveCashPosition,
+          manualWalletAccounts,
+          walletSummary,
           monthlyBudgets,
           budgetConfig,
           contextSession,

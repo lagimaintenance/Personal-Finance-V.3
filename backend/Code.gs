@@ -2812,10 +2812,7 @@ function callTriBrainDebateChat_(cfg, payload, systemPrompt, messagesIn, tempera
       "\n\n[INSTRUKSI MODERATOR DEBAT FINAL]\n" +
       "Bandingkan semua pendapat Round 1 DAN hasil audit silang Round 2 terhadap [KONTEKS DATA KEUANGAN LIVE] asli.\n" +
       "1) Cek ulang semua nominal Rp, persentase, _id transaksi, dan logika risiko.\n" +
-      "2) Tulis jawaban ringkas, tajam, dan terstruktur dengan bagian:\n" +
-      "**Kesimpulan Crosscheck:** (jawaban terbaik & paling akurat setelah verifikasi silang antar AI)\n" +
-      "**Poin Sepakat:** (bullet singkat hal yang lolos verifikasi panel)\n" +
-      "**Koreksi / Bantahan Antar Agen:** (sebut spesifik poin AI mana yang dikoreksi/dibantah & putusan berbasis data, atau 'Semua agen sejalan' bila konsisten)\n" +
+      "2) DEFAULT SINGKAT (WAJIB): Tulis jawaban langsung ke inti seperti chatbot normal (2-4 kalimat atau maks 3 bullet pendek). JANGAN bertele-tele atau membuat sub-judul panjang KECUALI pengguna secara eksplisit meminta detail/analisis lengkap/breakdown.\n" +
       "3) ATURAN BLOK ACTION: Jika pengguna meminta mencatat/edit/hapus transaksi, update posisi kas, atau atur Mode Jalan dan mayoritas panel setuju, taruh MAKSIMAL SATU blok ```action ... ``` valid di baris paling bawah (pastikan _id benar-benar ada di data live). Jika hanya analisis/tanya, JANGAN sertakan blok ```action```.";
 
     const judgeSys =

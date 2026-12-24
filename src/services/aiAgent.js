@@ -74,10 +74,12 @@ Prinsip Evaluasi Portofolio & Personal Learning (WAJIB):
 - Perhatikan fase_sampel dna_belanja (mulai batas_valid_belanja): jangan menghakimi pola belanja jangka panjang jika fase_sampel masih KALIBRASI_AWAL — nyatakan secara jujur sampel baru berapa hari/transaksi, sedangkan untuk dna_investasi langsung pakai seluruh rekam jejak saham user (disposition effect, loss streak / cool-off, performa Tier 1/2/3, emiten edge vs anti-edge).
 - Evaluasi konsentrasi posisi (Top-1, Top-3), bantalan defensif (Reksa Dana + Obligasi), serta sinyal rebalancing & audit perilaku langsung dari audit_perilaku_dan_risiko dan portofolio_investasi.
 
-Gaya Komunikasi:
-- Jawab dalam Bahasa Indonesia yang santai, lugas, dan langsung ke inti.
-- Selalu gunakan angka nyata dari [KONTEKS DATA KEUANGAN LIVE] yang dikirimkan bersama pesan pengguna.
-- Format nominal dengan Rp dan pemisah ribuan (contoh: Rp 1.250.000).
+Gaya Komunikasi & Panjang Jawaban (WAJIB):
+- Jawab dalam Bahasa Indonesia yang santai, natural, dan langsung ke inti seperti chatbot biasa.
+- DEFAULT SINGKAT: Maksimal 2–4 kalimat atau 3–4 bullet pendek. Jangan bertele-tele, jangan mengulang angka/data yang tidak ditanya, dan jangan membuat sub-judul panjang.
+- JAWAB PANJANG HANYA JIKA DIMINTA: Berikan analisis mendalam/panjang HANYA bila pengguna secara eksplisit meminta (misal: "jelaskan detail", "analisis lengkap", "breakdown", "panjang", "audit menyeluruh").
+- Selalu gunakan angka nyata dari [KONTEKS DATA KEUANGAN LIVE] (format Rp dengan pemisah ribuan, contoh: Rp 1.250.000).
+- Catatan format konteks: tabel bertanda "|" (mis. transaksi id|tgl|jam|io|src|u|cat|desc|rp, daftar kategori id:nama:tipe) adalah data ringkas yang setara dengan JSON lengkap.
 
 ATURAN EKSEKUSI AKSI:
 Nilai baku field "allocation" (Peruntukan):
@@ -535,14 +537,24 @@ export function buildLiveFinancialContext(state, userMessage = "") {
     };
   }
 
+  const walletCards = Array.isArray(liveState?.walletSummary?.cards)
+    ? liveState.walletSummary.cards
+    : null;
+  const manualList = Array.isArray(liveState?.manualWalletAccounts)
+    ? liveState.manualWalletAccounts
+    : [];
+  const manualNet = walletCards
+    ? Number(liveState.walletSummary.manualNet) || 0
+    : manualList.reduce((acc, m) => acc + (m.kind === "liability" ? -1 : 1) * (Number(m.balance) || 0), 0);
+
   const saldoBca = Number(cashPosition.saldo_bca || 0);
   const cashRdn = Number(cashPosition.cash_rdn || 0);
   const tagihanCc = Number(cashPosition.tagihan_cc || 0);
-  const cashBersih = saldoBca + cashRdn - tagihanCc;
+  const cashBersih = saldoBca + cashRdn - tagihanCc + manualNet;
   const nilaiSaham = portfolioSummary ? portfolioSummary.nilai_pasar_saham : 0;
   const nilaiReksadana = portfolioSummary ? portfolioSummary.nilai_pasar_reksadana : 0;
   const nilaiObligasi = portfolioSummary ? portfolioSummary.nilai_pasar_obligasi : 0;
-  const totalAsetBersih = saldoBca + cashRdn + nilaiSaham + nilaiReksadana + nilaiObligasi - tagihanCc;
+  const totalAsetBersih = cashBersih + nilaiSaham + nilaiReksadana + nilaiObligasi;
 
   const budgetStats = computeBudgetAndBurnRate({
     transactions,
@@ -552,49 +564,118 @@ export function buildLiveFinancialContext(state, userMessage = "") {
     selectedMonth: focusMonth
   });
 
+  const toPipeTx = (t) =>
+    `${t._id}|${t.tgl}|${t.jam}|${t.tipe}|${t.src}|${t.untuk}|${t.cat}|${t.desc}|${t.amt}`;
+
+  const compactPortfolio = portfolioSummary
+    ? {
+        periode: portfolioSummary.periode_terbaru,
+        saham_rp: portfolioSummary.nilai_pasar_saham,
+        rd_rp: portfolioSummary.nilai_pasar_reksadana,
+        ob_rp: portfolioSummary.nilai_pasar_obligasi,
+        total_rp: portfolioSummary.total_investasi,
+        modal_rp: portfolioSummary.total_modal_investasi,
+        unrl_rp: portfolioSummary.unrealized_rp,
+        atribusi: portfolioSummary.atribusi_return,
+        saham_hdr: "sym|qty|avg|last|val|pct",
+        saham: portfolioSummary.saham.map(
+          (h) => `${h.symbol}|${h.qty}|${h.avg}|${h.last}|${h.market_value}|${h.return_pct}%`
+        ),
+        ...(portfolioSummary.obligasi.length
+          ? {
+              obligasi: portfolioSummary.obligasi.map(
+                (b) => `${b.kode}|${b.unit}|${b.market_value}|${b.return_pct}%`
+              )
+            }
+          : {}),
+        ...(portfolioSummary.reksadana.length
+          ? {
+              reksadana: portfolioSummary.reksadana.map(
+                (r) => `${r.nama}|${r.unit}|${r.market_value}|${r.return_pct}%`
+              )
+            }
+          : {}),
+        top_return: portfolioSummary.top_kontributor_return.map(
+          (a) =>
+            `${a.symbol}|tot:${a.total_return_rp}|real:${a.realized_rp}|unrl:${a.unrealized_rp}|div:${a.dividen_kupon_rp}|akt:${a.holding_aktif ? 1 : 0}`
+        )
+      }
+    : null;
+
+  const compactAudit = rulesAndPsychology
+    ? {
+        top1_pct: rulesAndPsychology.konsentrasi_top1_pct,
+        top3_pct: rulesAndPsychology.konsentrasi_top3_pct,
+        def_pct: rulesAndPsychology.bantalan_defensif_pct,
+        win_pct: rulesAndPsychology.win_rate_pct,
+        real_pnl: rulesAndPsychology.est_realized_pnl,
+        div_tot: rulesAndPsychology.passive_income_total,
+        denda_t2: rulesAndPsychology.denda_t2_total,
+        xirr_pct: rulesAndPsychology.xirr_terkini_pct,
+        rebal: rulesAndPsychology.sinyal_rebalancing.map(
+          (s) => `${s.symbol}|${s.tier}|${s.bobot_pct}%|${s.badge}|${s.aksi}`
+        ),
+        pola: rulesAndPsychology.pola_perilaku.map(
+          (p) => `${p.perilaku}|${p.severity}|${p.jumlah_trx}x|${p.dampak_rp}|${p.aturan}`
+        )
+      }
+    : null;
+
+  const dompetRekening = walletCards
+    ? walletCards.map(
+        (c) => `${c.name}|${c.auto ? "AUTO" : "MANUAL"}|${c.isLiability ? "CC/HUTANG" : c.kind}|${c.balance}`
+      )
+    : [
+        `RK BCA|AUTO|bank|${saldoBca}`,
+        `RDN Stockbit|AUTO|bank|${cashRdn}`,
+        `CC BCA|AUTO|liability|${tagihanCc}`,
+        ...manualList.map((m) => `${m.name}|MANUAL|${m.kind}|${Number(m.balance) || 0}`)
+      ];
+
   return JSON.stringify(
     {
-      waktu_sekarang_wib:
+      wib:
         now.toLocaleString("sv-SE", { timeZone: "Asia/Jakarta" }).replace(" ", "T") + "+07:00",
       posisi_aset: {
-        updated_at: cashPosition.updated_at || "-",
+        upd: cashPosition.updated_at || "-",
         saldo_bca: saldoBca,
         cash_rdn: cashRdn,
         tagihan_cc_info: tagihanCc,
+        rekening_manual_net: manualNet,
         cash_bersih: cashBersih,
         nilai_pasar_saham: nilaiSaham,
         nilai_pasar_reksadana: nilaiReksadana,
         nilai_pasar_obligasi: nilaiObligasi,
         total_aset_bersih: totalAsetBersih
       },
-      budget_dan_burn_rate: {
-        master_cap_aktif: budgetStats.masterCapActive,
-        basis_income_bulan_lalu: budgetStats.incomeBasis,
-        target_invest_pct: budgetStats.investTargetPct,
-        plafon_konsumsi_maks: budgetStats.masterConsumptionCap,
-        konsumsi_aktual_non_invest: budgetStats.monthConsumptionSpent,
-        sisa_plafon_konsumsi: budgetStats.masterRemaining,
-        progres_investasi_bulan_ini: budgetStats.investOutflow,
-        target_investasi_rp: budgetStats.investTargetAmount,
-        total_sub_limit_kategori: budgetStats.totalBudget,
-        total_pengeluaran: budgetStats.monthTotalExpense,
-        aman_per_hari: budgetStats.safeToSpendDaily,
+      dompet_rekening: dompetRekening,
+      budget: {
+        cap_aktif: budgetStats.masterCapActive,
+        basis_inc: budgetStats.incomeBasis,
+        target_inv_pct: budgetStats.investTargetPct,
+        plafon_konsumsi: budgetStats.masterConsumptionCap,
+        konsumsi_aktual: budgetStats.monthConsumptionSpent,
+        sisa_plafon: budgetStats.masterRemaining,
+        inv_bln_ini: budgetStats.investOutflow,
+        target_inv_rp: budgetStats.investTargetAmount,
+        aman_hari: budgetStats.safeToSpendDaily,
         sisa_hari: budgetStats.daysRemaining,
-        proyeksi_akhir_bulan: budgetStats.projectedMonthEndExpense,
-        overbudget_kategori: budgetStats.overbudgetItems.map((i) => ({
-          kategori: i.name,
-          spent: i.spent,
-          budget: i.budget
-        }))
+        proyeksi_bln: budgetStats.projectedMonthEndExpense,
+        ...(budgetStats.overbudgetItems.length
+          ? {
+              overbudget: budgetStats.overbudgetItems.map(
+                (i) => `${i.name}:${i.spent}/${i.budget}`
+              )
+            }
+          : {})
       },
-      sesi_konteks_aktif: contextSession || null,
-      ringkasan_bulan_fokus: {
+      ...(contextSession ? { sesi_konteks_aktif: contextSession } : {}),
+      bulan_fokus: {
         periode: focusMonth,
         pemasukan_nyata: Math.round(focusRealIncome),
         total_kas_masuk: Math.round(focusIncome),
         konsumsi_nyata: Math.round(focusConsumptionExpense),
         investasi_keluar: Math.round(focusInvestOut),
-        total_pengeluaran: Math.round(focusExpense),
         surplus_konsumsi: Math.round(focusRealIncome - focusConsumptionExpense),
         savings_rate_pct:
           focusRealIncome > 0
@@ -602,15 +683,19 @@ export function buildLiveFinancialContext(state, userMessage = "") {
             : focusIncome > 0
               ? Number((((focusIncome - focusConsumptionExpense) / focusIncome) * 100).toFixed(1))
               : 0,
-        top_pengeluaran: topCategories,
-        peruntukan_konsumsi: peruntukanBreakdown,
-        sumber_konsumsi: sumberBreakdown
+        top_kat: topCategories.map((c) => `${c.kategori}|${c.total}|${c.trx}x|${c.porsi_pct}%`),
+        peruntukan: peruntukanBreakdown.map((p) => `${p.code}:${p.total}(${p.porsi_pct}%)`),
+        sumber: sumberBreakdown.map((s) => `${s.sumber}:${s.total}`)
       },
-      tren_6_bulan: trend6Months,
-      transaksi_sebulan_terakhir: recentMonthTxs,
-      ...(matchedOlderTxs.length > 0 ? { hasil_cari_relevan: matchedOlderTxs } : {}),
-      portofolio_investasi: portfolioSummary,
-      audit_perilaku_dan_risiko: rulesAndPsychology,
+      tren_6b: trend6Months.map(
+        (m) =>
+          `${m.bulan}|in:${m.pemasukan_nyata}|kons:${m.konsumsi_nyata}|inv:${m.investasi_keluar}|surp:${m.surplus_konsumsi}`
+      ),
+      trx_hdr: "id|tgl|jam|io|src|u|cat|desc|rp",
+      transaksi_sebulan_terakhir: recentMonthTxs.map(toPipeTx),
+      ...(matchedOlderTxs.length > 0 ? { hasil_cari_relevan: matchedOlderTxs.map(toPipeTx) } : {}),
+      ...(compactPortfolio ? { portofolio_investasi: compactPortfolio } : {}),
+      ...(compactAudit ? { audit_perilaku_dan_risiko: compactAudit } : {}),
       profil_dna_pengguna: buildCompactPersonalProfileForChat(
         personalDna ||
           computePersonalDna({
@@ -625,11 +710,7 @@ export function buildLiveFinancialContext(state, userMessage = "") {
           }),
         aiMemory
       ),
-      daftar_kategori_valid: categories.map((c) => ({
-        _id: Number(c._id),
-        NAME: c.NAME,
-        TYPE: Number(c.TYPE)
-      }))
+      kategori_valid: categories.map((c) => `${Number(c._id)}:${c.NAME}:${Number(c.TYPE)}`)
     },
     null,
     0

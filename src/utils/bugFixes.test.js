@@ -1488,3 +1488,26 @@ test("computeLiveCashState keeps negative tagihan_cc (credit balance) on CC over
   assert.equal(res.effectiveCashPosition.aktual_cash, 7_000_000);
 });
 
+test("computeWalletSummary combines auto RK BCA/RDN/CC with manual SeaBank & GoPay accounts", async () => {
+  const { buildDefaultManualWalletAccounts, computeWalletSummary } = await import("./walletAccounts.js");
+  const defaults = buildDefaultManualWalletAccounts();
+  assert.equal(defaults.some((d) => d.name === "SeaBank" && d.kind === "bank"), true);
+  assert.equal(defaults.some((d) => d.name === "GoPay" && d.kind === "ewallet"), true);
+
+  const manual = defaults.map((d) =>
+    d.name === "SeaBank" ? { ...d, balance: 2_500_000 } : { ...d, balance: 350_000 }
+  );
+  const summary = computeWalletSummary(
+    { saldo_bca: 10_000_000, cash_rdn: 5_000_000, tagihan_cc: 1_200_000 },
+    manual,
+    { owner_name: "Rifqi Hasperi", bca_last4: "2578", rdn_account_no: "4994633351" }
+  );
+  assert.equal(summary.cards.length, 5);
+  assert.equal(summary.autoAssets, 15_000_000);
+  assert.equal(summary.manualAssets, 2_850_000);
+  assert.equal(summary.totalAssets, 17_850_000);
+  assert.equal(summary.totalLiabilities, 1_200_000);
+  assert.equal(summary.cashBersih, 16_650_000);
+});
+
+

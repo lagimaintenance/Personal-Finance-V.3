@@ -35,6 +35,7 @@ import {
   getAllocationMeta,
   isInternalRdnWithdrawTx
 } from "../utils/liveCashEngine";
+import { computeWalletSummary } from "../utils/walletAccounts";
 import {
   computeWalletMood,
   computeCashflowSankeyData,
@@ -221,6 +222,8 @@ export default function OverviewTab({
   onNavigateToBudget,
   onNavigateToTransactions,
   onNavigateToPortfolio,
+  manualWalletAccounts = [],
+  onOpenWallet,
   onOpenAi,
   onOpenDailyNetWorth
 }) {
@@ -247,6 +250,7 @@ export default function OverviewTab({
   const [anchorDateTime, setAnchorDateTime] = useState(() => toLocalDateTimeValueFromMs(Date.now()));
   const [keterangan, setKeterangan] = useState(cashPosition.keterangan || "");
   const [savingCash, setSavingCash] = useState(false);
+  const [anchorTargets, setAnchorTargets] = useState({ BCA: true, RDN: true, CC: true });
 
   const [ccPayOpen, setCcPayOpen] = useState(false);
   const [customAnchorTimeOpen, setCustomAnchorTimeOpen] = useState(false);
@@ -487,10 +491,12 @@ export default function OverviewTab({
     const sortedAllAllocs = Object.values(allAllocMap).sort((a, b) => b.total - a.total);
     const sortedKonsumsiAllocs = Object.values(konsumsiAllocMap).sort((a, b) => b.total - a.total);
 
-    const saldoBcaNum = Number(cashPosition.saldo_bca) || 0;
-    const cashRdnNum = Number(cashPosition.cash_rdn) || 0;
-    const tagihanCcNum = Number(cashPosition.tagihan_cc) || 0;
-    const aktualCash = saldoBcaNum + cashRdnNum - tagihanCcNum;
+    const walletSummary = computeWalletSummary(cashPosition, manualWalletAccounts, accountSettings);
+    const saldoBcaNum = walletSummary.saldoBca;
+    const cashRdnNum = walletSummary.cashRdn;
+    const tagihanCcNum = walletSummary.tagihanCc;
+    const manualWalletNet = walletSummary.manualNet;
+    const aktualCash = walletSummary.cashBersih;
 
     const periods = getUniqueStockPeriods(stockPortfolio, mutualFunds);
     let latestPeriodLabel = "-";
@@ -529,8 +535,8 @@ export default function OverviewTab({
       }));
     }
 
-    const totalKas = Math.max(0, saldoBcaNum + cashRdnNum);
-    const totalAsetBersih = saldoBcaNum + cashRdnNum + stockAset + mfAset + bondAset - tagihanCcNum;
+    const totalKas = Math.max(0, walletSummary.totalAssets);
+    const totalAsetBersih = walletSummary.cashBersih + stockAset + mfAset + bondAset;
     const grossWealth = totalKas + stockAset + mfAset + bondAset;
     const kasPct = grossWealth > 0 ? (totalKas / grossWealth) * 100 : 0;
     const stockPct = grossWealth > 0 ? (stockAset / grossWealth) * 100 : 0;
@@ -555,6 +561,7 @@ export default function OverviewTab({
       saldoBcaNum,
       cashRdnNum,
       tagihanCcNum,
+      manualWalletNet,
       aktualCash,
       latestPeriodLabel,
       stockAset,
@@ -683,15 +690,14 @@ export default function OverviewTab({
         const bcaVal = Math.round(Number(saldoBca) || 0);
         const rdnVal = Math.round(Number(cashRdn) || 0);
         const ccVal = Math.round(Number(tagihanCc) || 0);
-        const bd = liveCashState?.breakdown;
         const anchorsToSave = [];
-        if (customAnchorTimeOpen || !bd?.BCA?.anchored || bcaVal !== bd.BCA.liveAmount) {
+        if (anchorTargets.BCA) {
           anchorsToSave.push({ account: "BCA", anchor_date_ms: anchorMs, anchor_amount: bcaVal, note: noteText });
         }
-        if (customAnchorTimeOpen || !bd?.RDN?.anchored || rdnVal !== bd.RDN.liveAmount) {
+        if (anchorTargets.RDN) {
           anchorsToSave.push({ account: "RDN", anchor_date_ms: anchorMs, anchor_amount: rdnVal, note: noteText });
         }
-        if (customAnchorTimeOpen || !bd?.CC?.anchored || ccVal !== bd.CC.liveAmount) {
+        if (anchorTargets.CC) {
           anchorsToSave.push({ account: "CC", anchor_date_ms: anchorMs, anchor_amount: ccVal, note: noteText });
         }
         const finalAnchors = anchorsToSave.length > 0
@@ -1578,6 +1584,51 @@ export default function OverviewTab({
                   placeholder="Samakan Saldo Aktual"
                 />
               </label>
+            </div>
+
+            <div className="anchor-preset-btns" style={{ marginBottom: "0.45rem" }}>
+              <span className="muted" style={{ fontSize: "0.72rem", marginRight: "0.25rem" }}>
+                Kunci Partial:
+              </span>
+              {[
+                { key: "BCA", label: "RK BCA" },
+                { key: "RDN", label: "RDN" },
+                { key: "CC", label: "CC BCA" }
+              ].map((opt) => (
+                <button
+                  key={opt.key}
+                  type="button"
+                  className={`anchor-chip-btn ${anchorTargets[opt.key] ? "is-active" : ""}`}
+                  style={
+                    anchorTargets[opt.key]
+                      ? { borderColor: "var(--accent-green)", color: "var(--accent-green)" }
+                      : { opacity: 0.55 }
+                  }
+                  onClick={() =>
+                    setAnchorTargets((prev) => {
+                      const next = { ...prev, [opt.key]: !prev[opt.key] };
+                      return next.BCA || next.RDN || next.CC ? next : prev;
+                    })
+                  }
+                >
+                  {anchorTargets[opt.key] ? "✓ " : ""}
+                  {opt.label}
+                </button>
+              ))}
+              <button
+                type="button"
+                className="anchor-chip-btn"
+                onClick={() => setAnchorTargets({ BCA: true, RDN: false, CC: false })}
+              >
+                RK Saja
+              </button>
+              <button
+                type="button"
+                className="anchor-chip-btn"
+                onClick={() => setAnchorTargets({ BCA: false, RDN: true, CC: false })}
+              >
+                RDN Saja
+              </button>
             </div>
 
             {customAnchorTimeOpen && (

@@ -1,0 +1,650 @@
+/* ==========================================================================
+   10 — MULTI-ACCOUNT APPLE WALLET WORKSPACE
+   ========================================================================== */
+
+.wl-page {
+  display: flex;
+  flex-direction: column;
+  gap: 1rem;
+  padding-bottom: 5.5rem;
+}
+
+.wl-topbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  flex-wrap: wrap;
+}
+
+.wl-top-left {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+}
+
+.wl-title {
+  margin: 0;
+  font-size: 1.15rem;
+  font-weight: 800;
+  letter-spacing: -0.02em;
+  color: var(--text);
+}
+
+.wl-sub {
+  margin: 0.1rem 0 0;
+  font-size: 0.76rem;
+}
+
+.wl-top-actions {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  flex-wrap: wrap;
+}
+
+.wl-view-toggle {
+  display: inline-flex;
+  background: var(--bg-subtle);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-pill);
+  padding: 2px;
+}
+
+.wl-toggle-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.3rem;
+  padding: 0.28rem 0.65rem;
+  border-radius: var(--radius-pill);
+  border: none;
+  background: transparent;
+  color: var(--text-muted);
+  font-size: 0.73rem;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background-color 0.16s ease, color 0.16s ease;
+}
+
+.wl-toggle-btn.is-active {
+  background: var(--bg-card);
+  color: var(--text);
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.16);
+}
+
+/* Hero Summary */
+.wl-hero-card {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+  flex-wrap: wrap;
+  padding: 1.1rem 1.25rem;
+  border-radius: var(--radius-lg);
+  background: linear-gradient(
+    135deg,
+    color-mix(in srgb, var(--bg-card) 92%, var(--accent-green) 8%) 0%,
+    var(--bg-card) 100%
+  );
+  border: 1px solid var(--border);
+  box-shadow: var(--shadow-card);
+}
+
+.wl-hero-label {
+  display: flex;
+  align-items: center;
+  gap: 0.45rem;
+  font-size: 0.7rem;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  color: var(--text-muted);
+}
+
+.wl-hero-value {
+  font-size: clamp(1.55rem, 3vw, 2.05rem);
+  font-weight: 800;
+  letter-spacing: -0.03em;
+  color: var(--text);
+  margin: 0.2rem 0 0.55rem;
+}
+
+.wl-hero-pills {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.45rem;
+}
+
+.wl-pill {
+  font-size: 0.73rem;
+  padding: 0.24rem 0.62rem;
+  border-radius: var(--radius-pill);
+  background: var(--bg-subtle);
+  border: 1px solid var(--border-hairline);
+  color: var(--text-secondary);
+}
+
+.wl-pill.is-asset strong {
+  color: var(--accent-green);
+}
+
+.wl-pill.is-cc strong {
+  color: var(--danger);
+}
+
+.wl-pill.is-manual strong {
+  color: var(--accent-blue);
+}
+
+.wl-hero-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.45rem;
+}
+
+/* Inline drawers */
+.wl-inline-drawer {
+  padding: 0.95rem 1.1rem;
+  border-radius: var(--radius-md);
+  background: var(--bg-card);
+  border: 1px solid var(--border-strong);
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+}
+
+.wl-drawer-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  font-size: 0.86rem;
+}
+
+.wl-drawer-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(190px, 1fr));
+  gap: 0.7rem;
+}
+
+.wl-drawer-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  flex-wrap: wrap;
+  font-size: 0.74rem;
+}
+
+.wl-field {
+  display: flex;
+  flex-direction: column;
+  gap: 0.28rem;
+  font-size: 0.75rem;
+  color: var(--text-secondary);
+}
+
+.wl-field input,
+.wl-field select {
+  padding: 0.5rem 0.65rem;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border);
+  background: var(--bg-subtle);
+  color: var(--text);
+  font-size: 0.84rem;
+}
+
+/* Main Split Stage */
+.wl-stage {
+  display: grid;
+  grid-template-columns: minmax(290px, 400px) minmax(0, 1fr);
+  gap: 1.15rem;
+  align-items: start;
+}
+
+/* Apple Wallet Stack Deck */
+.wl-deck.is-stack {
+  display: flex;
+  flex-direction: column;
+  padding-top: 0.25rem;
+}
+
+.wl-deck.is-stack .wl-card {
+  margin-top: -58px;
+}
+
+.wl-deck.is-stack .wl-card:first-child {
+  margin-top: 0;
+}
+
+.wl-deck.is-stack .wl-card.is-selected {
+  transform: translateY(-8px) scale(1.015);
+  margin-bottom: 18px;
+  box-shadow:
+    0 18px 34px -10px rgba(0, 0, 0, 0.55),
+    0 0 0 2px var(--wl-accent, #38bdf8);
+}
+
+.wl-deck.is-stack .wl-card.is-selected + .wl-card {
+  margin-top: 0;
+}
+
+.wl-deck.is-grid {
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: 0.75rem;
+}
+
+.wl-deck.is-grid .wl-card.is-selected {
+  box-shadow:
+    0 14px 28px -10px rgba(0, 0, 0, 0.48),
+    0 0 0 2px var(--wl-accent, #38bdf8);
+}
+
+.wl-card {
+  position: relative;
+  width: 100%;
+  min-height: 136px;
+  padding: 0.95rem 1.05rem;
+  border-radius: 18px;
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  color: #f8fafc;
+  text-align: left;
+  cursor: pointer;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: 0.65rem;
+  box-shadow: 0 -4px 16px rgba(0, 0, 0, 0.28), 0 10px 24px -10px rgba(0, 0, 0, 0.45);
+  transition: transform 0.22s cubic-bezier(0.22, 1, 0.36, 1), margin 0.22s ease, box-shadow 0.22s ease;
+  overflow: hidden;
+}
+
+.wl-card::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: radial-gradient(circle at 85% 18%, rgba(255, 255, 255, 0.16), transparent 55%);
+  pointer-events: none;
+}
+
+.wl-card:hover {
+  transform: translateY(-4px);
+}
+
+.wl-card-top {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 0.5rem;
+  position: relative;
+  z-index: 1;
+}
+
+.wl-card-brand {
+  display: flex;
+  flex-direction: column;
+}
+
+.wl-card-name {
+  font-size: 0.96rem;
+  font-weight: 800;
+  letter-spacing: -0.01em;
+}
+
+.wl-card-inst {
+  font-size: 0.68rem;
+  opacity: 0.78;
+}
+
+.wl-card-badges {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+}
+
+.wl-mode-badge {
+  font-size: 0.62rem;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  padding: 0.15rem 0.45rem;
+  border-radius: 999px;
+  border: 1px solid rgba(255, 255, 255, 0.25);
+  background: rgba(15, 23, 42, 0.35);
+}
+
+.wl-mode-badge.is-auto {
+  color: #6ee7b7;
+  border-color: rgba(110, 231, 183, 0.4);
+}
+
+.wl-mode-badge.is-manual {
+  color: #fde68a;
+  border-color: rgba(253, 230, 138, 0.4);
+}
+
+.wl-nfc-icon {
+  opacity: 0.72;
+  transform: rotate(90deg);
+}
+
+.wl-card-mid {
+  position: relative;
+  z-index: 1;
+}
+
+.wl-card-bal-label {
+  display: block;
+  font-size: 0.66rem;
+  opacity: 0.75;
+  margin-bottom: 0.1rem;
+}
+
+.wl-card-bal {
+  font-size: 1.24rem;
+  font-weight: 800;
+  letter-spacing: -0.02em;
+}
+
+.wl-card-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 0.7rem;
+  opacity: 0.82;
+  position: relative;
+  z-index: 1;
+}
+
+.wl-card-num {
+  font-family: var(--font-mono, monospace);
+  letter-spacing: 0.08em;
+}
+
+.wl-add-card-slot {
+  margin-top: 0.85rem;
+  width: 100%;
+  padding: 0.85rem 1rem;
+  border-radius: 16px;
+  border: 1.5px dashed var(--border-strong);
+  background: color-mix(in srgb, var(--bg-subtle) 55%, transparent);
+  color: var(--text-secondary);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.45rem;
+  font-size: 0.8rem;
+  font-weight: 600;
+  cursor: pointer;
+  transition: border-color 0.16s ease, color 0.16s ease, background-color 0.16s ease;
+}
+
+.wl-add-card-slot:hover {
+  border-color: var(--accent-green);
+  color: var(--text);
+  background: var(--accent-green-soft);
+}
+
+/* Inspector */
+.wl-inspector {
+  padding: 1.15rem 1.25rem;
+  border-radius: var(--radius-lg);
+  background: var(--bg-card);
+  border: 1px solid var(--border);
+  box-shadow: var(--shadow-card);
+  display: flex;
+  flex-direction: column;
+  gap: 0.9rem;
+}
+
+.wl-insp-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 0.75rem;
+}
+
+.wl-insp-kicker {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  font-size: 0.72rem;
+  color: var(--text-muted);
+  font-weight: 600;
+}
+
+.wl-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 999px;
+}
+
+.wl-insp-title {
+  margin: 0.18rem 0 0;
+  font-size: 1.15rem;
+  font-weight: 800;
+}
+
+.wl-insp-tools {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+}
+
+.wl-insp-balance-box {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 0.5rem;
+  padding: 0.75rem 0.9rem;
+  border-radius: var(--radius-md);
+  background: var(--bg-subtle);
+  border: 1px solid var(--border-hairline);
+}
+
+.wl-insp-balance-box strong {
+  font-size: 1.22rem;
+  font-weight: 800;
+}
+
+.wl-breakdown-list {
+  display: flex;
+  flex-direction: column;
+  gap: 0.42rem;
+}
+
+.wl-br-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 0.8rem;
+  padding: 0.3rem 0;
+  border-bottom: 1px dashed var(--border-hairline);
+}
+
+.wl-br-row.is-total {
+  border-bottom: none;
+  padding-top: 0.45rem;
+  font-weight: 700;
+}
+
+.wl-insp-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  margin-top: 0.75rem;
+}
+
+.wl-recent-cf {
+  margin-top: 0.85rem;
+  padding-top: 0.75rem;
+  border-top: 1px solid var(--border-hairline);
+  display: flex;
+  flex-direction: column;
+  gap: 0.4rem;
+}
+
+.wl-recent-cf-title {
+  font-size: 0.72rem;
+  font-weight: 700;
+  color: var(--text-muted);
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+
+.wl-cf-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 0.78rem;
+}
+
+.wl-cf-right {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+}
+
+.wl-quick-bumps {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+  margin-top: 0.55rem;
+}
+
+.wl-bump-chip {
+  padding: 0.28rem 0.6rem;
+  border-radius: var(--radius-pill);
+  border: 1px solid var(--border);
+  background: var(--bg-subtle);
+  color: var(--text-secondary);
+  font-size: 0.73rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.wl-bump-chip:hover {
+  border-color: var(--accent-green);
+  color: var(--text);
+}
+
+.wl-two-col {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 0.65rem;
+}
+
+.wl-color-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.45rem;
+  margin-top: 0.2rem;
+}
+
+.wl-color-swatch {
+  width: 26px;
+  height: 26px;
+  border-radius: 999px;
+  border: 2px solid transparent;
+  cursor: pointer;
+}
+
+.wl-color-swatch.is-active {
+  border-color: #fff;
+  box-shadow: 0 0 0 2px var(--accent-green);
+}
+
+/* Modal */
+.wl-modal-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 1200;
+  background: rgba(2, 6, 23, 0.68);
+  backdrop-filter: blur(4px);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 1rem;
+}
+
+.wl-modal {
+  width: 100%;
+  max-width: 470px;
+  background: var(--bg-card);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-lg);
+  padding: 1.15rem 1.25rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.85rem;
+  box-shadow: 0 24px 48px rgba(0, 0, 0, 0.45);
+}
+
+.wl-template-strip {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+}
+
+.wl-tpl-chip {
+  padding: 0.26rem 0.62rem;
+  border-radius: var(--radius-pill);
+  border: 1px solid var(--border);
+  background: var(--bg-subtle);
+  color: var(--text-secondary);
+  font-size: 0.73rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.wl-tpl-chip.is-active {
+  background: var(--accent-green-soft);
+  border-color: var(--accent-green);
+  color: var(--text);
+}
+
+.wl-add-form,
+.wl-meta-form {
+  display: flex;
+  flex-direction: column;
+  gap: 0.7rem;
+}
+
+.wl-modal-foot {
+  display: flex;
+  justify-content: flex-end;
+  gap: 0.5rem;
+  margin-top: 0.25rem;
+}
+
+/* Overview Cash Bersih clickable tile */
+.ov-kpi-tile.is-wallet-link {
+  cursor: pointer;
+  transition: border-color 0.16s ease, transform 0.16s var(--ease-ui), box-shadow 0.16s ease;
+}
+
+.ov-kpi-tile.is-wallet-link:hover {
+  border-color: var(--accent-green-border);
+  transform: translateY(-1px);
+  box-shadow: 0 8px 20px -12px rgba(16, 185, 129, 0.35);
+}
+
+.wl-tile-hint {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.22rem;
+  font-size: 0.68rem;
+  font-weight: 600;
+  color: var(--accent-green);
+}
+
+@media (max-width: 860px) {
+  .wl-stage {
+    grid-template-columns: 1fr;
+  }
+}
+
+@media (max-width: 520px) {
+  .wl-two-col {
+    grid-template-columns: 1fr;
+  }
+}

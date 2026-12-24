@@ -1,0 +1,206 @@
+/**
+ * Multi-Account Wallet State & Aggregation Helpers (Apple Wallet Concept)
+ * - Auto-synced accounts: RK BCA, RDN Stockbit, CC BCA (from liveCashEngine)
+ * - Manual accounts: SeaBank, GoPay (default seeded) + user-added Banks / E-Money / Cash / Other CC
+ */
+
+export const WALLET_ACCOUNT_KINDS = [
+  { id: "bank", label: "Bank Lain", badge: "BANK", isLiability: false },
+  { id: "ewallet", label: "E-Money / Dompet", badge: "E-MONEY", isLiability: false },
+  { id: "cash", label: "Tunai / Cash", badge: "TUNAI", isLiability: false },
+  { id: "liability", label: "Kartu Kredit / Hutang", badge: "KREDIT", isLiability: true }
+];
+
+export const WALLET_CARD_THEMES = {
+  bca: { label: "BCA Sapphire", bg: "linear-gradient(135deg, #0f294a 0%, #174b87 55%, #0c1f3a 100%)", accent: "#38bdf8" },
+  rdn: { label: "RDN Emerald", bg: "linear-gradient(135deg, #082f2a 0%, #0f5247 58%, #07221f 100%)", accent: "#10b981" },
+  cc: { label: "CC Obsidian", bg: "linear-gradient(135deg, #27121b 0%, #4c1d2e 55%, #180c12 100%)", accent: "#fb7185" },
+  orange: { label: "SeaBank Amber", bg: "linear-gradient(135deg, #431a05 0%, #9a3412 58%, #2a1004 100%)", accent: "#fb923c" },
+  sky: { label: "GoPay Sky", bg: "linear-gradient(135deg, #082f49 0%, #0284c7 58%, #0c1f33 100%)", accent: "#38bdf8" },
+  violet: { label: "OVO Violet", bg: "linear-gradient(135deg, #221042 0%, #5b21b6 58%, #15092b 100%)", accent: "#a78bfa" },
+  slate: { label: "Slate Titanium", bg: "linear-gradient(135deg, #18181b 0%, #3f3f46 58%, #111113 100%)", accent: "#a1a1aa" },
+  sage: { label: "Cash Sage", bg: "linear-gradient(135deg, #14291d 0%, #1f4d36 58%, #0e1d15 100%)", accent: "#4ade80" }
+};
+
+export const WALLET_TEMPLATES = [
+  { name: "SeaBank", institution: "SeaBank Indonesia", kind: "bank", color: "orange", last4: "8810" },
+  { name: "GoPay", institution: "GoTo Financial", kind: "ewallet", color: "sky", last4: "GOPAY" },
+  { name: "OVO", institution: "OVO Digital", kind: "ewallet", color: "violet", last4: "OVO" },
+  { name: "DANA", institution: "DANA Indonesia", kind: "ewallet", color: "sky", last4: "DANA" },
+  { name: "Bank Jago", institution: "Bank Jago", kind: "bank", color: "orange", last4: "JAGO" },
+  { name: "blu by BCA", institution: "BCA Digital", kind: "bank", color: "bca", last4: "BLU" },
+  { name: "Tunai / Dompet", institution: "Kas Fisik", kind: "cash", color: "sage", last4: "CASH" },
+  { name: "Kartu Kredit Lain", institution: "Bank Lain", kind: "liability", color: "cc", last4: "CC" }
+];
+
+export function buildDefaultManualWalletAccounts() {
+  return [
+    {
+      id: "manual_seabank_seed",
+      name: "SeaBank",
+      institution: "SeaBank Indonesia",
+      kind: "bank",
+      balance: 0,
+      last4: "8810",
+      color: "orange",
+      updatedAt: ""
+    },
+    {
+      id: "manual_gopay_seed",
+      name: "GoPay",
+      institution: "GoTo Financial",
+      kind: "ewallet",
+      balance: 0,
+      last4: "GOPAY",
+      color: "sky",
+      updatedAt: ""
+    }
+  ];
+}
+
+export function getWalletStorageKey(accountSettings) {
+  const name = String(accountSettings?.owner_name || "default")
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, "_")
+    .replace(/^_|_$/g, "");
+  return `pf_wallet_accounts_v1_${name || "default"}`;
+}
+
+export function normalizeManualWalletAccount(raw, fallbackIdx = 0) {
+  if (!raw || typeof raw !== "object") return null;
+  const kind = WALLET_ACCOUNT_KINDS.some((k) => k.id === raw.kind) ? raw.kind : "bank";
+  const name = String(raw.name || "").trim() || `Rekening ${fallbackIdx + 1}`;
+  const institution = String(raw.institution || "").trim() || (kind === "ewallet" ? "E-Money" : "Bank");
+  const color = WALLET_CARD_THEMES[raw.color] ? raw.color : kind === "ewallet" ? "sky" : kind === "liability" ? "cc" : "slate";
+  return {
+    id: String(raw.id || `manual_${Date.now()}_${fallbackIdx}`),
+    name,
+    institution,
+    kind,
+    balance: Math.round(Number(raw.balance) || 0),
+    last4: String(raw.last4 || "").trim().slice(0, 8).toUpperCase() || "MANUAL",
+    color,
+    updatedAt: String(raw.updatedAt || "")
+  };
+}
+
+export function loadManualWalletAccounts(accountSettings) {
+  try {
+    if (typeof window === "undefined" || !window.localStorage) {
+      return buildDefaultManualWalletAccounts();
+    }
+    const key = getWalletStorageKey(accountSettings);
+    const raw = window.localStorage.getItem(key);
+    if (!raw) {
+      const seeded = buildDefaultManualWalletAccounts();
+      window.localStorage.setItem(key, JSON.stringify(seeded));
+      return seeded;
+    }
+    const parsed = JSON.parse(raw);
+    if (!Array.isArray(parsed)) return buildDefaultManualWalletAccounts();
+    return parsed.map((item, idx) => normalizeManualWalletAccount(item, idx)).filter(Boolean);
+  } catch {
+    return buildDefaultManualWalletAccounts();
+  }
+}
+
+export function saveManualWalletAccounts(accountSettings, accounts) {
+  const clean = (Array.isArray(accounts) ? accounts : [])
+    .map((item, idx) => normalizeManualWalletAccount(item, idx))
+    .filter(Boolean);
+  try {
+    if (typeof window !== "undefined" && window.localStorage) {
+      window.localStorage.setItem(getWalletStorageKey(accountSettings), JSON.stringify(clean));
+    }
+  } catch {
+    /* ignore quota errors */
+  }
+  return clean;
+}
+
+export function computeWalletSummary(cashPosition = {}, manualAccounts = [], accountSettings = null) {
+  const saldoBca = Math.round(Number(cashPosition?.saldo_bca) || 0);
+  const cashRdn = Math.round(Number(cashPosition?.cash_rdn) || 0);
+  const tagihanCc = Math.round(Number(cashPosition?.tagihan_cc) || 0);
+
+  const bcaLast4 = String(accountSettings?.bca_last4 || "").trim() || "BCA";
+  const rdnNo = String(accountSettings?.rdn_account_no || "").trim();
+  const rdnLast4 = rdnNo ? rdnNo.slice(-4) : "RDN";
+
+  const autoCards = [
+    {
+      id: "auto_bca",
+      name: "RK BCA",
+      institution: "Bank Central Asia",
+      kind: "bank",
+      balance: saldoBca,
+      last4: bcaLast4,
+      color: "bca",
+      auto: true,
+      isLiability: false,
+      anchorKey: "BCA"
+    },
+    {
+      id: "auto_rdn",
+      name: "RDN Stockbit",
+      institution: "Rekening Dana Nasabah",
+      kind: "bank",
+      balance: cashRdn,
+      last4: rdnLast4,
+      color: "rdn",
+      auto: true,
+      isLiability: false,
+      anchorKey: "RDN"
+    },
+    {
+      id: "auto_cc",
+      name: "CC BCA",
+      institution: "Kartu Kredit BCA",
+      kind: "liability",
+      balance: tagihanCc,
+      last4: "VISA/MC",
+      color: "cc",
+      auto: true,
+      isLiability: true,
+      anchorKey: "CC"
+    }
+  ];
+
+  const cleanManual = (Array.isArray(manualAccounts) ? manualAccounts : [])
+    .map((m, idx) => normalizeManualWalletAccount(m, idx))
+    .filter(Boolean)
+    .map((m) => ({
+      ...m,
+      auto: false,
+      isLiability: m.kind === "liability"
+    }));
+
+  let manualAssets = 0;
+  let manualLiabilities = 0;
+  cleanManual.forEach((m) => {
+    if (m.isLiability) manualLiabilities += m.balance;
+    else manualAssets += m.balance;
+  });
+
+  const autoAssets = saldoBca + cashRdn;
+  const totalAssets = autoAssets + manualAssets;
+  const totalLiabilities = tagihanCc + manualLiabilities;
+  const cashBersih = totalAssets - totalLiabilities;
+  const manualNet = manualAssets - manualLiabilities;
+
+  return {
+    cards: [...autoCards, ...cleanManual],
+    autoCards,
+    manualCards: cleanManual,
+    saldoBca,
+    cashRdn,
+    tagihanCc,
+    autoAssets,
+    manualAssets,
+    manualLiabilities,
+    manualNet,
+    totalAssets,
+    totalLiabilities,
+    cashBersih
+  };
+}

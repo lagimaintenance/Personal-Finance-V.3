@@ -2435,9 +2435,16 @@ export default function TransactionsTab({
                           ) >= 1 && (
                             <>
                               {" "}
-                              (Saat ini {formatRp(Number(cashPosition.tagihan_cc) || 0)})
+                              · Sistem Live: {formatRp(Number(cashPosition.tagihan_cc) || 0)} (Selisih{" "}
+                              {formatRp(
+                                (Number(cashPosition.tagihan_cc) || 0) -
+                                  (Number(parseMeta.reconciliation.tagihanBaru) || 0)
+                              )}
+                              )
                             </>
                           )}
+                          {" · "}
+                          <em>Anchor tidak dikunci otomatis</em>
                         </span>
                         <button
                           type="button"
@@ -2447,14 +2454,16 @@ export default function TransactionsTab({
                         >
                           <Check size={14} />
                           <span>
-                            {syncingPdfBal ? "Mengunci..." : `Kunci Anchor CC${parseMeta.reconciliation.billingLabel ? ` (${parseMeta.reconciliation.billingLabel})` : ""}`}
+                            {syncingPdfBal
+                              ? "Mengunci..."
+                              : `Kunci Anchor CC${parseMeta.reconciliation.billingLabel ? ` (${parseMeta.reconciliation.billingLabel})` : ""} (Opsional)`}
                           </span>
                         </button>
                       </>
                     ) : (
                       <>
                         <span className="muted num-cell">
-                          Saldo Akhir PDF:{" "}
+                          Saldo Akhir RK PDF:{" "}
                           <strong>{formatRp(parseMeta.reconciliation.saldoAkhir)}</strong>
                           {Math.abs(
                             (Number(cashPosition.saldo_bca) || 0) -
@@ -2462,9 +2471,16 @@ export default function TransactionsTab({
                           ) >= 1 && (
                             <>
                               {" "}
-                              (Saat ini {formatRp(Number(cashPosition.saldo_bca) || 0)})
+                              · Sistem Live: {formatRp(Number(cashPosition.saldo_bca) || 0)} (Selisih{" "}
+                              {formatRp(
+                                (Number(cashPosition.saldo_bca) || 0) -
+                                  (Number(parseMeta.reconciliation.saldoAkhir) || 0)
+                              )}
+                              )
                             </>
                           )}
+                          {" · "}
+                          <em>Anchor tidak dikunci otomatis</em>
                         </span>
                         <button
                           type="button"
@@ -2474,7 +2490,9 @@ export default function TransactionsTab({
                         >
                           <Check size={14} />
                           <span>
-                            {syncingPdfBal ? "Mengunci..." : `Kunci Anchor BCA${parseMeta.reconciliation.statementPeriodLabel ? ` (${parseMeta.reconciliation.statementPeriodLabel})` : ""}`}
+                            {syncingPdfBal
+                              ? "Mengunci..."
+                              : `Kunci Anchor BCA${parseMeta.reconciliation.statementPeriodLabel ? ` (${parseMeta.reconciliation.statementPeriodLabel})` : ""} (Opsional)`}
                           </span>
                         </button>
                       </>
