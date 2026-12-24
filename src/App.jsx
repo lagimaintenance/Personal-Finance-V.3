@@ -1815,6 +1815,12 @@ export default function App() {
                   setZenLocked(false);
                   setActiveTab("networth");
                 }}
+                manualWalletAccounts={manualWalletAccounts}
+                onOpenWallet={() => {
+                  playSoftClick();
+                  setZenLocked(false);
+                  setActiveTab("wallet");
+                }}
                 onOpenAi={() => {
                   playSoftClick();
                   setAiOpen(true);
