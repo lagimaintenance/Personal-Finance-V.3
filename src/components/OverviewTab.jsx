@@ -1410,10 +1410,24 @@ export default function OverviewTab({
                     Live
                   </span>
                 )}
+              </span>
+              <span style={{ display: "inline-flex", alignItems: "center", gap: "0.35rem" }}>
+                <button
+                  type="button"
+                  className="ed-inline-icon"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    openLiquidityEditor();
+                  }}
+                  title="Edit BCA, RDN & CC"
+                  aria-label="Edit Cash Bersih"
+                >
+                  {editingCash ? <X size={13} /> : <Pencil size={12} />}
+                </button>
                 {onOpenWallet && (
                   <button
                     type="button"
-                    className="ov-hero-hist-btn"
+                    className="ed-inline-icon"
                     onClick={(e) => {
                       e.stopPropagation();
                       onOpenWallet();
@@ -1425,18 +1439,6 @@ export default function OverviewTab({
                   </button>
                 )}
               </span>
-              <button
-                type="button"
-                className="ed-inline-icon"
-                onClick={(e) => {
-                  e.stopPropagation();
-                  openLiquidityEditor();
-                }}
-                title="Edit BCA, RDN & CC"
-                aria-label="Edit Cash Bersih"
-              >
-                {editingCash ? <X size={13} /> : <Pencil size={12} />}
-              </button>
             </div>
             <div className={`ed-val num-cell ${metrics.aktualCash < 0 ? "text-danger" : ""}`}>
               <RollingNumber
