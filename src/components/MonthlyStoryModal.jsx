@@ -3,12 +3,6 @@ import { AnimatePresence, motion } from "motion/react";
 import { X, ChevronLeft, ChevronRight, Eye, EyeOff, Flame, Award, TrendingUp, ShoppingBag, Repeat } from "lucide-react";
 import { formatRpWhole, formatCompactRp } from "../utils/formatters";
 import { playSoftClick, playCelebrateChime } from "../utils/soundFx";
-import {
-  AdvisorCharacter,
-  AdvisorStack,
-  resolveOwnerVariant,
-  getOwnerFirstName
-} from "./AdvisorCast";
 
 const TOTAL_SLIDES = 5;
 
@@ -19,14 +13,6 @@ const CONFETTI_PIECES = Array.from({ length: 18 }, (_, i) => ({
   rotate: ((i * 47) % 180) - 90,
   hue: i % 3 === 0 ? "var(--accent-green)" : i % 3 === 1 ? "var(--accent-blue)" : "var(--accent-amber)"
 }));
-
-const STORY_HOSTS = [
-  { id: "deepseek", role: "Audit Belanja & Angka", pose: "present", motion: "present" },
-  { id: "gemini", role: "Pola & Kebiasaan", pose: "action", motion: "celebrate" },
-  { id: "nvidia", role: "Sorotan Portofolio", pose: "action", motion: "present" },
-  { id: "user", role: "Disiplin Harian", pose: "front", motion: "idle" },
-  { id: "zai", role: "Coach & Rapor Akhir", pose: "present", motion: "idle", showStack: true }
-];
 
 export default function MonthlyStoryModal({
   open,
@@ -269,19 +255,6 @@ export default function MonthlyStoryModal({
 
   const active = slides[slideIdx];
   const Icon = active.icon;
-  const ownerVariant = resolveOwnerVariant(accountSettings);
-  const ownerFirst = getOwnerFirstName(accountSettings);
-  const activeHost = STORY_HOSTS[slideIdx] || STORY_HOSTS[0];
-  const hostName =
-    activeHost.id === "user"
-      ? ownerFirst
-      : activeHost.id === "deepseek"
-        ? "DeepSeek"
-        : activeHost.id === "gemini"
-          ? "Gemini"
-          : activeHost.id === "nvidia"
-            ? "NVIDIA"
-            : "Qwen";
   const showCelebration =
     slideIdx === 4 && (storyData.grade.letter === "S" || storyData.grade.letter === "A");
 
@@ -372,38 +345,6 @@ export default function MonthlyStoryModal({
               <X size={16} />
             </button>
           </div>
-        </div>
-
-        {/* Dedicated Editorial Cast Host per Slide */}
-        <div className="story-host-strip">
-          <div className="story-host-left">
-            <div className="story-host-char">
-              <AdvisorCharacter
-                key={activeHost.id}
-                id={activeHost.id}
-                ownerVariant={ownerVariant}
-                pose={activeHost.pose}
-                crop="half"
-                motion={activeHost.motion}
-                interactive
-                width={44}
-                height={56}
-                title={`${hostName} · ${activeHost.role}`}
-              />
-            </div>
-            <div className="story-host-meta">
-              <strong>{hostName}</strong>
-              <span>{activeHost.role}</span>
-            </div>
-          </div>
-          {activeHost.showStack && (
-            <AdvisorStack
-              ids={["deepseek", "nvidia", "gemini", "zai"]}
-              ownerVariant={ownerVariant}
-              size={22}
-              moderatorId="zai"
-            />
-          )}
         </div>
 
         {/* Slide Content with AnimatePresence */}

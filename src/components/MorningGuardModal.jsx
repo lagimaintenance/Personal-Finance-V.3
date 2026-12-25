@@ -11,7 +11,6 @@ import {
   Clock
 } from "lucide-react";
 import { formatRpWhole } from "../utils/formatters";
-import { MorningBriefCastScene, resolveOwnerVariant } from "./AdvisorCast";
 
 const LOSS_PRESETS = [8, 10, 12, 15];
 
@@ -106,11 +105,6 @@ export default function MorningGuardModal({
             </button>
           </div>
         </div>
-
-        <MorningBriefCastScene
-          ownerVariant={resolveOwnerVariant(accountSettings)}
-          hasAlerts={alerts.length > 0}
-        />
 
         {settingsOpen && (
           <div className="mg-settings-bar">

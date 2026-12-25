@@ -1,6 +1,5 @@
 import React, { useState, useEffect } from "react";
 import { ArrowRight } from "lucide-react";
-import { LoginCastHeader, resolveOwnerVariant } from "./AdvisorCast";
 
 export default function LoginOverlay({
   visible,
@@ -44,7 +43,6 @@ export default function LoginOverlay({
     <div className="login-overlay">
       <div className="login-card">
         <div className="login-brand-row"><img src="/favicon.svg" alt="" width="28" height="28" className="brand-logo-img" /><div className="login-kicker">PERSONAL FINANCE</div></div>
-        <LoginCastHeader ownerVariant={resolveOwnerVariant(null, apiUrl)} />
         <h1>Masuk</h1>
         <p className="muted">
           Hubungkan sekali ke Google Sheets Web App. Sesi otomatis tersimpan di perangkat ini.

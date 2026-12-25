@@ -25,7 +25,6 @@ import {
   History
 } from "lucide-react";
 import { playSoftClick } from "../utils/soundFx";
-import { OwnerCoffeeEmptyScene, resolveOwnerVariant } from "./AdvisorCast";
 import {
   formatRp,
   formatCompactRp,
@@ -3025,11 +3024,11 @@ export default function TransactionsTab({
       <div className="tx-mobile-list">
         {!pageSlice.length ? (
           <div className="ed-empty text-center">
-            <OwnerCoffeeEmptyScene
-              ownerVariant={resolveOwnerVariant(accountSettings)}
-              title="Belum ada transaksi di filter ini"
-              subtitle="Coba ubah filter bulan/sumber atau catat transaksi baru."
-            />
+            <Search size={24} className="muted" style={{ marginBottom: "0.4rem", opacity: 0.6 }} />
+            <div style={{ fontWeight: 600 }}>Belum ada transaksi di filter ini</div>
+            <div className="muted" style={{ fontSize: "0.78rem", marginTop: "0.2rem" }}>
+              Coba ubah filter bulan/sumber atau catat transaksi baru.
+            </div>
           </div>
         ) : (
           pageSlice.map((tx) => (
@@ -3086,12 +3085,12 @@ export default function TransactionsTab({
             <tbody>
               {!pageSlice.length ? (
                 <tr>
-                  <td colSpan="9" className="text-center muted">
-                    <OwnerCoffeeEmptyScene
-                      ownerVariant={resolveOwnerVariant(accountSettings)}
-                      title="Belum ada transaksi di filter ini"
-                      subtitle="Coba ubah filter bulan/sumber atau catat transaksi baru."
-                    />
+                  <td colSpan="9" className="text-center muted" style={{ padding: "2rem 1rem" }}>
+                    <Search size={22} style={{ marginBottom: "0.35rem", opacity: 0.55 }} />
+                    <div style={{ fontWeight: 600, color: "var(--text)" }}>Belum ada transaksi di filter ini</div>
+                    <div style={{ fontSize: "0.78rem", marginTop: "0.18rem" }}>
+                      Coba ubah filter bulan/sumber atau catat transaksi baru.
+                    </div>
                   </td>
                 </tr>
               ) : (
