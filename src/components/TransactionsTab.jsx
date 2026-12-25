@@ -1082,7 +1082,7 @@ export default function TransactionsTab({
   }
 
   async function handleSaveSingleRow(tx, patch) {
-    await onUpdateTransaction(tx._id, patch);
+    await onUpdateTransaction(tx._id, patch, undefined, { background: true });
     setPendingEdits((prev) => {
       if (!prev[Number(tx._id)]) return prev;
       const copy = { ...prev };
@@ -1104,7 +1104,7 @@ export default function TransactionsTab({
         source: String(p.source ?? ""),
         allocation: String(p.allocation ?? "")
       }));
-      await onBatchUpdateTransactions(payload);
+      await onBatchUpdateTransactions(payload, { background: true });
       setPendingEdits({});
     } finally {
       setBatchSaving(false);

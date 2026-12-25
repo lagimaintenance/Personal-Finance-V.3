@@ -688,36 +688,54 @@ export default function App() {
     }
   }
 
-  async function handleAddCashTransfer(transferPayload, silent = false) {
+  async function handleAddCashTransfer(transferPayload, silent = false, options = {}) {
+    const incoming = Array.isArray(transferPayload) ? transferPayload : [transferPayload];
+    const optimisticAdded = incoming
+      .filter((it) => it && Number(it.amount) > 0)
+      .map((it, idx) => ({
+        date_ms: Number(it.date_ms) || Date.now(),
+        kind: String(it.kind || "CC_PAYMENT").toUpperCase(),
+        amount: Math.round(Number(it.amount) || 0),
+        desc: String(it.desc || "Pelunasan Kartu Kredit BCA"),
+        ref_no: String(it.ref_no || `TMP_CF_${Date.now()}_${idx}`),
+        source: String(it.source || (demoMode ? "Demo Mode" : "Manual Web"))
+      }));
+
     if (demoMode) {
-      const incoming = Array.isArray(transferPayload) ? transferPayload : [transferPayload];
-      const added = incoming
-        .filter((it) => it && Number(it.amount) > 0)
-        .map((it) => ({
-          date_ms: Number(it.date_ms) || Date.now(),
-          kind: String(it.kind || "CC_PAYMENT").toUpperCase(),
-          amount: Math.round(Number(it.amount) || 0),
-          desc: String(it.desc || "Pelunasan Kartu Kredit BCA"),
-          ref_no: String(it.ref_no || `DEMO_CF_${Date.now()}`),
-          source: String(it.source || "Demo Mode")
-        }));
-      if (added.length > 0) {
-        setCashTransfers((prev) => [...prev, ...added]);
+      if (optimisticAdded.length > 0) {
+        setCashTransfers((prev) => [...prev, ...optimisticAdded]);
       }
       if (!silent) showToast("Pelunasan CC dicatat (Mode Demo).", "success");
       return;
     }
-    try {
-      const res = await post({
-        action: "addCashTransfer",
-        ...(Array.isArray(transferPayload) ? { items: transferPayload } : transferPayload)
-      });
-      if (Array.isArray(res.data)) setCashTransfers(res.data);
-      if (!silent) showToast(res.message || "Pelunasan CC dicatat.", "success");
-    } catch (err) {
-      if (!silent) showToast(err.message, "error");
-      throw err;
+
+    const prevSnapshot = cashTransfers;
+    if (optimisticAdded.length > 0) {
+      setCashTransfers((prev) => [...prev, ...optimisticAdded]);
     }
+    if (options?.background && !silent) {
+      showToast("Tersimpan.", "success");
+    }
+
+    const syncPromise = (async () => {
+      try {
+        const res = await post({
+          action: "addCashTransfer",
+          ...(Array.isArray(transferPayload) ? { items: transferPayload } : transferPayload)
+        });
+        if (Array.isArray(res.data)) setCashTransfers(res.data);
+        if (!options?.background && !silent) {
+          showToast(res.message || "Pelunasan CC dicatat.", "success");
+        }
+      } catch (err) {
+        setCashTransfers(prevSnapshot);
+        if (!silent) showToast(err.message, "error");
+        if (!options?.background) throw err;
+      }
+    })();
+
+    if (options?.background) return;
+    await syncPromise;
   }
 
   async function handleDeleteCashTransfer(item) {
@@ -882,7 +900,7 @@ export default function App() {
     }
   }
 
-  async function handleUpdateTransaction(txId, patchOrCatId, maybeDesc) {
+  async function handleUpdateTransaction(txId, patchOrCatId, maybeDesc, options = {}) {
     if (!demoMode && Number(txId) < 0) {
       showToast("Transaksi baru masih disinkronkan ke Sheet, coba sebentar lagi.", "info");
       return;
@@ -904,22 +922,29 @@ export default function App() {
     }
     const prevSnapshot = transactions;
     setTransactions(applySinglePatch);
-    try {
-      const res = await post({
-        action: "updateTransaction",
-        _id: txId,
-        ...patch
-      });
-      if (res?.data?.categoryRules) setCategoryRules(res.data.categoryRules);
+    if (options?.background) {
       showToast(`#${txId} tersimpan.`, "success");
-    } catch (err) {
-      setTransactions(prevSnapshot);
-      showToast(err.message, "error");
-      throw err;
     }
+    const syncPromise = (async () => {
+      try {
+        const res = await post({
+          action: "updateTransaction",
+          _id: txId,
+          ...patch
+        });
+        if (res?.data?.categoryRules) setCategoryRules(res.data.categoryRules);
+        if (!options?.background) showToast(`#${txId} tersimpan.`, "success");
+      } catch (err) {
+        setTransactions(prevSnapshot);
+        showToast(err.message, "error");
+        if (!options?.background) throw err;
+      }
+    })();
+    if (options?.background) return;
+    await syncPromise;
   }
 
-  async function handleBatchUpdateTransactions(updates) {
+  async function handleBatchUpdateTransactions(updates, options = {}) {
     if (!Array.isArray(updates) || !updates.length) return;
     const patchById = new Map(updates.map((u) => [Number(u._id), u]));
     const applyPatchList = (list) =>
@@ -945,18 +970,27 @@ export default function App() {
     }
     const prevSnapshot = transactions;
     setTransactions(applyPatchList);
-    try {
-      const res = await post({
-        action: "batchUpdateTransactions",
-        updates
-      });
-      if (res?.data?.categoryRules) setCategoryRules(res.data.categoryRules);
-      showToast(res.message || `${updates.length} transaksi tersimpan.`, "success");
-    } catch (err) {
-      setTransactions(prevSnapshot);
-      showToast(err.message, "error");
-      throw err;
+    if (options?.background) {
+      showToast(`${updates.length} transaksi tersimpan.`, "success");
     }
+    const syncPromise = (async () => {
+      try {
+        const res = await post({
+          action: "batchUpdateTransactions",
+          updates
+        });
+        if (res?.data?.categoryRules) setCategoryRules(res.data.categoryRules);
+        if (!options?.background) {
+          showToast(res.message || `${updates.length} transaksi tersimpan.`, "success");
+        }
+      } catch (err) {
+        setTransactions(prevSnapshot);
+        showToast(err.message, "error");
+        if (!options?.background) throw err;
+      }
+    })();
+    if (options?.background) return;
+    await syncPromise;
   }
 
   async function handleSaveCategories(items) {
@@ -1144,6 +1178,9 @@ export default function App() {
     setTransactions((prev) =>
       [...optimisticItems, ...prev].sort((a, b) => b.date - a.date || b._id - a._id)
     );
+    if (options?.background) {
+      showToast("Tersimpan.", "success");
+    }
 
     const syncPromise = (async () => {
       try {
@@ -1175,7 +1212,9 @@ export default function App() {
             loadAllData(false, null, false, true);
           }
         }
-        showToast(res.message || "Tersimpan.", "success");
+        if (!options?.background) {
+          showToast(res.message || "Tersimpan.", "success");
+        }
       } catch (err) {
         setTransactions((prev) => prev.filter((t) => !tempIdSet.has(Number(t._id))));
         showToast(err.message || "Gagal menyimpan transaksi.", "error");

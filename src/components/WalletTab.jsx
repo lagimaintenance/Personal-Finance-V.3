@@ -237,12 +237,16 @@ export default function WalletTab({
     if (amt <= 0) return;
     setSavingCf(true);
     try {
-      await onAddCashTransfer({
-        date_ms: Date.now(),
-        kind: cfKind,
-        amount: amt,
-        desc: cfDesc.trim() || (cfKind === "CC_PAYMENT" ? "Pelunasan Kartu Kredit BCA" : "Tarik Dana RDN ke BCA")
-      });
+      await onAddCashTransfer(
+        {
+          date_ms: Date.now(),
+          kind: cfKind,
+          amount: amt,
+          desc: cfDesc.trim() || (cfKind === "CC_PAYMENT" ? "Pelunasan Kartu Kredit BCA" : "Tarik Dana RDN ke BCA")
+        },
+        false,
+        { background: true }
+      );
       setCfAmount("");
       setTransferOpen(false);
     } finally {

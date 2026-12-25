@@ -773,14 +773,18 @@ export default function OverviewTab({
     setSavingCcPay(true);
     try {
       const dtMs = ccPayDate ? new Date(ccPayDate).getTime() : Date.now();
-      await onAddCashTransfer({
-        date_ms: Number.isFinite(dtMs) ? dtMs : Date.now(),
-        kind: "CC_PAYMENT",
-        amount: Math.round(Number(ccPayAmount)),
-        desc: "Pelunasan Kartu Kredit BCA",
-        source: "Manual Web",
-        force_insert: true
-      });
+      await onAddCashTransfer(
+        {
+          date_ms: Number.isFinite(dtMs) ? dtMs : Date.now(),
+          kind: "CC_PAYMENT",
+          amount: Math.round(Number(ccPayAmount)),
+          desc: "Pelunasan Kartu Kredit BCA",
+          source: "Manual Web",
+          force_insert: true
+        },
+        false,
+        { background: true }
+      );
       setCcPayAmount("");
       setCcPayOpen(false);
     } finally {
