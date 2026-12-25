@@ -957,18 +957,21 @@ export default function TransactionsTab({
     setAdding(true);
     try {
       const epochMs = newDate ? new Date(newDate).getTime() : Date.now();
-      await onAddTransactions([
-        {
-          date: epochMs,
-          type: Number(newType),
-          id_category: Number(newCat),
-          desc: newDesc.trim(),
-          amount: parsedAmt,
-          source: newSource.trim() || "Manual Web",
-          allocation: newAllocation || "SELF",
-          force_insert: true
-        }
-      ]);
+      await onAddTransactions(
+        [
+          {
+            date: epochMs,
+            type: Number(newType),
+            id_category: Number(newCat),
+            desc: newDesc.trim(),
+            amount: parsedAmt,
+            source: newSource.trim() || "Manual Web",
+            allocation: newAllocation || "SELF",
+            force_insert: true
+          }
+        ],
+        { background: true }
+      );
       setModalOpen(false);
       setNewDesc("");
       setNewAmount("");

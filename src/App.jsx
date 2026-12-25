@@ -883,6 +883,10 @@ export default function App() {
   }
 
   async function handleUpdateTransaction(txId, patchOrCatId, maybeDesc) {
+    if (!demoMode && Number(txId) < 0) {
+      showToast("Transaksi baru masih disinkronkan ke Sheet, coba sebentar lagi.", "info");
+      return;
+    }
     const patch =
       typeof patchOrCatId === "object" && patchOrCatId !== null
         ? patchOrCatId
@@ -1046,6 +1050,10 @@ export default function App() {
   }
 
   async function handleDeleteTransaction(txId) {
+    if (!demoMode && Number(txId) < 0) {
+      showToast("Transaksi baru masih disinkronkan ke Sheet, coba sebentar lagi.", "info");
+      return;
+    }
     if (demoMode) {
       setTransactions((prev) => prev.filter((t) => Number(t._id) !== Number(txId)));
       showToast(`#${txId} dihapus (Mode Demo).`, "success");
@@ -1091,7 +1099,7 @@ export default function App() {
   }
 
 
-  async function handleAddTransactions(items) {
+  async function handleAddTransactions(items, options = {}) {
     if (demoMode) {
       const maxId = transactions.reduce((m, t) => Math.max(m, Number(t._id) || 0), 1000);
       const added = (items || []).map((it, idx) => ({
@@ -1107,11 +1115,41 @@ export default function App() {
       showToast(`${added.length} transaksi ditambahkan (Mode Demo).`, "success");
       return;
     }
-    try {
-      const res = await post({ action: "addTransactions", items });
-      const serverRows = Array.isArray(res?.insertedRows) ? res.insertedRows : null;
-      if (serverRows) {
-        if (serverRows.length > 0) {
+
+    const list = Array.isArray(items) ? items : [];
+    if (!list.length) return;
+
+    const baseTempId = Date.now() * 100;
+    const optimisticItems = list.map((it, idx) => ({
+      ...it,
+      _id: -(baseTempId + idx + 1),
+      type: Number(it.type) || 0,
+      id_category: Number(it.id_category) || 39,
+      date: Number(it.date) || Date.now(),
+      amount: Number(it.amount) || 0,
+      desc: String(it.desc || ""),
+      source: String(it.source || "Web App"),
+      validation_status: String(it.validation_status || "MANUAL"),
+      allocation:
+        it.allocation && it.allocation !== "SELF"
+          ? String(it.allocation)
+          : contextSession?.allocation &&
+              contextSession.allocation !== "SELF" &&
+              Number(it.type) === 0
+            ? String(contextSession.allocation)
+            : ""
+    }));
+    const tempIdSet = new Set(optimisticItems.map((x) => Number(x._id)));
+
+    setTransactions((prev) =>
+      [...optimisticItems, ...prev].sort((a, b) => b.date - a.date || b._id - a._id)
+    );
+
+    const syncPromise = (async () => {
+      try {
+        const res = await post({ action: "addTransactions", items: list });
+        const serverRows = Array.isArray(res?.insertedRows) ? res.insertedRows : null;
+        if (serverRows) {
           const normalizedAdded = serverRows.map((tx) => ({
             ...tx,
             _id: Number(tx._id),
@@ -1123,46 +1161,32 @@ export default function App() {
           }));
           const addedIdSet = new Set(normalizedAdded.map((r) => r._id));
           setTransactions((prev) =>
-            [...normalizedAdded, ...prev.filter((t) => !addedIdSet.has(Number(t._id)))].sort(
-              (a, b) => b.date - a.date || b._id - a._id
-            )
+            [
+              ...normalizedAdded,
+              ...prev.filter((t) => !tempIdSet.has(Number(t._id)) && !addedIdSet.has(Number(t._id)))
+            ].sort((a, b) => b.date - a.date || b._id - a._id)
           );
+        } else {
+          const insertedCount = Number(res?.inserted);
+          if (!Number.isNaN(insertedCount) && insertedCount === 0) {
+            setTransactions((prev) => prev.filter((t) => !tempIdSet.has(Number(t._id))));
+          } else {
+            // Reconcile server-assigned _id silently without blocking UI
+            loadAllData(false, null, false, true);
+          }
         }
-      } else {
-        const insertedCount = Number(res?.inserted);
-        if (Number.isNaN(insertedCount) || insertedCount > 0) {
-          setTransactions((prev) => {
-            const maxId = prev.reduce((m, t) => Math.max(m, Number(t._id) || 0), 0);
-            const optimistic = (items || []).map((it, idx) => ({
-              ...it,
-              _id: maxId + idx + 1,
-              type: Number(it.type) || 0,
-              id_category: Number(it.id_category) || 39,
-              date: Number(it.date) || Date.now(),
-              amount: Number(it.amount) || 0,
-              desc: String(it.desc || ""),
-              source: String(it.source || "Web App"),
-              validation_status: String(it.validation_status || "MANUAL"),
-              allocation:
-                it.allocation && it.allocation !== "SELF"
-                  ? String(it.allocation)
-                  : contextSession?.allocation &&
-                      contextSession.allocation !== "SELF" &&
-                      Number(it.type) === 0
-                    ? String(contextSession.allocation)
-                    : ""
-            }));
-            return [...optimistic, ...prev].sort((a, b) => b.date - a.date || b._id - a._id);
-          });
-        }
-        // Reconcile server-assigned _id silently without blocking modal close
-        loadAllData(false, null, false, true);
+        showToast(res.message || "Tersimpan.", "success");
+      } catch (err) {
+        setTransactions((prev) => prev.filter((t) => !tempIdSet.has(Number(t._id))));
+        showToast(err.message || "Gagal menyimpan transaksi.", "error");
+        if (!options?.background) throw err;
       }
-      showToast(res.message || "Tersimpan.", "success");
-    } catch (err) {
-      showToast(err.message, "error");
-      throw err;
+    })();
+
+    if (options?.background) {
+      return;
     }
+    await syncPromise;
   }
 
   function applyStockSnapshotFromRes(d) {
@@ -1346,7 +1370,7 @@ export default function App() {
           force_insert: true
         };
       });
-      await handleAddTransactions(formattedItems);
+      await handleAddTransactions(formattedItems, { background: true });
       const walletDelta = applyWalletDeltaFromTransactions(manualWalletAccounts, formattedItems);
       if (walletDelta.changed) {
         handleUpdateManualWalletAccounts(
