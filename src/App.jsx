@@ -168,6 +168,8 @@ export default function App() {
   const categoriesSeqRef = useRef(0);
   const aiMemorySeqRef = useRef(0);
   const validFromSeqRef = useRef(0);
+  const loadSeqRef = useRef(0);
+  const [historyPartial, setHistoryPartial] = useState(false);
 
   useEffect(() => {
     if (demoMode) {
@@ -236,28 +238,51 @@ export default function App() {
     [creds, demoMode, handleUnauthorized]
   );
 
-  const applyDatasetToState = useCallback((d, isAutoLogin = false) => {
+  const applyDatasetToState = useCallback((d, isAutoLogin = false, options = {}) => {
+    const isPartial = Boolean(d?.partialHistory);
+    const preserveOlder = Boolean(
+      options?.preserveOlderTx || (isPartial && options?.mergeRecentOnly)
+    );
     const sortedCats = (d.categories || []).sort((a, b) =>
       String(a.NAME || "").localeCompare(String(b.NAME || ""))
     );
-    const normalizedTx = (d.transactions || [])
-      .map((tx) => ({
-        ...tx,
-        _id: Number(tx._id),
-        id_category: Number(tx.id_category),
-        type: Number(tx.type),
-        date: Number(tx.date),
-        amount: Number(tx.amount) || 0,
-        desc: String(tx.desc || "")
-      }))
-      .sort((a, b) => b.date - a.date || b._id - a._id);
+    const normalizeRows = (rows) =>
+      (rows || [])
+        .map((tx) => ({
+          ...tx,
+          _id: Number(tx._id),
+          id_category: Number(tx.id_category),
+          type: Number(tx.type),
+          date: Number(tx.date),
+          amount: Number(tx.amount) || 0,
+          desc: String(tx.desc || "")
+        }))
+        .sort((a, b) => b.date - a.date || b._id - a._id);
+    const normalizedTx = normalizeRows(d.transactions);
 
+    setHistoryPartial(isPartial);
     setCategories(sortedCats);
     setCategoryRules(d.categoryRules || []);
     setTransactions((prev) => {
       const inFlightOptimistic = isAutoLogin
         ? []
         : prev.filter((t) => Number(t._id) < 0);
+      if (isPartial && preserveOlder && prev.length > 0) {
+        const freshIdSet = new Set(normalizedTx.map((t) => Number(t._id)));
+        const recentCutoffMs =
+          normalizedTx.length > 0
+            ? Math.min(...normalizedTx.map((t) => Number(t.date) || 0))
+            : Infinity;
+        const olderKept = prev.filter(
+          (t) =>
+            Number(t._id) >= 0 &&
+            (Number(t.date) || 0) < recentCutoffMs &&
+            !freshIdSet.has(Number(t._id))
+        );
+        return [...inFlightOptimistic, ...normalizedTx, ...olderKept].sort(
+          (a, b) => b.date - a.date || b._id - a._id
+        );
+      }
       if (!inFlightOptimistic.length) return normalizedTx;
       return [...inFlightOptimistic, ...normalizedTx].sort(
         (a, b) => b.date - a.date || b._id - a._id
@@ -282,10 +307,16 @@ export default function App() {
     if (d.aiConfig) setAiConfig(d.aiConfig);
     if (Array.isArray(d.aiMemory)) setAiMemory(d.aiMemory);
     setStockPortfolio(d.stockPortfolio || []);
-    setMutualFunds(d.mutualFunds || []);
-    setStockTransactions(d.stockTransactions || []);
+    if (Array.isArray(d.mutualFunds) || !isPartial) {
+      setMutualFunds(d.mutualFunds || []);
+    }
+    if (Array.isArray(d.stockTransactions) || !isPartial) {
+      setStockTransactions(d.stockTransactions || []);
+    }
     setStockbitCashflow(d.stockbitCashflow || []);
-    setNetWorthDaily(Array.isArray(d.netWorthDaily) ? d.netWorthDaily : []);
+    if (Array.isArray(d.netWorthDaily) || !isPartial) {
+      setNetWorthDaily(Array.isArray(d.netWorthDaily) ? d.netWorthDaily : []);
+    }
 
     if (normalizedTx.length > 0) {
       const latestMonth = getMonthKey(normalizedTx[0].date);
@@ -300,8 +331,10 @@ export default function App() {
       const activeCreds = overrideCreds || creds;
       if (!activeCreds.apiUrl || !activeCreds.password) {
         if (!silent) setLoginVisible(true);
-        return;
+        return false;
       }
+
+      const loadSeq = ++loadSeqRef.current;
 
       if (!silent) {
         setSyncing(true);
@@ -309,27 +342,112 @@ export default function App() {
       }
 
       try {
-        const res = await post({ action: "getAll" }, activeCreds);
+        let res;
+        try {
+          res = await post({ action: "getCore" }, activeCreds);
+        } catch (coreErr) {
+          const coreMsg = String(coreErr?.message || "");
+          if (/unknown action|aksi tidak dikenal|tidak dikenal|not supported|tidak didukung/i.test(coreMsg)) {
+            res = await post({ action: "getAll" }, activeCreds);
+          } else {
+            throw coreErr;
+          }
+        }
+        if (loadSeq !== loadSeqRef.current) return false;
         const d = res.data || {};
+        const isPartial = Boolean(d.partialHistory);
 
         saveCredentials(activeCreds.apiUrl, activeCreds.password);
         setCreds(activeCreds);
         setLoginVisible(false);
         setLoginError("");
 
-        const { normalizedTx } = applyDatasetToState(d, isAutoLogin);
-
-        // Simpan snapshot ke IndexedDB untuk Instant Load pada kunjungan berikutnya
-        writeCachedSnapshot(activeCreds.apiUrl, d);
+        const { normalizedTx } = applyDatasetToState(d, isAutoLogin, {
+          mergeRecentOnly: isPartial,
+          preserveOlderTx: isPartial
+        });
 
         const nowStr = new Date().toLocaleTimeString("id-ID", {
           hour: "2-digit",
           minute: "2-digit"
         });
-        setSyncStatus(`${normalizedTx.length.toLocaleString("id-ID")} trx · ${nowStr}`);
+
+        if (!isPartial) {
+          // Simpan snapshot lengkap ke IndexedDB untuk Instant Load pada kunjungan berikutnya
+          writeCachedSnapshot(activeCreds.apiUrl, d);
+          setSyncStatus(`${normalizedTx.length.toLocaleString("id-ID")} trx · ${nowStr}`);
+        } else {
+          const totalHint = Number(d.totalTxCount) || normalizedTx.length;
+          const labelCount =
+            totalHint > normalizedTx.length
+              ? `${normalizedTx.length.toLocaleString("id-ID")}/${totalHint.toLocaleString("id-ID")}`
+              : normalizedTx.length.toLocaleString("id-ID");
+          setSyncStatus(`${labelCount} trx · ${nowStr} (Histori...)`);
+
+          // Stage 2: hydrate full history in background without blocking initial interactive render
+          post({ action: "getHistory" }, activeCreds)
+            .then((hRes) => {
+              if (loadSeq !== loadSeqRef.current) return;
+              const h = hRes?.data || {};
+              const fullTx = Array.isArray(h.transactions)
+                ? h.transactions
+                    .map((tx) => ({
+                      ...tx,
+                      _id: Number(tx._id),
+                      id_category: Number(tx.id_category),
+                      type: Number(tx.type),
+                      date: Number(tx.date),
+                      amount: Number(tx.amount) || 0,
+                      desc: String(tx.desc || "")
+                    }))
+                    .sort((a, b) => b.date - a.date || b._id - a._id)
+                : null;
+              if (fullTx) {
+                setTransactions((prev) => {
+                  const inFlightOptimistic = prev.filter((t) => Number(t._id) < 0);
+                  if (!inFlightOptimistic.length) return fullTx;
+                  return [...inFlightOptimistic, ...fullTx].sort(
+                    (a, b) => b.date - a.date || b._id - a._id
+                  );
+                });
+              }
+              if (Array.isArray(h.stockTransactions)) {
+                setStockTransactions(h.stockTransactions);
+              }
+              if (Array.isArray(h.netWorthDaily)) {
+                setNetWorthDaily(h.netWorthDaily);
+              }
+              setHistoryPartial(false);
+              const fullDataset = {
+                ...d,
+                partialHistory: false,
+                transactions: fullTx || d.transactions,
+                stockTransactions: Array.isArray(h.stockTransactions)
+                  ? h.stockTransactions
+                  : d.stockTransactions,
+                netWorthDaily: Array.isArray(h.netWorthDaily)
+                  ? h.netWorthDaily
+                  : d.netWorthDaily
+              };
+              writeCachedSnapshot(activeCreds.apiUrl, fullDataset);
+              const doneStr = new Date().toLocaleTimeString("id-ID", {
+                hour: "2-digit",
+                minute: "2-digit"
+              });
+              const finalCount = fullTx ? fullTx.length : normalizedTx.length;
+              setSyncStatus(`${finalCount.toLocaleString("id-ID")} trx · ${doneStr}`);
+            })
+            .catch(() => {
+              if (loadSeq !== loadSeqRef.current) return;
+              // Keep core data interactive and keep historyPartial=true so partial rows never overwrite full cache
+              setSyncStatus(`${normalizedTx.length.toLocaleString("id-ID")} trx · ${nowStr} (Core)`);
+            });
+        }
+
         if (!isAutoLogin && !silent) showToast("Tersinkron.", "success");
         return true;
       } catch (err) {
+        if (loadSeq !== loadSeqRef.current) return false;
         const isAuthErr = /password|unauthorized|tidak valid/i.test(String(err?.message || ""));
         if (silent && !isAuthErr) {
           return false;
@@ -347,7 +465,7 @@ export default function App() {
         }
         return false;
       } finally {
-        if (!silent) setSyncing(false);
+        if (!silent && loadSeq === loadSeqRef.current) setSyncing(false);
       }
     },
     [creds, post, showToast, applyDatasetToState]
@@ -355,6 +473,7 @@ export default function App() {
 
   const enterDemoMode = useCallback(
     (unlockImmediately = false) => {
+      loadSeqRef.current += 1;
       const demo = buildDemoDataset();
       setDemoMode(true);
       setLoginVisible(false);
@@ -412,7 +531,7 @@ export default function App() {
 
   // Keep local IndexedDB snapshot warm whenever user edits/saves data
   useEffect(() => {
-    if (demoMode || !creds.apiUrl || loginVisible || transactions.length === 0) return;
+    if (demoMode || historyPartial || !creds.apiUrl || loginVisible || transactions.length === 0) return;
     const timer = setTimeout(() => {
       writeCachedSnapshot(creds.apiUrl, {
         settings: accountSettings,
@@ -437,6 +556,7 @@ export default function App() {
     return () => clearTimeout(timer);
   }, [
     demoMode,
+    historyPartial,
     creds.apiUrl,
     loginVisible,
     accountSettings,
@@ -459,6 +579,8 @@ export default function App() {
   ]);
 
   function clearInMemoryAccountState() {
+    loadSeqRef.current += 1;
+    setHistoryPartial(false);
     resetSesiAgen();
     setAiOpen(false);
     setTransactions([]);

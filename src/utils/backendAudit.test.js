@@ -580,3 +580,83 @@ test("Pre-deploy safety: existing short APP_PASSWORD (<12 chars) logs in cleanly
   assert.equal(dataRows.filter((r) => String(r[3]).includes("ASII")).length, 1);
   assert.equal(dataRows.find((r) => String(r[3]).includes("ASII"))[4], 500001);
 });
+
+test("getCore and getHistory are read-only, getCore matches getAll cashPosition with partialHistory, and getHistory returns full history", () => {
+  const now = Date.now();
+  const oldAnchorMs = now - 200 * 86_400_000;
+  const txRows = [
+    ["_id", "id_category", "desc", "type", "date", "amount", "source", "validation_status", "forex_info", "ref_no", "allocation"]
+  ];
+  // 220 older rows beyond 95 days + 5 recent rows inside 95 days
+  for (let i = 1; i <= 220; i++) {
+    txRows.push([i, 25, `Old ${i}`, 0, now - (120 + i) * 86_400_000, 10_000, "BCA / Manual", "MANUAL", "", "", ""]);
+  }
+  for (let i = 221; i <= 225; i++) {
+    txRows.push([i, 25, `Recent ${i}`, 0, now - (226 - i) * 86_400_000, 50_000, "BCA / Manual", "MANUAL", "", "", ""]);
+  }
+  const sheets = {
+    TRANSACT: createMemorySheet("TRANSACT", txRows),
+    CASH_ANCHORS: createMemorySheet("CASH_ANCHORS", [
+      ["account", "anchor_date_ms", "anchor_date_str", "anchor_amount", "note", "updated_at"],
+      ["BCA", oldAnchorMs, "2026-06-01 00:00 WIB", 50_000_000, "Init", "2026-06-01"]
+    ]),
+    CASH_POSITION: createMemorySheet("CASH_POSITION", [
+      ["updated_at", "saldo_bca", "tagihan_cc", "aktual_cash", "keterangan", "cash_rdn"],
+      ["2026-06-01 00:00 WIB", 50_000_000, 0, 50_000_000, "Init", 0]
+    ]),
+    STOCK_TRANSACTIONS: createMemorySheet("STOCK_TRANSACTIONS", [
+      ["period_str", "date_str", "category", "description", "amount"],
+      ["Desember 2026", "20/12/2026", "Beli", "Beli saham BBCA — 100 lembar @ Rp 10,000.00 (TC Ref: 555666)", 1_000_000]
+    ]),
+    NET_WORTH_DAILY: createMemorySheet("NET_WORTH_DAILY", [
+      ["date_ymd", "total_aset_bersih", "cash_bersih", "saldo_bca", "cash_rdn", "tagihan_cc", "stock_aset", "mf_aset", "bond_aset", "source", "updated_at"],
+      ["2026-12-29", 60_000_000, 50_000_000, 50_000_000, 0, 0, 10_000_000, 0, 0, "SNAPSHOT", "29/12/2026"]
+    ]),
+    SETTINGS: createMemorySheet("SETTINGS", [["key", "value"]])
+  };
+  const mockSs = {
+    getName: () => "DB_Keuangan_Rifqi",
+    getSheetByName: (n) => sheets[n] || null,
+    insertSheet: (n) => { sheets[n] = createMemorySheet(n); return sheets[n]; }
+  };
+
+  const { src, ctx } = loadGasCode("backend/Code.gs", {
+    initialProps: { APP_PASSWORD: "pw-test-value-123" }
+  });
+  const api = vm.runInNewContext(
+    `${src}\ngetAppSpreadsheet_ = () => mockSs; ({ isWriteAction_, doPost })`,
+    { ...ctx, mockSs }
+  );
+
+  assert.equal(api.isWriteAction_("getCore"), false);
+  assert.equal(api.isWriteAction_("getHistory"), false);
+
+  const allRes = JSON.parse(
+    api.doPost({ postData: { contents: JSON.stringify({ action: "getAll", password: "pw-test-value-123" }) } }).body
+  );
+  const coreRes = JSON.parse(
+    api.doPost({ postData: { contents: JSON.stringify({ action: "getCore", password: "pw-test-value-123" }) } }).body
+  );
+  const histRes = JSON.parse(
+    api.doPost({ postData: { contents: JSON.stringify({ action: "getHistory", password: "pw-test-value-123" }) } }).body
+  );
+
+  assert.equal(allRes.status, "ok");
+  assert.equal(coreRes.status, "ok");
+  assert.equal(histRes.status, "ok");
+
+  // getCore matches getAll cashPosition identically (computed from ALL rows including >95d ago)
+  assert.deepEqual(coreRes.data.cashPosition, allRes.data.cashPosition);
+  assert.equal(coreRes.data.partialHistory, true);
+  assert.equal(coreRes.data.totalTxCount, 225);
+  assert.equal(coreRes.data.transactions.length, 200); // 5 in 95d -> padded up to 200 newest
+  assert.equal(Object.prototype.hasOwnProperty.call(coreRes.data, "stockTransactions"), false);
+  assert.equal(Object.prototype.hasOwnProperty.call(coreRes.data, "netWorthDaily"), false);
+  assert.ok(coreRes.data.transactions.some((t) => t._id === 225));
+
+  // getHistory returns full history
+  assert.equal(histRes.data.partialHistory, false);
+  assert.equal(histRes.data.transactions.length, 225);
+  assert.equal(histRes.data.stockTransactions.length, 1);
+  assert.equal(histRes.data.netWorthDaily.length, 1);
+});

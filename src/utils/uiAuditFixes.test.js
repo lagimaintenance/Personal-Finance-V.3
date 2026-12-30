@@ -237,3 +237,18 @@ test("Demo Mode strictly blocks all external AI paths (Firebase AI, GAS, Cloudfl
   assert.match(txSrc, /if \(mode === "ai"\)\s*\{\s*if \(demoMode\)/);
   assert.match(txSrc, /disabled=\{demoMode\}/);
 });
+
+test("App.jsx implements 2-stage getCore + background getHistory hydration safely", () => {
+  const appSrc = readRepoFile("src/App.jsx");
+  assert.match(appSrc, /post\(\{ action: "getCore" \}, activeCreds\)/);
+  assert.match(appSrc, /post\(\{ action: "getAll" \}, activeCreds\)/);
+  assert.match(appSrc, /post\(\{ action: "getHistory" \}, activeCreds\)/);
+  assert.match(appSrc, /mergeRecentOnly:\s*isPartial/);
+  assert.match(appSrc, /preserveOlderTx:\s*isPartial/);
+  assert.match(appSrc, /if \(Array\.isArray\(d\.stockTransactions\) \|\| !isPartial\)/);
+  assert.match(appSrc, /if \(Array\.isArray\(d\.netWorthDaily\) \|\| !isPartial\)/);
+  assert.match(appSrc, /if \(Array\.isArray\(d\.mutualFunds\) \|\| !isPartial\)/);
+  assert.match(appSrc, /if \(!isPartial\) \{\s*\/\/ Simpan snapshot lengkap ke IndexedDB[\s\S]*?writeCachedSnapshot\(activeCreds\.apiUrl, d\)/);
+  assert.match(appSrc, /if \(demoMode \|\| historyPartial \|\| !creds\.apiUrl \|\| loginVisible \|\| transactions\.length === 0\) return;/);
+  assert.match(appSrc, /writeCachedSnapshot\(activeCreds\.apiUrl, fullDataset\)/);
+});

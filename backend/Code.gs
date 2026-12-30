@@ -108,6 +108,8 @@ function isWriteAction_(action) {
   const readOnly = {
     verify: 1,
     getAll: 1,
+    getCore: 1,
+    getHistory: 1,
     td_get_config: 1,
     td_market_data: 1,
     td_strategist: 1,
@@ -212,6 +214,72 @@ function doPost(e) {
           contextSession: getContextSession_(),
           aiConfig: getAiConfigPublic_(),
           aiMemory: readAiMemory_(ss),
+          netWorthDaily: readNetWorthDaily_(ss)
+        }
+      });
+    }
+
+    if (action === "getCore") {
+      const settings = readSettings_(ss);
+      const transactions = readSheetObjects_(ss, SHEET_NAMES.TRANSACT);
+      const stockTransactions = readSheetObjects_(ss, SHEET_NAMES.STOCK_TRANSACTIONS);
+      const cashAnchors = readCashAnchors_(ss);
+      const cashTransfers = readCashTransfers_(ss);
+      const latestCashPos = readLatestCashPosition_(ss);
+      const computedCashPos = computeLiveCashPositionServer_(
+        cashAnchors,
+        latestCashPos,
+        transactions,
+        stockTransactions,
+        cashTransfers,
+        settings
+      );
+
+      const cutoffMs = Date.now() - 95 * 86400000;
+      const toTxMs = tx => {
+        const n = Number(tx && tx.date);
+        if (isFinite(n) && n > 0) return n;
+        const p = Date.parse(String((tx && tx.date) || ""));
+        return isFinite(p) && p > 0 ? p : 0;
+      };
+      let recentTx = transactions.filter(tx => toTxMs(tx) >= cutoffMs);
+      if (recentTx.length < 200 && transactions.length > recentTx.length) {
+        recentTx = transactions
+          .slice()
+          .sort((a, b) => (toTxMs(b) - toTxMs(a)) || ((Number(b._id) || 0) - (Number(a._id) || 0)))
+          .slice(0, 200);
+      }
+
+      return jsonResponse_({
+        status: "ok",
+        data: {
+          partialHistory: true,
+          totalTxCount: transactions.length,
+          settings: settings,
+          transactions: recentTx,
+          cashPosition: computedCashPos,
+          cashAnchors: cashAnchors,
+          cashTransfers: cashTransfers,
+          stockPortfolio: readSheetObjects_(ss, SHEET_NAMES.STOCK_PORTFOLIO),
+          stockbitCashflow: readSheetObjects_(ss, SHEET_NAMES.STOCKBIT_CASHFLOW),
+          categories: readCategories_(ss),
+          categoryRules: readCategoryRules_(ss),
+          monthlyBudgets: readBudgets_(ss),
+          budgetConfig: getBudgetConfig_(),
+          contextSession: getContextSession_(),
+          aiConfig: getAiConfigPublic_(),
+          aiMemory: readAiMemory_(ss)
+        }
+      });
+    }
+
+    if (action === "getHistory") {
+      return jsonResponse_({
+        status: "ok",
+        data: {
+          partialHistory: false,
+          transactions: readSheetObjects_(ss, SHEET_NAMES.TRANSACT),
+          stockTransactions: readSheetObjects_(ss, SHEET_NAMES.STOCK_TRANSACTIONS),
           netWorthDaily: readNetWorthDaily_(ss)
         }
       });
