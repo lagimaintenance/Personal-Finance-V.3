@@ -709,3 +709,37 @@
     padding: 0.75rem;
   }
 }
+
+/* Light Theme Overrides */
+[data-theme="light"] .wl-toggle-btn.is-active {
+  box-shadow: 0 1px 4px rgba(15, 23, 42, 0.1);
+}
+
+[data-theme="light"] .wl-card {
+  border-color: rgba(15, 23, 42, 0.12);
+  box-shadow: 0 6px 16px -4px rgba(15, 23, 42, 0.18);
+}
+
+[data-theme="light"] .wl-deck.is-stack .wl-card.is-selected {
+  box-shadow: 0 10px 22px -4px rgba(15, 23, 42, 0.24);
+}
+
+[data-theme="light"] .wl-color-swatch.is-active {
+  border-color: #0f172a;
+}
+
+[data-theme="light"] .wl-modal-backdrop {
+  background: rgba(15, 23, 42, 0.42);
+}
+
+[data-theme="light"] .wl-modal {
+  box-shadow: 0 24px 48px rgba(15, 23, 42, 0.16);
+}
+
+[data-theme="light"] .ov-kpi-tile.is-wallet-link:hover {
+  box-shadow: 0 8px 20px -12px rgba(4, 120, 87, 0.24);
+}
+
+[data-theme="light"] .wl-pill.is-manual strong {
+  color: #0369a1;
+}

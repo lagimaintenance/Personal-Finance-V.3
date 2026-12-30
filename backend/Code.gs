@@ -8,7 +8,7 @@
  *   - AI_API_KEY     : API key OpenRouter / DeepSeek / Groq (opsional)
  */
 
-const DEFAULT_PASSWORD = "GANTI_PASSWORD_DISINI"; // Set APP_PASSWORD di Script Properties
+// Fail-closed: APP_PASSWORD wajib diisi di Project Settings -> Script Properties.
 
 const SHEET_NAMES = {
   TRANSACT: "TRANSACT",
@@ -77,12 +77,13 @@ const DEFAULT_CATEGORIES = [
 function getConfiguredPassword_() {
   const props = PropertiesService.getScriptProperties();
   const saved = props.getProperty("APP_PASSWORD");
-  return saved && saved.trim() ? saved.trim() : DEFAULT_PASSWORD;
+  return saved && saved.trim() ? saved.trim() : "";
 }
 
 function checkAuth_(password) {
-  if (!password) return false;
-  return String(password).trim() === getConfiguredPassword_();
+  const expected = getConfiguredPassword_();
+  if (!expected || !password) return false;
+  return constantTimeEquals_(String(password).trim(), expected);
 }
 
 function jsonResponse_(obj) {
@@ -116,12 +117,23 @@ function isWriteAction_(action) {
     td_portfolio_audit: 1,
     td_scan_watchlist: 1,
     td_test_models: 1,
-    aiChat: 1
+    aiChat: 1,
+    ai_get_feedback: 1
   };
   return !readOnly[String(action || "")];
 }
 
 function doPost(e) {
+  // Handle HTML form POST for AI Review approve/reject confirmation (HMAC + nonce protected, no password)
+  const formParams = (e && e.parameter) || {};
+  const postType = String((e && e.postData && e.postData.type) || "").toLowerCase();
+  if (
+    formParams.action === "ai_review" &&
+    (postType.indexOf("application/x-www-form-urlencoded") !== -1 || postType.indexOf("multipart/form-data") !== -1 || !e || !e.postData || !e.postData.contents)
+  ) {
+    return handleAiReviewPost_(formParams);
+  }
+
   let writeLock = null;
   try {
     const raw = e && e.postData && e.postData.contents ? e.postData.contents : "{}";
@@ -131,7 +143,16 @@ function doPost(e) {
     const webhookSecret = payload.webhook_secret || "";
     const isWebhookAllowed = action === "ai_daily_notify" || action === "ai_get_feedback";
 
-    if (!checkAuth_(password) && !(isWebhookAllowed && checkAiWebhookSecret_(webhookSecret))) {
+    const configuredPw = getConfiguredPassword_();
+    const webhookOk = isWebhookAllowed && checkAiWebhookSecret_(webhookSecret);
+    if (!configuredPw && !webhookOk) {
+      return jsonResponse_({
+        status: "error",
+        code: "NOT_CONFIGURED",
+        message: "Script Property APP_PASSWORD belum diisi di Google Apps Script."
+      });
+    }
+    if (!checkAuth_(password) && !webhookOk) {
       return jsonResponse_({ status: "error", code: "UNAUTHORIZED", message: "Password salah atau tidak valid." });
     }
 
@@ -150,8 +171,8 @@ function doPost(e) {
 
     if (action === "changePassword") {
       const newPass = String(payload.newPassword || "").trim();
-      if (newPass.length < 4) {
-        return jsonResponse_({ status: "error", message: "Password baru minimal 4 karakter." });
+      if (newPass.length < 12) {
+        return jsonResponse_({ status: "error", message: "Password baru minimal 12 karakter." });
       }
       PropertiesService.getScriptProperties().setProperty("APP_PASSWORD", newPass);
       return jsonResponse_({ status: "ok", message: "Password berhasil diperbarui." });
@@ -551,6 +572,30 @@ function readCategories_(ss) {
     .sort((a, b) => a.NAME.localeCompare(b.NAME));
 }
 
+function writeSheetRowsSafely_(sheet, rows, minCols, textCols, oldLastRow, oldLastCol) {
+  const prevLastRow = typeof oldLastRow === "number" ? oldLastRow : sheet.getLastRow();
+  const prevLastCol = Math.max(typeof oldLastCol === "number" ? oldLastCol : sheet.getLastColumn(), minCols);
+  let writeCols = minCols;
+  for (let i = 0; i < rows.length; i++) {
+    if (rows[i].length > writeCols) writeCols = rows[i].length;
+  }
+  const normalized = rows.map(r => {
+    if (r.length >= writeCols) return r.slice(0, writeCols);
+    return r.concat(new Array(writeCols - r.length).fill(""));
+  });
+  if (normalized.length > 0) {
+    (textCols || []).forEach(c => {
+      sheet.getRange(2, c, normalized.length, 1).setNumberFormat("@");
+    });
+    sheet.getRange(2, 1, normalized.length, writeCols).setValues(normalized);
+  }
+  if (prevLastRow - 1 > normalized.length) {
+    const clearStart = 2 + normalized.length;
+    const clearCount = (prevLastRow - 1) - normalized.length;
+    sheet.getRange(clearStart, 1, clearCount, Math.max(prevLastCol, writeCols)).clearContent();
+  }
+}
+
 function saveCategories_(ss, items) {
   const headers = ["_id", "NAME", "TYPE"];
   let sheet = ss.getSheetByName(SHEET_NAMES.CATEGORY);
@@ -574,14 +619,9 @@ function saveCategories_(ss, items) {
     .sort((a, b) => a._id - b._id);
 
   const lastRow = sheet.getLastRow();
-  if (lastRow >= 2) {
-    sheet.getRange(2, 1, lastRow - 1, Math.max(sheet.getLastColumn(), headers.length)).clearContent();
-  }
-  if (sorted.length > 0) {
-    sheet.getRange(2, 1, sorted.length, headers.length).setValues(
-      sorted.map(c => [c._id, c.NAME, c.TYPE])
-    );
-  }
+  const lastCol = Math.max(sheet.getLastColumn(), headers.length);
+  const rowsToWrite = sorted.map(c => [c._id, c.NAME, c.TYPE]);
+  writeSheetRowsSafely_(sheet, rowsToWrite, headers.length, [], lastRow, lastCol);
 
   return {
     status: "ok",
@@ -857,42 +897,48 @@ function readLatestCashPosition_(ss) {
  * Tidak pernah dijalankan otomatis dan tidak menyentuh sheet TRANSACT atau sheet lain.
  */
 function fixCashPositionSheetOnce() {
-  const ss = getAppSpreadsheet_();
-  const sheet = ss.getSheetByName(SHEET_NAMES.CASH_POSITION);
-  if (!sheet || sheet.getLastRow() < 2) return;
-
-  const lastRow = sheet.getLastRow();
-  const lastCol = sheet.getLastColumn();
-  const vals = sheet.getRange(1, 1, lastRow, lastCol).getValues();
-  const headers = vals[0].map(h => String(h || "").trim().toLowerCase());
-  const idxRdn = headers.indexOf("cash_rdn");
-
-  const cleanRows = [];
-  for (let i = 1; i < vals.length; i++) {
-    const r = vals[i];
-    if (r.every(c => c === "" || c === null || c === undefined)) continue;
-    const ketRaw = r[4];
-    const isShifted =
-      ketRaw !== "" && ketRaw !== null && !isNaN(Number(ketRaw)) && Math.abs(Number(ketRaw)) > 1000;
-    if (isShifted) continue; // buang baris geser kolom
-    const upd = String(r[0] || "");
-    const bca = Number(r[1]) || 0;
-    const cc = Number(r[2]) || 0;
-    const rdn = idxRdn !== -1 && r[idxRdn] !== "" && !isNaN(Number(r[idxRdn])) ? Number(r[idxRdn]) : 0;
-    const aktual = bca + rdn - cc;
-    const ket = String(r[4] || "");
-    cleanRows.push({ ts: parseWibTimestamp_(upd), row: [upd, bca, cc, aktual, ket, rdn] });
+  const lock = LockService.getScriptLock();
+  if (!lock.tryLock(30000)) {
+    Logger.log("fixCashPositionSheetOnce dilewati karena proses lain sedang berjalan.");
+    return;
   }
+  try {
+    const ss = getAppSpreadsheet_();
+    const sheet = ss.getSheetByName(SHEET_NAMES.CASH_POSITION);
+    if (!sheet || sheet.getLastRow() < 2) return;
 
-  cleanRows.sort((a, b) => a.ts - b.ts);
-  sheet.clearContents();
-  const stdHeaders = ["updated_at", "saldo_bca", "tagihan_cc", "aktual_cash", "keterangan", "cash_rdn"];
-  sheet.getRange(1, 1, 1, stdHeaders.length).setValues([stdHeaders]);
-  if (cleanRows.length > 0) {
-    sheet.getRange(2, 1, cleanRows.length, 1).setNumberFormat("@");
-    sheet.getRange(2, 1, cleanRows.length, stdHeaders.length).setValues(cleanRows.map(x => x.row));
+    const lastRow = sheet.getLastRow();
+    const lastCol = Math.max(sheet.getLastColumn(), 6);
+    const vals = sheet.getRange(1, 1, lastRow, lastCol).getValues();
+    const headers = vals[0].map(h => String(h || "").trim().toLowerCase());
+    const idxRdn = headers.indexOf("cash_rdn");
+
+    const cleanRows = [];
+    for (let i = 1; i < vals.length; i++) {
+      const r = vals[i];
+      if (r.every(c => c === "" || c === null || c === undefined)) continue;
+      const ketRaw = r[4];
+      const isShifted =
+        ketRaw !== "" && ketRaw !== null && !isNaN(Number(ketRaw)) && Math.abs(Number(ketRaw)) > 1000;
+      if (isShifted) continue; // buang baris geser kolom
+      const upd = String(r[0] || "");
+      const bca = Number(r[1]) || 0;
+      const cc = Number(r[2]) || 0;
+      const rdn = idxRdn !== -1 && r[idxRdn] !== "" && !isNaN(Number(r[idxRdn])) ? Number(r[idxRdn]) : 0;
+      const aktual = bca + rdn - cc;
+      const ket = String(r[4] || "");
+      const extraCols = lastCol > 6 ? r.slice(6) : [];
+      cleanRows.push({ ts: parseWibTimestamp_(upd), row: [upd, bca, cc, aktual, ket, rdn].concat(extraCols) });
+    }
+
+    cleanRows.sort((a, b) => a.ts - b.ts);
+    const stdHeaders = ["updated_at", "saldo_bca", "tagihan_cc", "aktual_cash", "keterangan", "cash_rdn"];
+    sheet.getRange(1, 1, 1, stdHeaders.length).setValues([stdHeaders]);
+    writeSheetRowsSafely_(sheet, cleanRows.map(x => x.row), stdHeaders.length, [1], lastRow, lastCol);
+    Logger.log("CASH_POSITION dirapikan: " + cleanRows.length + " baris valid tersusun kronologis (6 kolom standar).");
+  } finally {
+    try { lock.releaseLock(); } catch (_) {}
   }
-  Logger.log("CASH_POSITION dirapikan: " + cleanRows.length + " baris valid tersusun kronologis (6 kolom standar).");
 }
 
 function readBudgets_(ss) {
@@ -917,9 +963,7 @@ function saveBudgets_(ss, items) {
     sheet.appendRow(headers);
   }
   const lastRow = sheet.getLastRow();
-  if (lastRow >= 2) {
-    sheet.getRange(2, 1, lastRow - 1, Math.max(sheet.getLastColumn(), headers.length)).clearContent();
-  }
+  const lastCol = Math.max(sheet.getLastColumn(), headers.length);
 
   const nowStr = Utilities.formatDate(new Date(), "Asia/Jakarta", "dd/MM/yyyy HH:mm") + " WIB";
   const cleaned = [];
@@ -935,9 +979,7 @@ function saveBudgets_(ss, items) {
     rowsToWrite.push([cid, name, amt, grp, nowStr]);
   });
 
-  if (rowsToWrite.length > 0) {
-    sheet.getRange(2, 1, rowsToWrite.length, headers.length).setValues(rowsToWrite);
-  }
+  writeSheetRowsSafely_(sheet, rowsToWrite, headers.length, [], lastRow, lastCol);
 
   return {
     status: "ok",
@@ -1751,7 +1793,8 @@ function upsertStockPeriodData_(ss, periodStr, payload) {
       payload.transactionRows.map(r => [
         periodStr, formatCleanDateStr_(r.date_str), String(r.category || ""),
         String(r.description || ""), Number(r.amount || 0)
-      ])
+      ]),
+      broker
     );
   }
 
@@ -1809,18 +1852,13 @@ function replacePortfolioAssetClassRows_(ss, sheetName, defaultHeaders, periodSt
       }
       const uKey = pKey + "::" + sym;
       if (!keptMap[uKey]) keptOrder.push(uKey);
-      keptMap[uKey] = row.slice(0, defaultHeaders.length);
+      keptMap[uKey] = row.slice(0, lastCol);
     });
     const keptRows = keptOrder.map(k => keptMap[k]);
-    sheet.getRange(2, 1, lastRow - 1, lastCol).clearContent();
     const merged = keptRows.concat(newRows);
-    if (merged.length > 0) {
-      sheet.getRange(2, 1, merged.length, 1).setNumberFormat("@");
-      sheet.getRange(2, 1, merged.length, defaultHeaders.length).setValues(merged);
-    }
+    writeSheetRowsSafely_(sheet, merged, defaultHeaders.length, [1], lastRow, lastCol);
   } else if (newRows.length > 0) {
-    sheet.getRange(2, 1, newRows.length, 1).setNumberFormat("@");
-    sheet.getRange(2, 1, newRows.length, defaultHeaders.length).setValues(newRows);
+    writeSheetRowsSafely_(sheet, newRows, defaultHeaders.length, [1], lastRow, lastCol);
   }
 }
 
@@ -1828,7 +1866,7 @@ function replacePortfolioAssetClassRows_(ss, sheetName, defaultHeaders, periodSt
  * Merges SOA transactions into STOCK_TRANSACTIONS while PRESERVING all Trade Confirmation (TC) rows!
  * SOA trades that already exist in TC (matching Ref # or Date+Category+Symbol+Amount) are skipped.
  */
-function mergeSoaTransactionsPreservingTc_(ss, sheetName, defaultHeaders, periodStr, newRows) {
+function mergeSoaTransactionsPreservingTc_(ss, sheetName, defaultHeaders, periodStr, newRows, broker) {
   let sheet = ss.getSheetByName(sheetName);
   if (!sheet) {
     sheet = ss.insertSheet(sheetName);
@@ -1837,10 +1875,15 @@ function mergeSoaTransactionsPreservingTc_(ss, sheetName, defaultHeaders, period
   const lastRow = sheet.getLastRow();
   const lastCol = Math.max(sheet.getLastColumn(), defaultHeaders.length);
   const targetKey = canonicalPeriodKey_(periodStr);
+  const brokerUpper = String(broker || "").toUpperCase().trim();
 
   const keptRows = [];
   const tcSignatures = {};
   const tcRefs = {};
+  const incomingSigs = {};
+  newRows.forEach(nr => {
+    incomingSigs[String(nr[1] || "") + "|" + String(nr[2] || "").trim().toLowerCase() + "|" + Math.round(Number(nr[4]) || 0)] = true;
+  });
 
   if (lastRow >= 2) {
     const allValues = sheet.getRange(2, 1, lastRow - 1, lastCol).getValues();
@@ -1850,18 +1893,23 @@ function mergeSoaTransactionsPreservingTc_(ss, sheetName, defaultHeaders, period
       const cat = String(row[2] || "").trim();
       const desc = String(row[3] || "");
       const amt = Number(row[4]) || 0;
+      const extraCols = lastCol > 5 ? row.slice(5) : [];
       const isTcRow = /TC\s+Ref:|\[TC\]/i.test(desc);
       const isDivEmailRow = /\(Dividen Email\)/i.test(desc);
       const isOtherAutoRow = /\(Bibit Ref:|\(WD Ref:|\(WD Email\)|\(Tax\s+Report\s+Ref:/i.test(desc);
+      const isMfRow = /reksa\s+dana|\b(?:beli|jual)\s+rd\b|\b(?:rd|mf):/i.test(cat + " " + desc);
+      const isExplicitSoaRow = /\bSOA\s+Ref:|^[BS]\s*:\s*RG\s+[A-Z]{4}\b/i.test(desc);
+      const isManualOrNonSoaRow = !isExplicitSoaRow;
+      const sigKey = cleanDate + "|" + cat.toLowerCase() + "|" + Math.round(amt);
 
       if (pKey !== targetKey) {
         const cleanPeriodCell = row[0] instanceof Date
           ? Utilities.formatDate(row[0], "Asia/Jakarta", "yyyy-MM")
           : String(row[0] || "");
-        keptRows.push([cleanPeriodCell, cleanDate, cat, desc, amt]);
+        keptRows.push([cleanPeriodCell, cleanDate, cat, desc, amt].concat(extraCols));
       } else if (isTcRow) {
         // Always keep Trade Confirmation rows as primary source
-        keptRows.push([periodStr, cleanDate, cat, desc, amt]);
+        keptRows.push([periodStr, cleanDate, cat, desc, amt].concat(extraCols));
         const refM = desc.match(/Ref:\s*(\d{5,8})/i);
         if (refM) tcRefs[refM[1]] = true;
         const symM = desc.match(/saham\s+([A-Z]{4})/i);
@@ -1870,12 +1918,18 @@ function mergeSoaTransactionsPreservingTc_(ss, sheetName, defaultHeaders, period
         }
       } else if (isDivEmailRow) {
         // Keep Email-synced Dividend rows unless SOA provides the same date+amount dividend
-        keptRows.push([periodStr, cleanDate, cat, desc, amt]);
+        keptRows.push([periodStr, cleanDate, cat, desc, amt].concat(extraCols));
         tcSignatures["DIV|" + cleanDate + "|" + Math.round(amt)] = true;
       } else if (isOtherAutoRow) {
-        keptRows.push([periodStr, cleanDate, cat, desc, amt]);
+        keptRows.push([periodStr, cleanDate, cat, desc, amt].concat(extraCols));
         const refAutoM = desc.match(/(?:Bibit|WD)\s+Ref:\s*([A-Z0-9_-]+)/i);
         if (refAutoM) tcRefs[refAutoM[1].toUpperCase()] = true;
+      } else if ((brokerUpper === "BIBIT" && !isMfRow) || (brokerUpper === "STOCKBIT" && isMfRow)) {
+        // Preserve unrelated asset-class rows on broker-specific SOA upload
+        keptRows.push([periodStr, cleanDate, cat, desc, amt].concat(extraCols));
+      } else if (isManualOrNonSoaRow && !incomingSigs[sigKey]) {
+        // Preserve manual/IPO/coupon/bond/fee rows not overwritten by an identical incoming SOA row
+        keptRows.push([periodStr, cleanDate, cat, desc, amt].concat(extraCols));
       }
     });
   }
@@ -1899,14 +1953,8 @@ function mergeSoaTransactionsPreservingTc_(ss, sheetName, defaultHeaders, period
     return true;
   });
 
-  if (lastRow >= 2) {
-    sheet.getRange(2, 1, lastRow - 1, lastCol).clearContent();
-  }
   const merged = keptRows.concat(filteredNew);
-  if (merged.length > 0) {
-    sheet.getRange(2, 1, merged.length, 2).setNumberFormat("@");
-    sheet.getRange(2, 1, merged.length, defaultHeaders.length).setValues(merged);
-  }
+  writeSheetRowsSafely_(sheet, merged, defaultHeaders.length, [1, 2], lastRow, lastCol);
 }
 
 function appendTaxReportDividendsSafely_(ss, rows) {
@@ -1985,15 +2033,10 @@ function replacePeriodRows_(ss, sheetName, defaultHeaders, periodStr, newRows) {
   if (lastRow >= 2) {
     const allValues = sheet.getRange(2, 1, lastRow - 1, lastCol).getValues();
     const keptRows = allValues.filter(row => canonicalPeriodKey_(row[0]) !== targetKey);
-    sheet.getRange(2, 1, lastRow - 1, lastCol).clearContent();
     const merged = keptRows.concat(newRows);
-    if (merged.length > 0) {
-      sheet.getRange(2, 1, merged.length, 2).setNumberFormat("@");
-      sheet.getRange(2, 1, merged.length, defaultHeaders.length).setValues(merged);
-    }
+    writeSheetRowsSafely_(sheet, merged, defaultHeaders.length, [1, 2], lastRow, lastCol);
   } else if (newRows.length > 0) {
-    sheet.getRange(2, 1, newRows.length, 2).setNumberFormat("@");
-    sheet.getRange(2, 1, newRows.length, defaultHeaders.length).setValues(newRows);
+    writeSheetRowsSafely_(sheet, newRows, defaultHeaders.length, [1, 2], lastRow, lastCol);
   }
 }
 
@@ -2091,7 +2134,7 @@ function getAiConfigInternal_() {
       "https://openrouter.ai/api/v1/chat/completions";
   const zaiModel = tdCfg
     ? tdCfg.zaiModel
-    : String(props.getProperty("TD_ZAI_MODEL") || "z-ai/glm-5.3:free").trim() || "z-ai/glm-5.3:free";
+    : String(props.getProperty("TD_ZAI_MODEL") || "openrouter/free").trim() || "openrouter/free";
 
   const activeProvider = deepseekKey
     ? "deepseek"
@@ -2153,32 +2196,92 @@ function getAiConfigPublic_() {
   };
 }
 
+const ALLOWED_AI_API_HOSTS_ = {
+  "api.deepseek.com": 1,
+  "integrate.api.nvidia.com": 1,
+  "openrouter.ai": 1,
+  "api.groq.com": 1,
+  "dashscope-intl.aliyuncs.com": 1,
+  "dashscope.aliyuncs.com": 1,
+  "api.openai.com": 1,
+  "models.inference.ai.azure.com": 1,
+  "models.github.ai": 1,
+  "generativelanguage.googleapis.com": 1
+};
+
+function extractAiApiHost_(rawUrl) {
+  const s = String(rawUrl || "").trim();
+  if (!s) return "";
+  if (s.indexOf("@") !== -1 || s.indexOf("\\") !== -1 || s.indexOf("..") !== -1) return "";
+  const m = s.match(/^https:\/\/([a-z0-9.-]+)(?:\/|$)/i);
+  if (!m) return "";
+  return m[1].toLowerCase();
+}
+
+function validateAiApiUrl_(rawUrl) {
+  const s = String(rawUrl || "").trim();
+  if (!s) return { ok: true, url: "", host: "" };
+  const host = extractAiApiHost_(s);
+  if (!host || !ALLOWED_AI_API_HOSTS_[host]) {
+    return {
+      ok: false,
+      message: "URL endpoint AI tidak diizinkan (wajib HTTPS dan host provider resmi)."
+    };
+  }
+  return { ok: true, url: s, host: host };
+}
+
 function saveAiConfig_(payload) {
   const props = PropertiesService.getScriptProperties();
   const p = payload || {};
 
+  const dsUrlCheck = validateAiApiUrl_(p.deepseekApiUrl);
+  if (!dsUrlCheck.ok) return { status: "error", code: "INVALID_API_URL", message: dsUrlCheck.message };
+  const nvUrlCheck = validateAiApiUrl_(p.nvidiaApiUrl);
+  if (!nvUrlCheck.ok) return { status: "error", code: "INVALID_API_URL", message: nvUrlCheck.message };
+  const zaiUrlCheck = validateAiApiUrl_(p.zaiApiUrl || p.metaApiUrl);
+  if (!zaiUrlCheck.ok) return { status: "error", code: "INVALID_API_URL", message: zaiUrlCheck.message };
+  const legacyUrlCheck = validateAiApiUrl_(p.apiUrl);
+  if (!legacyUrlCheck.ok) return { status: "error", code: "INVALID_API_URL", message: legacyUrlCheck.message };
+
+  const curDsHost = extractAiApiHost_(props.getProperty("TD_DEEPSEEK_API_URL") || "https://api.deepseek.com/chat/completions");
+  const curNvHost = extractAiApiHost_(props.getProperty("TD_NVIDIA_API_URL") || "https://integrate.api.nvidia.com/v1/chat/completions");
+  const curZaiHost = extractAiApiHost_(props.getProperty("TD_ZAI_API_URL") || "https://openrouter.ai/api/v1/chat/completions");
+  const curLegacyHost = extractAiApiHost_(props.getProperty("AI_API_URL") || "");
+  const clearedForHostChange = [];
+
   // Support unified 3-brain fields (shared with IDX Trading Desk) + legacy single-provider payload
+  const newDsKey = String(p.deepseekKey || "").trim();
   if (p.clearDeepseekKey === true) {
     props.deleteProperty("TD_DEEPSEEK_API_KEY");
     props.deleteProperty("DEEPSEEK_API_KEY");
-  } else if (String(p.deepseekKey || "").trim()) {
-    props.setProperty("TD_DEEPSEEK_API_KEY", String(p.deepseekKey).trim());
+  } else if (newDsKey) {
+    props.setProperty("TD_DEEPSEEK_API_KEY", newDsKey);
+  } else if (dsUrlCheck.url && dsUrlCheck.host !== curDsHost) {
+    props.deleteProperty("TD_DEEPSEEK_API_KEY");
+    props.deleteProperty("DEEPSEEK_API_KEY");
+    clearedForHostChange.push("DeepSeek");
   }
-  if (String(p.deepseekApiUrl || "").trim()) {
-    props.setProperty("TD_DEEPSEEK_API_URL", String(p.deepseekApiUrl).trim());
+  if (dsUrlCheck.url) {
+    props.setProperty("TD_DEEPSEEK_API_URL", dsUrlCheck.url);
   }
   if (String(p.deepseekModel || "").trim()) {
     props.setProperty("TD_DEEPSEEK_MODEL", String(p.deepseekModel).trim());
   }
 
+  const newNvKey = String(p.nvidiaKey || "").trim();
   if (p.clearNvidiaKey === true) {
     props.deleteProperty("TD_NVIDIA_API_KEY");
     props.deleteProperty("TD_EXTERNAL_API_KEY");
-  } else if (String(p.nvidiaKey || "").trim()) {
-    props.setProperty("TD_NVIDIA_API_KEY", String(p.nvidiaKey).trim());
+  } else if (newNvKey) {
+    props.setProperty("TD_NVIDIA_API_KEY", newNvKey);
+  } else if (nvUrlCheck.url && nvUrlCheck.host !== curNvHost) {
+    props.deleteProperty("TD_NVIDIA_API_KEY");
+    props.deleteProperty("TD_EXTERNAL_API_KEY");
+    clearedForHostChange.push("NVIDIA");
   }
-  if (String(p.nvidiaApiUrl || "").trim()) {
-    props.setProperty("TD_NVIDIA_API_URL", String(p.nvidiaApiUrl).trim());
+  if (nvUrlCheck.url) {
+    props.setProperty("TD_NVIDIA_API_URL", nvUrlCheck.url);
   }
   if (String(p.nvidiaModel || "").trim()) {
     props.setProperty("TD_NVIDIA_MODEL", String(p.nvidiaModel).trim());
@@ -2196,14 +2299,19 @@ function saveAiConfig_(payload) {
     );
   }
 
+  const newZaiKey = String(p.zaiKey || p.metaKey || "").trim();
   if (p.clearZaiKey === true || p.clearMetaKey === true) {
     props.deleteProperty("TD_ZAI_API_KEY");
     props.deleteProperty("TD_META_API_KEY");
-  } else if (String(p.zaiKey || p.metaKey || "").trim()) {
-    props.setProperty("TD_ZAI_API_KEY", String(p.zaiKey || p.metaKey).trim());
+  } else if (newZaiKey) {
+    props.setProperty("TD_ZAI_API_KEY", newZaiKey);
+  } else if (zaiUrlCheck.url && zaiUrlCheck.host !== curZaiHost) {
+    props.deleteProperty("TD_ZAI_API_KEY");
+    props.deleteProperty("TD_META_API_KEY");
+    clearedForHostChange.push("Qwen");
   }
-  if (String(p.zaiApiUrl || p.metaApiUrl || "").trim()) {
-    props.setProperty("TD_ZAI_API_URL", String(p.zaiApiUrl || p.metaApiUrl).trim());
+  if (zaiUrlCheck.url) {
+    props.setProperty("TD_ZAI_API_URL", zaiUrlCheck.url);
   }
   if (String(p.zaiModel || p.metaModel || "").trim()) {
     props.setProperty("TD_ZAI_MODEL", String(p.zaiModel || p.metaModel).trim());
@@ -2212,7 +2320,6 @@ function saveAiConfig_(payload) {
   // Legacy single-provider compatibility
   const legacyKey = String(p.apiKey || "").trim();
   const legacyProvider = String(p.provider || "").trim().toLowerCase();
-  const legacyUrl = String(p.apiUrl || "").trim();
   const legacyModel = String(p.model || "").trim();
   if (p.clearKey === true) {
     props.deleteProperty("AI_API_KEY");
@@ -2226,9 +2333,12 @@ function saveAiConfig_(payload) {
     } else if (legacyProvider) {
       props.setProperty("TD_NVIDIA_API_KEY", legacyKey);
     }
+  } else if (legacyUrlCheck.url && legacyUrlCheck.host !== curLegacyHost) {
+    props.deleteProperty("AI_API_KEY");
+    clearedForHostChange.push("Legacy AI");
   }
   if (legacyProvider) props.setProperty("AI_PROVIDER", legacyProvider);
-  if (legacyUrl) props.setProperty("AI_API_URL", legacyUrl);
+  if (legacyUrlCheck.url) props.setProperty("AI_API_URL", legacyUrlCheck.url);
   if (legacyModel) props.setProperty("AI_MODEL", legacyModel);
 
   const pub = getAiConfigPublic_();
@@ -2237,14 +2347,18 @@ function saveAiConfig_(payload) {
     (pub.nvidiaConfigured ? 1 : 0) +
     (pub.geminiConfigured ? 1 : 0) +
     (pub.zaiConfigured ? 1 : 0);
+  const hostMsg = clearedForHostChange.length
+    ? " Key lama (" + clearedForHostChange.join(", ") + ") dihapus karena host berubah; masukkan API key baru."
+    : "";
 
   return {
     status: "ok",
     data: pub,
     message:
-      p.clearKey || p.clearDeepseekKey || p.clearNvidiaKey || p.clearGeminiKey || p.clearZaiKey || p.clearMetaKey
+      (p.clearKey || p.clearDeepseekKey || p.clearNvidiaKey || p.clearGeminiKey || p.clearZaiKey || p.clearMetaKey
         ? "Konfigurasi AI Chat diperbarui (" + activeCount + "/4 aktif)."
-        : "Pengaturan AI Chat (" + activeCount + "/4 engine aktif, sinkron dengan IDX Desk) tersimpan aman di server."
+        : "Pengaturan AI Chat (" + activeCount + "/4 engine aktif, sinkron dengan IDX Desk) tersimpan aman di server.") +
+      hostMsg
   };
 }
 
@@ -2312,11 +2426,16 @@ function buildGeminiChatSpec_(geminiKey, cleanModel, systemPrompt, messagesIn, t
     "https://generativelanguage.googleapis.com/v1beta/models/" +
     encodeURIComponent(cleanModel) +
     ":generateContent";
+  const genConfig = {
+    temperature: typeof temperature === "number" ? temperature : 0.4,
+    maxOutputTokens: 2600
+  };
+  if (/^gemini-helium$|^gemini-4-hydrogen$/i.test(String(cleanModel || ""))) {
+    genConfig.thinkingConfig = { thinkingLevel: "medium" };
+  }
   const body = {
     contents: contents,
-    generationConfig: {
-      temperature: typeof temperature === "number" ? temperature : 0.4
-    }
+    generationConfig: genConfig
   };
   if (systemPrompt) {
     body.systemInstruction = { parts: [{ text: systemPrompt }] };
@@ -2444,6 +2563,42 @@ function parseChatSpecResponse_(spec, res, startedMs) {
   };
 }
 
+function fetchChatSpecsParallel_(specs) {
+  if (!specs || !specs.length) return [];
+  const t0 = Date.now();
+  const out = new Array(specs.length);
+  let responses = null;
+  try {
+    responses = UrlFetchApp.fetchAll(specs.map(function (s) { return s.request; }));
+  } catch (_) {
+    responses = null;
+  }
+  for (let i = 0; i < specs.length; i++) {
+    if (responses && responses[i]) {
+      out[i] = parseChatSpecResponse_(specs[i], responses[i], t0);
+    } else {
+      try {
+        const singleRes = UrlFetchApp.fetch(specs[i].request.url, specs[i].request);
+        out[i] = parseChatSpecResponse_(specs[i], singleRes, t0);
+      } catch (err) {
+        out[i] = {
+          ok: false,
+          brain: specs[i].brain,
+          label: specs[i].label,
+          model: specs[i].model,
+          httpCode: 0,
+          isQuota: false,
+          isBilling: false,
+          code: "AI_NETWORK_ERROR",
+          error: String((err && err.message) || err),
+          latencyMs: Math.max(0, Date.now() - t0)
+        };
+      }
+    }
+  }
+  return out;
+}
+
 function callOpenAiCompatibleChat_(providerLabel, apiKey, apiUrl, modelName, systemPrompt, messagesIn, temperature) {
   const spec = buildOpenAiChatSpec_(
     providerLabel.toLowerCase(),
@@ -2456,8 +2611,17 @@ function callOpenAiCompatibleChat_(providerLabel, apiKey, apiUrl, modelName, sys
     temperature
   );
   const t0 = Date.now();
-  const res = UrlFetchApp.fetch(spec.request.url, spec.request);
-  const out = parseChatSpecResponse_(spec, res, t0);
+  let out;
+  try {
+    const res = UrlFetchApp.fetch(spec.request.url, spec.request);
+    out = parseChatSpecResponse_(spec, res, t0);
+  } catch (err) {
+    return {
+      status: "error",
+      code: "AI_NETWORK_ERROR",
+      message: "Error dari " + providerLabel + ": " + String((err && err.message) || err)
+    };
+  }
   if (!out.ok) {
     return {
       status: "error",
@@ -2489,12 +2653,25 @@ function callGeminiNativeChat_(geminiKey, primaryModel, systemPrompt, messagesIn
 
   let lastErrMsg = "Gemini gagal dihubungi.";
   let sawQuota = false;
+  const startedAt = Date.now();
 
   for (let i = 0; i < models.length; i++) {
+    if (i > 0 && Date.now() - startedAt > 28000) break;
     const spec = buildGeminiChatSpec_(geminiKey, models[i], systemPrompt, messagesIn, temperature);
     const t0 = Date.now();
-    const res = UrlFetchApp.fetch(spec.request.url, spec.request);
-    const out = parseChatSpecResponse_(spec, res, t0);
+    let out;
+    try {
+      const res = UrlFetchApp.fetch(spec.request.url, spec.request);
+      out = parseChatSpecResponse_(spec, res, t0);
+    } catch (err) {
+      out = {
+        ok: false,
+        httpCode: 0,
+        isQuota: false,
+        code: "AI_NETWORK_ERROR",
+        error: String((err && err.message) || err)
+      };
+    }
     if (out.ok) {
       return {
         status: "ok",
@@ -2530,7 +2707,7 @@ function callTriBrainDebateChat_(cfg, payload, systemPrompt, messagesIn, tempera
   const nvModel = cfg.nvidiaModel || cfg.model || "nvidia/nemotron-3-ultra-550b-a55b";
   const zaiKey = cfg.zaiKey;
   const zaiUrl = cfg.zaiApiUrl || "https://openrouter.ai/api/v1/chat/completions";
-  const zaiModel = cfg.zaiModel || "z-ai/glm-5.3:free";
+  const zaiModel = cfg.zaiModel || "openrouter/free";
 
   const brainRoles = {
     deepseek: "Quant & Audit Angka",
@@ -2628,14 +2805,13 @@ function callTriBrainDebateChat_(cfg, payload, systemPrompt, messagesIn, tempera
   }
 
   // Round 1: Parallel independent analysis across all configured AI agents
-  const tRound1 = Date.now();
-  const responses = UrlFetchApp.fetchAll(specs.map(function (s) { return s.request; }));
+  const r1Outs = fetchChatSpecsParallel_(specs);
   const succeeded = [];
   const brainOrder = { deepseek: 1, nvidia: 2, gemini: 3, zai: 4 };
   const brainCode = { deepseek: "DS", nvidia: "NV", gemini: "GM", zai: "ZA" };
 
   for (let i = 0; i < specs.length; i++) {
-    let parsedOut = parseChatSpecResponse_(specs[i], responses[i], tRound1);
+    let parsedOut = r1Outs[i];
 
     // Quick 1-step Gemini fallback if primary model hit quota/404/503 and time budget permits
     if (
@@ -2649,11 +2825,26 @@ function callTriBrainDebateChat_(cfg, payload, systemPrompt, messagesIn, tempera
           ? tdBuildGeminiModelList_(cfg.geminiModel)
           : [specs[i].model, "gemini-helium", "gemini-4-hydrogen", "gemini-3.8-flash", "gemini-3.5-flash-lite"];
       for (let g = 1; g < gList.length; g++) {
-        if (gList[g] === specs[i].model) continue;
+        if (gList[g] === specs[i].model || Date.now() - tStart >= 22000) continue;
         const fbSpec = buildGeminiChatSpec_(cfg.geminiKey, gList[g], round1SysFor("gemini"), messagesIn, temperature);
         const fbT0 = Date.now();
-        const fbRes = UrlFetchApp.fetch(fbSpec.request.url, fbSpec.request);
-        const fbOut = parseChatSpecResponse_(fbSpec, fbRes, fbT0);
+        let fbOut;
+        try {
+          const fbRes = UrlFetchApp.fetch(fbSpec.request.url, fbSpec.request);
+          fbOut = parseChatSpecResponse_(fbSpec, fbRes, fbT0);
+        } catch (err) {
+          fbOut = {
+            ok: false,
+            brain: fbSpec.brain,
+            label: fbSpec.label,
+            model: fbSpec.model,
+            httpCode: 0,
+            isQuota: false,
+            isBilling: false,
+            error: String((err && err.message) || err),
+            latencyMs: Math.max(0, Date.now() - fbT0)
+          };
+        }
         if (fbOut.ok) {
           parsedOut = fbOut;
           break;
@@ -2674,11 +2865,13 @@ function callTriBrainDebateChat_(cfg, payload, systemPrompt, messagesIn, tempera
     ) {
       const zFbSpec = buildOpenAiChatSpec_("zai", "Qwen", zaiKey, zaiUrl, "openrouter/free", round1SysFor("zai"), messagesIn, temperature);
       const zFbT0 = Date.now();
-      const zFbRes = UrlFetchApp.fetch(zFbSpec.request.url, zFbSpec.request);
-      const zFbOut = parseChatSpecResponse_(zFbSpec, zFbRes, zFbT0);
-      if (zFbOut.ok) {
-        parsedOut = zFbOut;
-      }
+      try {
+        const zFbRes = UrlFetchApp.fetch(zFbSpec.request.url, zFbSpec.request);
+        const zFbOut = parseChatSpecResponse_(zFbSpec, zFbRes, zFbT0);
+        if (zFbOut.ok) {
+          parsedOut = zFbOut;
+        }
+      } catch (_) {}
     }
 
     statuses.push({
@@ -2761,24 +2954,21 @@ function callTriBrainDebateChat_(cfg, payload, systemPrompt, messagesIn, tempera
     });
 
     if (r2Specs.length) {
-      const tR2 = Date.now();
-      try {
-        const r2Responses = UrlFetchApp.fetchAll(r2Specs.map(function (s) { return s.request; }));
-        for (let i = 0; i < r2Specs.length; i++) {
-          const r2Out = parseChatSpecResponse_(r2Specs[i], r2Responses[i], tR2);
-          peerCrossChecks.push({
-            brain: r2Out.brain,
-            label: r2Out.label,
-            role: brainRoles[r2Out.brain] || "",
-            model: r2Out.model,
-            ok: r2Out.ok,
-            latencyMs: r2Out.latencyMs,
-            text: r2Out.ok ? r2Out.text : "",
-            error: r2Out.ok ? "" : r2Out.error
-          });
-        }
-        round2Done = peerCrossChecks.some(function (x) { return x.ok; });
-      } catch (_) {}
+      const r2Outs = fetchChatSpecsParallel_(r2Specs);
+      for (let i = 0; i < r2Specs.length; i++) {
+        const r2Out = r2Outs[i];
+        peerCrossChecks.push({
+          brain: r2Out.brain,
+          label: r2Out.label,
+          role: brainRoles[r2Out.brain] || "",
+          model: r2Out.model,
+          ok: r2Out.ok,
+          latencyMs: r2Out.latencyMs,
+          text: r2Out.ok ? r2Out.text : "",
+          error: r2Out.ok ? "" : r2Out.error
+        });
+      }
+      round2Done = peerCrossChecks.some(function (x) { return x.ok; });
     }
   }
 
@@ -3073,6 +3263,8 @@ function upsertCashAnchorsInternal_(ss, items) {
   });
 
   const order = ["BCA", "RDN", "CC"];
+  const lastRow = sheet.getLastRow();
+  const lastCol = Math.max(sheet.getLastColumn(), headers.length);
   const matrix = [];
   order.forEach(k => {
     if (current[k]) {
@@ -3080,16 +3272,7 @@ function upsertCashAnchorsInternal_(ss, items) {
       matrix.push([c.account, c.anchor_date_ms, c.anchor_date_str, c.anchor_amount, c.note, c.updated_at]);
     }
   });
-
-  const lastRow = sheet.getLastRow();
-  if (lastRow >= 2) {
-    sheet.getRange(2, 1, lastRow - 1, headers.length).clearContent();
-  }
-  if (matrix.length > 0) {
-    sheet.getRange(2, 3, matrix.length, 1).setNumberFormat("@");
-    sheet.getRange(2, 6, matrix.length, 1).setNumberFormat("@");
-    sheet.getRange(2, 1, matrix.length, headers.length).setValues(matrix);
-  }
+  writeSheetRowsSafely_(sheet, matrix, headers.length, [3, 6], lastRow, lastCol);
 
   return current;
 }
@@ -3582,12 +3765,19 @@ function saveSettings_(ss, payload) {
     sheet.appendRow(["key", "value"]);
   }
   const lastRow = sheet.getLastRow();
+  const lastCol = Math.max(sheet.getLastColumn(), 2);
+  const extraRows = [];
   if (lastRow >= 2) {
-    sheet.getRange(2, 1, lastRow - 1, 2).clearContent();
+    const existingVals = sheet.getRange(2, 1, lastRow - 1, lastCol).getValues();
+    existingVals.forEach(r => {
+      const k = String(r[0] || "").trim();
+      if (k && allowedKeys.indexOf(k) === -1) {
+        extraRows.push(r.slice(0, lastCol));
+      }
+    });
   }
-  const rows = allowedKeys.map(k => [k, String(current[k] || "")]);
-  sheet.getRange(2, 1, rows.length, 2).setNumberFormat("@");
-  sheet.getRange(2, 1, rows.length, 2).setValues(rows);
+  const rows = allowedKeys.map(k => [k, String(current[k] || "")]).concat(extraRows);
+  writeSheetRowsSafely_(sheet, rows, 2, [1, 2], lastRow, lastCol);
   return {
     status: "ok",
     data: current,
@@ -3737,15 +3927,42 @@ function constantTimeEquals_(a, b) {
   return diff === 0;
 }
 
-function computeAiReviewSignature_(branch, expMs, secret) {
-  const raw = String(branch || "") + "|" + String(expMs || 0);
+function isValidAiBranch_(branch) {
+  const clean = String(branch || "").trim();
+  if (!/^ai\/[A-Za-z0-9._-]+$/.test(clean)) return false;
+  if (clean.indexOf("..") !== -1) return false;
+  if (/\/\.|\.$/.test(clean)) return false;
+  return true;
+}
+
+function encodeGitHubRefPath_(ref) {
+  return String(ref || "")
+    .split("/")
+    .filter(Boolean)
+    .map(encodeURIComponent)
+    .join("/");
+}
+
+function computeAiReviewSignature_(branch, expMs, secret, opts) {
+  const b = String(branch || "");
+  const exp = String(expMs || 0);
+  const raw = opts && (opts.mode || opts.commitSha || opts.nonce)
+    ? [
+        "v2",
+        String(opts.mode || "").trim(),
+        b,
+        String(opts.commitSha || "").trim().toLowerCase(),
+        exp,
+        String(opts.nonce || "").trim()
+      ].join("|")
+    : b + "|" + exp;
   const bytes = Utilities.computeHmacSha256Signature(raw, String(secret || ""));
   return Utilities.base64EncodeWebSafe(bytes).replace(/=+$/, "");
 }
 
-function verifyAiReviewSignature_(branch, expStr, sig, secret, nowMs) {
+function verifyAiReviewSignature_(branch, expStr, sig, secret, nowMs, opts) {
   const cleanBranch = String(branch || "").trim();
-  if (!/^ai\/[A-Za-z0-9._-]+$/.test(cleanBranch)) {
+  if (!isValidAiBranch_(cleanBranch)) {
     return { ok: false, code: "INVALID_BRANCH", message: "Nama branch tidak valid." };
   }
   const expMs = Number(expStr || 0);
@@ -3753,7 +3970,28 @@ function verifyAiReviewSignature_(branch, expStr, sig, secret, nowMs) {
   if (!isFinite(expMs) || expMs <= refNow) {
     return { ok: false, code: "EXPIRED", message: "Tautan review sudah kedaluwarsa (> 7 hari)." };
   }
-  const expected = computeAiReviewSignature_(cleanBranch, expMs, secret);
+  const requireBinding = Boolean(opts && opts.requireBinding);
+  const hasBindingOpts = Boolean(opts && (opts.mode || opts.commitSha || opts.nonce));
+  if (requireBinding) {
+    const mode = String((opts && opts.mode) || "").trim();
+    const commitSha = String((opts && opts.commitSha) || "").trim().toLowerCase();
+    const nonce = String((opts && opts.nonce) || "").trim();
+    if (!mode || !/^[a-f0-9]{7,40}$/.test(commitSha) || !nonce) {
+      return { ok: false, code: "INVALID_SIGNATURE", message: "Parameter keamanan tautan tidak lengkap." };
+    }
+    const expectedV2 = computeAiReviewSignature_(cleanBranch, expMs, secret, {
+      mode: mode,
+      commitSha: commitSha,
+      nonce: nonce
+    });
+    if (!constantTimeEquals_(sig, expectedV2)) {
+      return { ok: false, code: "INVALID_SIGNATURE", message: "Tanda tangan tautan tidak valid." };
+    }
+    return { ok: true, branch: cleanBranch, expMs: expMs, mode: mode, commitSha: commitSha, nonce: nonce };
+  }
+  const expected = hasBindingOpts
+    ? computeAiReviewSignature_(cleanBranch, expMs, secret, opts)
+    : computeAiReviewSignature_(cleanBranch, expMs, secret);
   if (!constantTimeEquals_(sig, expected)) {
     return { ok: false, code: "INVALID_SIGNATURE", message: "Tanda tangan tautan tidak valid." };
   }
@@ -3770,13 +4008,49 @@ function escapeHtmlText_(str) {
 }
 
 function ensureAiFeedbackSheet_(ss) {
-  const headers = ["timestamp_ms", "date_str", "branch", "title", "preview_url", "status", "reason", "commit_sha"];
+  const headers = [
+    "timestamp_ms", "date_str", "branch", "title", "preview_url",
+    "status", "reason", "commit_sha", "approve_nonce", "reject_nonce", "used_nonces"
+  ];
   let sheet = ss.getSheetByName(SHEET_NAMES.AI_FEEDBACK);
   if (!sheet) {
     sheet = ss.insertSheet(SHEET_NAMES.AI_FEEDBACK);
     sheet.appendRow(headers);
+  } else {
+    const lastCol = Math.max(sheet.getLastColumn(), 8);
+    if (lastCol < headers.length) {
+      for (let c = lastCol; c < headers.length; c++) {
+        sheet.getRange(1, c + 1).setValue(headers[c]);
+      }
+    }
   }
   return sheet;
+}
+
+function readAiFeedbackRow_(ss, branch) {
+  const sheet = ensureAiFeedbackSheet_(ss);
+  const lastRow = sheet.getLastRow();
+  if (lastRow < 2) return null;
+  const vals = sheet.getRange(2, 1, lastRow - 1, 11).getValues();
+  for (let i = vals.length - 1; i >= 0; i--) {
+    if (String(vals[i][2] || "").trim() === branch) {
+      return {
+        rowNum: i + 2,
+        timestamp_ms: Number(vals[i][0]) || 0,
+        date_str: String(vals[i][1] || ""),
+        branch: String(vals[i][2] || ""),
+        title: String(vals[i][3] || ""),
+        preview_url: String(vals[i][4] || ""),
+        status: String(vals[i][5] || "").toUpperCase().trim(),
+        reason: String(vals[i][6] || ""),
+        commit_sha: String(vals[i][7] || "").trim().toLowerCase(),
+        approve_nonce: String(vals[i][8] || "").trim(),
+        reject_nonce: String(vals[i][9] || "").trim(),
+        used_nonces: String(vals[i][10] || "").trim()
+      };
+    }
+  }
+  return null;
 }
 
 function upsertAiFeedbackRow_(ss, branch, patch) {
@@ -3785,12 +4059,12 @@ function upsertAiFeedbackRow_(ss, branch, patch) {
   const dateStr = Utilities.formatDate(new Date(nowMs), "Asia/Jakarta", "yyyy-MM-dd HH:mm") + " WIB";
   const lastRow = sheet.getLastRow();
   if (lastRow >= 2) {
-    const vals = sheet.getRange(2, 1, lastRow - 1, 8).getValues();
+    const vals = sheet.getRange(2, 1, lastRow - 1, 11).getValues();
     for (let i = vals.length - 1; i >= 0; i--) {
       if (String(vals[i][2] || "").trim() === branch) {
         const rowNum = i + 2;
         const cur = vals[i];
-        sheet.getRange(rowNum, 1, 1, 8).setValues([[
+        sheet.getRange(rowNum, 1, 1, 11).setValues([[
           nowMs,
           dateStr,
           branch,
@@ -3798,7 +4072,10 @@ function upsertAiFeedbackRow_(ss, branch, patch) {
           patch.preview_url !== undefined ? String(patch.preview_url) : String(cur[4] || ""),
           patch.status !== undefined ? String(patch.status) : String(cur[5] || "PENDING"),
           patch.reason !== undefined ? String(patch.reason) : String(cur[6] || ""),
-          patch.commit_sha !== undefined ? String(patch.commit_sha) : String(cur[7] || "")
+          patch.commit_sha !== undefined ? String(patch.commit_sha) : String(cur[7] || ""),
+          patch.approve_nonce !== undefined ? String(patch.approve_nonce) : String(cur[8] || ""),
+          patch.reject_nonce !== undefined ? String(patch.reject_nonce) : String(cur[9] || ""),
+          patch.used_nonces !== undefined ? String(patch.used_nonces) : String(cur[10] || "")
         ]]);
         return;
       }
@@ -3812,7 +4089,10 @@ function upsertAiFeedbackRow_(ss, branch, patch) {
     String(patch.preview_url || ""),
     String(patch.status || "PENDING"),
     String(patch.reason || ""),
-    String(patch.commit_sha || "")
+    String(patch.commit_sha || ""),
+    String(patch.approve_nonce || ""),
+    String(patch.reject_nonce || ""),
+    String(patch.used_nonces || "")
   ]);
 }
 
@@ -3854,8 +4134,12 @@ function getAiNotifyTargetEmail_(ss) {
 
 function handleAiDailyNotify_(ss, payload) {
   const branch = String(payload.branch || "").trim();
-  if (!/^ai\/[A-Za-z0-9._-]+$/.test(branch)) {
+  if (!isValidAiBranch_(branch)) {
     return { status: "error", message: "Nama branch tidak valid untuk notifikasi AI." };
+  }
+  const commitSha = String(payload.commit_sha || "").trim().toLowerCase();
+  if (!/^[a-f0-9]{7,40}$/.test(commitSha)) {
+    return { status: "error", message: "commit_sha hex valid (7-40 karakter) wajib diisi." };
   }
   const title = String(payload.title || ("Perbaikan Harian " + branch)).trim();
   const summary = String(payload.summary || "Pembaruan UI/UX & analitik otomatis terverifikasi build + unit test.").trim();
@@ -3863,23 +4147,45 @@ function handleAiDailyNotify_(ss, payload) {
   const changedFiles = Array.isArray(payload.changed_files)
     ? payload.changed_files.join(", ")
     : String(payload.changed_files || "-");
-  const commitSha = String(payload.commit_sha || "").slice(0, 8);
+  const commitShaShort = commitSha.slice(0, 8);
 
-  const webAppUrl = String(payload.webapp_url || ScriptApp.getService().getUrl() || "").trim();
+  // Always use authoritative ScriptApp URL; never trust caller-supplied payload.webapp_url
+  const webAppUrl = String(ScriptApp.getService().getUrl() || "").trim();
   const secret = getOrCreateAiReviewSecret_();
   const expMs = Date.now() + 7 * 86400 * 1000;
-  const sig = computeAiReviewSignature_(branch, expMs, secret);
+  const approveNonce = Utilities.getUuid().replace(/-/g, "");
+  const rejectNonce = Utilities.getUuid().replace(/-/g, "");
+  const approveSig = computeAiReviewSignature_(branch, expMs, secret, {
+    mode: "approve",
+    commitSha: commitSha,
+    nonce: approveNonce
+  });
+  const rejectSig = computeAiReviewSignature_(branch, expMs, secret, {
+    mode: "reject",
+    commitSha: commitSha,
+    nonce: rejectNonce
+  });
 
-  const baseParams = "action=ai_review&branch=" + encodeURIComponent(branch) + "&exp=" + encodeURIComponent(String(expMs)) + "&sig=" + encodeURIComponent(sig);
-  const approveUrl = webAppUrl ? (webAppUrl + "?" + baseParams + "&mode=approve") : "";
-  const rejectUrl = webAppUrl ? (webAppUrl + "?" + baseParams + "&mode=reject") : "";
+  const commonParams =
+    "action=ai_review&branch=" + encodeURIComponent(branch) +
+    "&exp=" + encodeURIComponent(String(expMs)) +
+    "&sha=" + encodeURIComponent(commitSha);
+  const approveUrl = webAppUrl
+    ? (webAppUrl + "?" + commonParams + "&nonce=" + encodeURIComponent(approveNonce) + "&sig=" + encodeURIComponent(approveSig) + "&mode=approve")
+    : "";
+  const rejectUrl = webAppUrl
+    ? (webAppUrl + "?" + commonParams + "&nonce=" + encodeURIComponent(rejectNonce) + "&sig=" + encodeURIComponent(rejectSig) + "&mode=reject")
+    : "";
 
   upsertAiFeedbackRow_(ss, branch, {
     title: title,
     preview_url: previewUrl,
     status: "PENDING",
     reason: "",
-    commit_sha: commitSha
+    commit_sha: commitSha,
+    approve_nonce: approveNonce,
+    reject_nonce: rejectNonce,
+    used_nonces: ""
   });
 
   const recipient = getAiNotifyTargetEmail_(ss);
@@ -3895,7 +4201,7 @@ function handleAiDailyNotify_(ss, payload) {
     '<h2 style="margin:0 0 10px 0;font-size:18px;color:#ffffff">' + safeTitle + '</h2>',
     '<p style="margin:0 0 12px 0;font-size:13px;line-height:1.55;color:#d4d4d8">' + safeSummary + '</p>',
     '<div style="font-size:12px;color:#a1a1aa;background:#18181b;padding:10px 12px;border-radius:8px;margin-bottom:18px">',
-    '<div><strong>Branch:</strong> ' + safeBranch + (commitSha ? ' (' + escapeHtmlText_(commitSha) + ')' : '') + '</div>',
+    '<div><strong>Branch:</strong> ' + safeBranch + (commitShaShort ? ' (' + escapeHtmlText_(commitShaShort) + ')' : '') + '</div>',
     '<div style="margin-top:4px"><strong>File:</strong> ' + safeFiles + '</div>',
     '</div>',
     '<div style="display:flex;flex-wrap:wrap;gap:10px;margin-bottom:14px">',
@@ -3959,7 +4265,7 @@ function renderAiReviewHtml_(heading, bodyHtml, isError) {
     bodyHtml,
     '</div></body></html>'
   ].join("");
-  return HtmlService.createHtmlOutput(full).setTitle(heading).setXFrameOptionsMode(HtmlService.XFrameOptionsMode.ALLOWALL);
+  return HtmlService.createHtmlOutput(full).setTitle(heading);
 }
 
 function callGitHubApi_(path, method, bodyObj, pat) {
@@ -3983,97 +4289,213 @@ function callGitHubApi_(path, method, bodyObj, pat) {
   return { code: code, body: json, raw: resp.getContentText() };
 }
 
+function deleteGitHubBranchRef_(branch, pat) {
+  const refPath = encodeGitHubRefPath_(branch);
+  const res = callGitHubApi_("/repos/" + AI_GITHUB_REPO + "/git/refs/heads/" + refPath, "delete", null, pat);
+  if (res.code < 200 || res.code >= 300) {
+    if (res.code !== 404) {
+      Logger.log("GitHub delete ref gagal (" + branch + "): HTTP " + res.code + " " + String(res.raw || "").slice(0, 200));
+    }
+    return { ok: res.code === 404, code: res.code, error: (res.body && res.body.message) || ("HTTP " + res.code) };
+  }
+  return { ok: true, code: res.code };
+}
+
 function handleAiReviewGet_(params) {
+  const mode = String(params.mode || "").trim();
+  if (mode !== "approve" && mode !== "reject") {
+    return renderAiReviewHtml_("Mode Tidak Valid", '<p style="color:#fca5a5">Gunakan tautan Approve atau Reject asli dari email.</p>', true);
+  }
   const secret = getOrCreateAiReviewSecret_();
-  const check = verifyAiReviewSignature_(params.branch, params.exp, params.sig, secret);
+  const commitSha = String(params.sha || "").trim().toLowerCase();
+  const nonce = String(params.nonce || "").trim();
+  const check = verifyAiReviewSignature_(params.branch, params.exp, params.sig, secret, undefined, {
+    mode: mode,
+    commitSha: commitSha,
+    nonce: nonce,
+    requireBinding: true
+  });
   if (!check.ok) {
     return renderAiReviewHtml_("Tautan Tidak Valid", '<p style="color:#fca5a5">' + escapeHtmlText_(check.message) + '</p>', true);
   }
 
-  const ss = getAppSpreadsheet_();
   const branch = check.branch;
-  const mode = String(params.mode || "").trim();
-  const pat = String(PropertiesService.getScriptProperties().getProperty("AI_GITHUB_PAT") || "").trim();
+  const webAppUrl = ScriptApp.getService().getUrl();
+  const targetMode = mode === "approve" ? "confirm_approve" : "submit_reject";
+  const postSig = computeAiReviewSignature_(branch, check.expMs, secret, {
+    mode: targetMode,
+    commitSha: check.commitSha,
+    nonce: check.nonce
+  });
 
   if (mode === "approve") {
-    if (!pat) {
-      return renderAiReviewHtml_(
-        "Token GitHub Belum Diset",
-        '<p style="color:#d4d4d8;font-size:13px;line-height:1.5">Isi Script Property <code>AI_GITHUB_PAT</code> di Google Apps Script terlebih dahulu, atau merge manual lewat GitHub PR.</p>',
-        true
-      );
-    }
-
-    // Merge PR if open, otherwise merge branch -> main directly via GitHub REST API
-    const prs = callGitHubApi_("/repos/" + AI_GITHUB_REPO + "/pulls?state=open&head=lagimaintenance:" + encodeURIComponent(branch), "get", null, pat);
-    let mergeResult = null;
-    if (prs.code === 200 && Array.isArray(prs.body) && prs.body.length > 0) {
-      mergeResult = callGitHubApi_(
-        "/repos/" + AI_GITHUB_REPO + "/pulls/" + prs.body[0].number + "/merge",
-        "put",
-        { merge_method: "squash", commit_title: "Merge AI daily improvement (" + branch + ")" },
-        pat
-      );
-    } else {
-      mergeResult = callGitHubApi_(
-        "/repos/" + AI_GITHUB_REPO + "/merges",
-        "post",
-        { base: "main", head: branch, commit_message: "Merge AI daily improvement (" + branch + ")" },
-        pat
-      );
-    }
-
-    if (mergeResult.code < 200 || mergeResult.code >= 300) {
-      const errMsg = (mergeResult.body && mergeResult.body.message) || ("HTTP " + mergeResult.code);
-      return renderAiReviewHtml_("Gagal Go Live", '<p style="color:#fca5a5;font-size:13px">GitHub merge gagal: ' + escapeHtmlText_(errMsg) + '</p>', true);
-    }
-
-    // Clean up temporary feature branch
-    callGitHubApi_("/repos/" + AI_GITHUB_REPO + "/git/refs/heads/" + encodeURIComponent(branch), "delete", null, pat);
-    upsertAiFeedbackRow_(ss, branch, { status: "APPROVED", reason: "Approved via Email" });
-
-    return renderAiReviewHtml_(
-      "Berhasil Go Live!",
-      '<p style="color:#d4d4d8;font-size:13px;line-height:1.55">Branch <code>' + escapeHtmlText_(branch) + '</code> sudah di-merge ke <code>main</code>. Web utama sedang di-deploy (~30 detik).</p>' +
-      '<p style="margin-top:18px"><a href="https://personalfinance-2980b.web.app/" style="display:inline-block;padding:10px 16px;background:#10b981;color:#052e16;text-decoration:none;border-radius:8px;font-weight:700;font-size:13px">Buka Web Utama →</a></p>',
-      false
-    );
+    const confirmHtml = [
+      '<p style="color:#a1a1aa;font-size:13px;margin:0 0 10px 0">Branch: <code>' + escapeHtmlText_(branch) + '</code></p>',
+      '<p style="color:#a1a1aa;font-size:12px;margin:0 0 14px 0">Commit terverifikasi: <code>' + escapeHtmlText_(check.commitSha.slice(0, 8)) + '</code></p>',
+      '<p style="color:#d4d4d8;font-size:13px;line-height:1.5;margin:0 0 16px 0">Konfirmasi merge ke <code>main</code> &amp; deploy ke web produksi (tidak dijalankan otomatis saat tautan di-preview/scan).</p>',
+      '<form method="post" action="' + escapeHtmlText_(webAppUrl) + '" style="display:flex;flex-direction:column;gap:12px">',
+      '<input type="hidden" name="action" value="ai_review">',
+      '<input type="hidden" name="mode" value="confirm_approve">',
+      '<input type="hidden" name="branch" value="' + escapeHtmlText_(branch) + '">',
+      '<input type="hidden" name="exp" value="' + escapeHtmlText_(String(check.expMs)) + '">',
+      '<input type="hidden" name="sha" value="' + escapeHtmlText_(check.commitSha) + '">',
+      '<input type="hidden" name="nonce" value="' + escapeHtmlText_(check.nonce) + '">',
+      '<input type="hidden" name="sig" value="' + escapeHtmlText_(postSig) + '">',
+      '<button type="submit" style="padding:10px 16px;border-radius:8px;border:none;background:#10b981;color:#052e16;font-weight:700;font-size:13px;cursor:pointer">Konfirmasi Approve &amp; Go Live</button>',
+      '</form>'
+    ].join("");
+    return renderAiReviewHtml_("Konfirmasi Go Live", confirmHtml, false);
   }
 
-  if (mode === "submit_reject") {
-    const reason = String(params.reason || "Ditolak tanpa catatan tambahan").trim().slice(0, 300);
-    if (pat) {
-      const prs = callGitHubApi_("/repos/" + AI_GITHUB_REPO + "/pulls?state=open&head=lagimaintenance:" + encodeURIComponent(branch), "get", null, pat);
-      if (prs.code === 200 && Array.isArray(prs.body) && prs.body.length > 0) {
-        callGitHubApi_("/repos/" + AI_GITHUB_REPO + "/pulls/" + prs.body[0].number, "patch", { state: "closed" }, pat);
-      }
-      callGitHubApi_("/repos/" + AI_GITHUB_REPO + "/git/refs/heads/" + encodeURIComponent(branch), "delete", null, pat);
-    }
-    upsertAiFeedbackRow_(ss, branch, { status: "REJECTED", reason: reason });
-
-    return renderAiReviewHtml_(
-      "Ditolak & Dicatat untuk Evaluasi Besok",
-      '<p style="color:#d4d4d8;font-size:13px;line-height:1.55">Branch <code>' + escapeHtmlText_(branch) + '</code> dibatalkan. Catatan kamu ("<strong>' + escapeHtmlText_(reason) + '</strong>") sudah tersimpan di Sheet <code>AI_FEEDBACK</code> agar AI mengevaluasinya besok pukul 02:00 WIB.</p>',
-      false
-    );
-  }
-
-  // Default: mode === "reject" -> show concise 1-tap feedback form
-  const webAppUrl = ScriptApp.getService().getUrl();
   const formHtml = [
     '<p style="color:#a1a1aa;font-size:13px;margin:0 0 14px 0">Branch: <code>' + escapeHtmlText_(branch) + '</code></p>',
-    '<form method="get" action="' + escapeHtmlText_(webAppUrl) + '" style="display:flex;flex-direction:column;gap:12px">',
+    '<form method="post" action="' + escapeHtmlText_(webAppUrl) + '" style="display:flex;flex-direction:column;gap:12px">',
     '<input type="hidden" name="action" value="ai_review">',
     '<input type="hidden" name="mode" value="submit_reject">',
     '<input type="hidden" name="branch" value="' + escapeHtmlText_(branch) + '">',
-    '<input type="hidden" name="exp" value="' + escapeHtmlText_(params.exp) + '">',
-    '<input type="hidden" name="sig" value="' + escapeHtmlText_(params.sig) + '">',
+    '<input type="hidden" name="exp" value="' + escapeHtmlText_(String(check.expMs)) + '">',
+    '<input type="hidden" name="sha" value="' + escapeHtmlText_(check.commitSha) + '">',
+    '<input type="hidden" name="nonce" value="' + escapeHtmlText_(check.nonce) + '">',
+    '<input type="hidden" name="sig" value="' + escapeHtmlText_(postSig) + '">',
     '<label style="font-size:12px;color:#d4d4d8">Kenapa ditolak? (supaya besok AI lebih tepat sasaran)</label>',
     '<input type="text" name="reason" placeholder="Contoh: UI terlalu ramai / kurang penting / ada bug..." style="padding:10px 12px;border-radius:8px;border:1px solid #3f3f46;background:#0c0c0f;color:#ffffff;font-size:13px" required>',
     '<button type="submit" style="padding:10px 16px;border-radius:8px;border:none;background:#ef4444;color:#ffffff;font-weight:700;font-size:13px;cursor:pointer">Kirim Evaluasi &amp; Tutup Branch</button>',
     '</form>'
   ].join("");
   return renderAiReviewHtml_("Tolak & Evaluasi Besok", formHtml, false);
+}
+
+function handleAiReviewPost_(params) {
+  const mode = String(params.mode || "").trim();
+  if (mode !== "confirm_approve" && mode !== "submit_reject") {
+    return renderAiReviewHtml_("Aksi Tidak Valid", '<p style="color:#fca5a5">Mode konfirmasi tidak dikenali.</p>', true);
+  }
+  const secret = getOrCreateAiReviewSecret_();
+  const commitSha = String(params.sha || "").trim().toLowerCase();
+  const nonce = String(params.nonce || "").trim();
+  const check = verifyAiReviewSignature_(params.branch, params.exp, params.sig, secret, undefined, {
+    mode: mode,
+    commitSha: commitSha,
+    nonce: nonce,
+    requireBinding: true
+  });
+  if (!check.ok) {
+    return renderAiReviewHtml_("Tautan Tidak Valid", '<p style="color:#fca5a5">' + escapeHtmlText_(check.message) + '</p>', true);
+  }
+
+  const lock = LockService.getScriptLock();
+  if (!lock.tryLock(25000)) {
+    return renderAiReviewHtml_("Server Sibuk", '<p style="color:#fca5a5">Proses lain sedang berjalan. Coba kirim ulang sebentar lagi.</p>', true);
+  }
+  try {
+    const ss = getAppSpreadsheet_();
+    const branch = check.branch;
+    const row = readAiFeedbackRow_(ss, branch);
+    if (!row || row.status !== "PENDING") {
+      return renderAiReviewHtml_(
+        "Sudah Diproses",
+        '<p style="color:#fca5a5">Review untuk branch <code>' + escapeHtmlText_(branch) + '</code> tidak lagi berstatus PENDING.</p>',
+        true
+      );
+    }
+    const usedList = row.used_nonces ? row.used_nonces.split(",").filter(Boolean) : [];
+    const expectedNonce = mode === "confirm_approve" ? row.approve_nonce : row.reject_nonce;
+    if (!expectedNonce || !constantTimeEquals_(nonce, expectedNonce) || usedList.indexOf(nonce) !== -1) {
+      return renderAiReviewHtml_("Nonce Tidak Valid", '<p style="color:#fca5a5">Tautan ini sudah digunakan atau tidak cocok.</p>', true);
+    }
+    if (row.commit_sha && !row.commit_sha.startsWith(check.commitSha) && !check.commitSha.startsWith(row.commit_sha)) {
+      return renderAiReviewHtml_("Commit Berubah", '<p style="color:#fca5a5">Commit SHA tidak cocok dengan catatan review.</p>', true);
+    }
+
+    const pat = String(PropertiesService.getScriptProperties().getProperty("AI_GITHUB_PAT") || "").trim();
+    const nextUsed = usedList.concat([nonce]).join(",");
+
+    if (mode === "confirm_approve") {
+      if (!pat) {
+        return renderAiReviewHtml_(
+          "Token GitHub Belum Diset",
+          '<p style="color:#d4d4d8;font-size:13px;line-height:1.5">Isi Script Property <code>AI_GITHUB_PAT</code> di Google Apps Script terlebih dahulu, atau merge manual lewat GitHub PR.</p>',
+          true
+        );
+      }
+
+      const refInfo = callGitHubApi_("/repos/" + AI_GITHUB_REPO + "/git/ref/heads/" + encodeGitHubRefPath_(branch), "get", null, pat);
+      const headSha = refInfo.code === 200 && refInfo.body && refInfo.body.object && refInfo.body.object.sha
+        ? String(refInfo.body.object.sha).toLowerCase()
+        : "";
+      if (!headSha || (!headSha.startsWith(check.commitSha) && !check.commitSha.startsWith(headSha))) {
+        return renderAiReviewHtml_(
+          "Commit Tidak Cocok",
+          '<p style="color:#fca5a5;font-size:13px">HEAD branch <code>' + escapeHtmlText_(branch) + '</code> sudah berubah dari commit yang direview (<code>' + escapeHtmlText_(check.commitSha.slice(0, 8)) + '</code>). Merge dibatalkan demi keamanan.</p>',
+          true
+        );
+      }
+
+      const prs = callGitHubApi_("/repos/" + AI_GITHUB_REPO + "/pulls?state=open&head=lagimaintenance:" + encodeURIComponent(branch), "get", null, pat);
+      let mergeResult = null;
+      if (prs.code === 200 && Array.isArray(prs.body) && prs.body.length > 0) {
+        mergeResult = callGitHubApi_(
+          "/repos/" + AI_GITHUB_REPO + "/pulls/" + prs.body[0].number + "/merge",
+          "put",
+          {
+            merge_method: "squash",
+            sha: headSha,
+            commit_title: "Merge AI daily improvement (" + branch + ")"
+          },
+          pat
+        );
+      } else {
+        mergeResult = callGitHubApi_(
+          "/repos/" + AI_GITHUB_REPO + "/merges",
+          "post",
+          { base: "main", head: headSha, commit_message: "Merge AI daily improvement (" + branch + ")" },
+          pat
+        );
+      }
+
+      if (mergeResult.code < 200 || mergeResult.code >= 300) {
+        const errMsg = (mergeResult.body && mergeResult.body.message) || ("HTTP " + mergeResult.code);
+        return renderAiReviewHtml_("Gagal Go Live", '<p style="color:#fca5a5;font-size:13px">GitHub merge gagal: ' + escapeHtmlText_(errMsg) + '</p>', true);
+      }
+
+      const delRes = deleteGitHubBranchRef_(branch, pat);
+      upsertAiFeedbackRow_(ss, branch, { status: "APPROVED", reason: "Approved via Email", used_nonces: nextUsed });
+      const cleanupNote = delRes.ok
+        ? ""
+        : '<p style="color:#fcd34d;font-size:12px">Catatan: branch belum terhapus otomatis (' + escapeHtmlText_(delRes.error || ("HTTP " + delRes.code)) + ').</p>';
+
+      return renderAiReviewHtml_(
+        "Berhasil Go Live!",
+        '<p style="color:#d4d4d8;font-size:13px;line-height:1.55">Branch <code>' + escapeHtmlText_(branch) + '</code> (' + escapeHtmlText_(headSha.slice(0, 8)) + ') sudah di-merge ke <code>main</code>. Web utama sedang di-deploy (~30 detik).</p>' +
+        cleanupNote +
+        '<p style="margin-top:18px"><a href="https://personalfinance-2980b.web.app/" style="display:inline-block;padding:10px 16px;background:#10b981;color:#052e16;text-decoration:none;border-radius:8px;font-weight:700;font-size:13px">Buka Web Utama →</a></p>',
+        false
+      );
+    }
+
+    const reason = String(params.reason || "Ditolak tanpa catatan tambahan").trim().slice(0, 300);
+    let cleanupNote = "";
+    if (pat) {
+      const prs = callGitHubApi_("/repos/" + AI_GITHUB_REPO + "/pulls?state=open&head=lagimaintenance:" + encodeURIComponent(branch), "get", null, pat);
+      if (prs.code === 200 && Array.isArray(prs.body) && prs.body.length > 0) {
+        callGitHubApi_("/repos/" + AI_GITHUB_REPO + "/pulls/" + prs.body[0].number, "patch", { state: "closed" }, pat);
+      }
+      const delRes = deleteGitHubBranchRef_(branch, pat);
+      if (!delRes.ok) {
+        cleanupNote = '<p style="color:#fcd34d;font-size:12px">Catatan: branch belum terhapus otomatis (' + escapeHtmlText_(delRes.error || ("HTTP " + delRes.code)) + ').</p>';
+      }
+    }
+    upsertAiFeedbackRow_(ss, branch, { status: "REJECTED", reason: reason, used_nonces: nextUsed });
+
+    return renderAiReviewHtml_(
+      "Ditolak & Dicatat untuk Evaluasi Besok",
+      '<p style="color:#d4d4d8;font-size:13px;line-height:1.55">Branch <code>' + escapeHtmlText_(branch) + '</code> dibatalkan. Catatan kamu ("<strong>' + escapeHtmlText_(reason) + '</strong>") sudah tersimpan di Sheet <code>AI_FEEDBACK</code> agar AI mengevaluasinya besok pukul 02:00 WIB.</p>' +
+      cleanupNote,
+      false
+    );
+  } finally {
+    try { lock.releaseLock(); } catch (_) {}
+  }
 }
 
 
@@ -4125,130 +4547,120 @@ function readAiMemory_(ss) {
     .filter(r => r.id && r.text && r.status !== "ARCHIVED");
 }
 
+// Caller (doPost writeLock) holds ScriptLock.
 function saveAiMemory_(ss, payload) {
-  const lock = LockService.getScriptLock();
-  lock.waitLock(15000);
-  try {
-    const sheet = ensureAiMemorySheet_(ss);
-    const headers = ["id", "kind", "scope", "text", "evidence", "confidence", "status", "created_at", "updated_at"];
-    const incomingRaw = Array.isArray(payload && payload.items)
-      ? payload.items
-      : payload && payload.text
-        ? [payload]
-        : [];
+  const sheet = ensureAiMemorySheet_(ss);
+  const headers = ["id", "kind", "scope", "text", "evidence", "confidence", "status", "created_at", "updated_at"];
+  const incomingRaw = Array.isArray(payload && payload.items)
+    ? payload.items
+    : payload && payload.text
+      ? [payload]
+      : [];
 
-    if (!incomingRaw.length) {
-      return { status: "error", message: "Isi memori/aturan wajib diisi." };
-    }
-
-    const nowStr = Utilities.formatDate(new Date(), "Asia/Jakarta", "dd/MM/yyyy HH:mm") + " WIB";
-    const lastRow = sheet.getLastRow();
-    const existingRows = lastRow >= 2 ? sheet.getRange(2, 1, lastRow - 1, headers.length).getValues() : [];
-
-    const byId = {};
-    const bySig = {};
-    for (let i = 0; i < existingRows.length; i++) {
-      const r = existingRows[i];
-      const rid = String(r[0] || "").trim();
-      const rKind = normalizeAiMemoryKind_(r[1]);
-      const rScope = normalizeAiMemoryScope_(r[2]);
-      const rText = String(r[3] || "").trim();
-      const rStatus = String(r[6] || "ACTIVE").toUpperCase().trim();
-      if (rid) byId[rid] = i + 2;
-      if (rText && rStatus !== "ARCHIVED") {
-        bySig[rKind + "|" + rScope + "|" + rText.toLowerCase()] = i + 2;
-      }
-    }
-
-    const toAppend = [];
-    let savedCount = 0;
-
-    incomingRaw.forEach((it, idx) => {
-      if (!it) return;
-      const text = String(it.text || "").trim().slice(0, 320);
-      if (!text) return;
-      const kind = normalizeAiMemoryKind_(it.kind);
-      const scope = normalizeAiMemoryScope_(it.scope);
-      const evidence = String(it.evidence || "").trim().slice(0, 240);
-      const confidence = String(it.confidence || "tinggi").trim().slice(0, 40);
-      const reqId = String(it.id || "").trim();
-      const sig = kind + "|" + scope + "|" + text.toLowerCase();
-
-      const matchRow = (reqId && byId[reqId]) || bySig[sig] || 0;
-      if (matchRow > 0) {
-        const prevRow = existingRows[matchRow - 2] || [];
-        const finalId = String(prevRow[0] || reqId || ("MEM_" + Date.now() + "_" + idx));
-        const createdAt = String(prevRow[7] || nowStr);
-        const rowArr = [finalId, kind, scope, text, evidence || String(prevRow[4] || ""), confidence, "ACTIVE", createdAt, nowStr];
-        sheet.getRange(matchRow, 1, 1, headers.length).setValues([rowArr]);
-        savedCount++;
-      } else {
-        const newId = reqId || ("MEM_" + Date.now() + "_" + (idx + 1));
-        const rowArr = [newId, kind, scope, text, evidence, confidence, "ACTIVE", nowStr, nowStr];
-        toAppend.push(rowArr);
-        bySig[sig] = lastRow + toAppend.length;
-        savedCount++;
-      }
-    });
-
-    if (toAppend.length > 0) {
-      const startRow = sheet.getLastRow() + 1;
-      sheet.getRange(startRow, 8, toAppend.length, 2).setNumberFormat("@");
-      sheet.getRange(startRow, 1, toAppend.length, headers.length).setValues(toAppend);
-    }
-
-    return {
-      status: "ok",
-      saved: savedCount,
-      data: readAiMemory_(ss),
-      message: savedCount + " memori/aturan pribadi tersimpan ke AI_MEMORY."
-    };
-  } finally {
-    lock.releaseLock();
+  if (!incomingRaw.length) {
+    return { status: "error", message: "Isi memori/aturan wajib diisi." };
   }
+
+  const nowStr = Utilities.formatDate(new Date(), "Asia/Jakarta", "dd/MM/yyyy HH:mm") + " WIB";
+  const lastRow = sheet.getLastRow();
+  const existingRows = lastRow >= 2 ? sheet.getRange(2, 1, lastRow - 1, headers.length).getValues() : [];
+
+  const byId = {};
+  const bySig = {};
+  for (let i = 0; i < existingRows.length; i++) {
+    const r = existingRows[i];
+    const rid = String(r[0] || "").trim();
+    const rKind = normalizeAiMemoryKind_(r[1]);
+    const rScope = normalizeAiMemoryScope_(r[2]);
+    const rText = String(r[3] || "").trim();
+    const rStatus = String(r[6] || "ACTIVE").toUpperCase().trim();
+    if (rid) byId[rid] = i + 2;
+    if (rText && rStatus !== "ARCHIVED") {
+      bySig[rKind + "|" + rScope + "|" + rText.toLowerCase()] = i + 2;
+    }
+  }
+
+  const toAppend = [];
+  let savedCount = 0;
+
+  incomingRaw.forEach((it, idx) => {
+    if (!it) return;
+    const text = String(it.text || "").trim().slice(0, 320);
+    if (!text) return;
+    const kind = normalizeAiMemoryKind_(it.kind);
+    const scope = normalizeAiMemoryScope_(it.scope);
+    const evidence = String(it.evidence || "").trim().slice(0, 240);
+    const confidence = String(it.confidence || "tinggi").trim().slice(0, 40);
+    const reqId = String(it.id || "").trim();
+    const sig = kind + "|" + scope + "|" + text.toLowerCase();
+
+    const matchRow = (reqId && byId[reqId]) || bySig[sig] || 0;
+    if (matchRow > 0) {
+      const prevRow = existingRows[matchRow - 2] || [];
+      const finalId = String(prevRow[0] || reqId || ("MEM_" + Date.now() + "_" + idx));
+      const createdAt = String(prevRow[7] || nowStr);
+      const rowArr = [finalId, kind, scope, text, evidence || String(prevRow[4] || ""), confidence, "ACTIVE", createdAt, nowStr];
+      sheet.getRange(matchRow, 1, 1, headers.length).setValues([rowArr]);
+      savedCount++;
+    } else {
+      const newId = reqId || ("MEM_" + Date.now() + "_" + (idx + 1));
+      const rowArr = [newId, kind, scope, text, evidence, confidence, "ACTIVE", nowStr, nowStr];
+      toAppend.push(rowArr);
+      bySig[sig] = lastRow + toAppend.length;
+      savedCount++;
+    }
+  });
+
+  if (toAppend.length > 0) {
+    const startRow = sheet.getLastRow() + 1;
+    sheet.getRange(startRow, 8, toAppend.length, 2).setNumberFormat("@");
+    sheet.getRange(startRow, 1, toAppend.length, headers.length).setValues(toAppend);
+  }
+
+  return {
+    status: "ok",
+    saved: savedCount,
+    data: readAiMemory_(ss),
+    message: savedCount + " memori/aturan pribadi tersimpan ke AI_MEMORY."
+  };
 }
 
+// Caller (doPost writeLock) holds ScriptLock.
 function deleteAiMemory_(ss, payload) {
-  const lock = LockService.getScriptLock();
-  lock.waitLock(15000);
-  try {
-    const sheet = ss.getSheetByName(SHEET_NAMES.AI_MEMORY);
-    if (!sheet || sheet.getLastRow() < 2) {
-      return { status: "ok", data: [], message: "AI_MEMORY kosong." };
-    }
-    const rawIds = Array.isArray(payload && payload.ids)
-      ? payload.ids
-      : payload && payload.id
-        ? [payload.id]
-        : [];
-    const targetSet = {};
-    rawIds.forEach(x => {
-      const k = String(x || "").trim();
-      if (k) targetSet[k] = true;
-    });
-    if (!Object.keys(targetSet).length) {
-      return { status: "error", message: "id memori wajib diisi." };
-    }
-
-    const nowStr = Utilities.formatDate(new Date(), "Asia/Jakarta", "dd/MM/yyyy HH:mm") + " WIB";
-    const lastRow = sheet.getLastRow();
-    const vals = sheet.getRange(2, 1, lastRow - 1, 9).getValues();
-    let archived = 0;
-    for (let i = 0; i < vals.length; i++) {
-      const rid = String(vals[i][0] || "").trim();
-      if (rid && targetSet[rid]) {
-        sheet.getRange(i + 2, 7).setValue("ARCHIVED");
-        sheet.getRange(i + 2, 9).setNumberFormat("@").setValue(nowStr);
-        archived++;
-      }
-    }
-    return {
-      status: "ok",
-      archived: archived,
-      data: readAiMemory_(ss),
-      message: archived > 0 ? (archived + " memori/aturan diarsipkan.") : "ID memori tidak ditemukan."
-    };
-  } finally {
-    lock.releaseLock();
+  const sheet = ss.getSheetByName(SHEET_NAMES.AI_MEMORY);
+  if (!sheet || sheet.getLastRow() < 2) {
+    return { status: "ok", data: [], message: "AI_MEMORY kosong." };
   }
+  const rawIds = Array.isArray(payload && payload.ids)
+    ? payload.ids
+    : payload && payload.id
+      ? [payload.id]
+      : [];
+  const targetSet = {};
+  rawIds.forEach(x => {
+    const k = String(x || "").trim();
+    if (k) targetSet[k] = true;
+  });
+  if (!Object.keys(targetSet).length) {
+    return { status: "error", message: "id memori wajib diisi." };
+  }
+
+  const nowStr = Utilities.formatDate(new Date(), "Asia/Jakarta", "dd/MM/yyyy HH:mm") + " WIB";
+  const lastRow = sheet.getLastRow();
+  const vals = sheet.getRange(2, 1, lastRow - 1, 9).getValues();
+  let archived = 0;
+  for (let i = 0; i < vals.length; i++) {
+    const rid = String(vals[i][0] || "").trim();
+    if (rid && targetSet[rid]) {
+      sheet.getRange(i + 2, 7).setValue("ARCHIVED");
+      sheet.getRange(i + 2, 9).setNumberFormat("@").setValue(nowStr);
+      archived++;
+    }
+  }
+  return {
+    status: "ok",
+    archived: archived,
+    data: readAiMemory_(ss),
+    message: archived > 0 ? (archived + " memori/aturan diarsipkan.") : "ID memori tidak ditemukan."
+  };
 }

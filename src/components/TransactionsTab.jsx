@@ -187,6 +187,8 @@ function TransactionRow({
         source: String(curSource),
         allocation: String(curAlloc)
       });
+    } catch (_) {
+      // Error toast surfaced by parent handler
     } finally {
       setSaving(false);
     }
@@ -197,6 +199,8 @@ function TransactionRow({
     setDeleting(true);
     try {
       await onDelete(tx._id);
+    } catch (_) {
+      // Error toast surfaced by parent handler
     } finally {
       setDeleting(false);
     }
@@ -223,6 +227,10 @@ function TransactionRow({
           value={srcBadge.code}
           onChange={(e) => {
             const code = e.target.value;
+            if (code === "WALLET") {
+              updateField("source", tx.source || "");
+              return;
+            }
             updateField("source", code === "OTHER" ? "" : sourceCodeToCanonicalValue(code));
           }}
           title={`Sumber: ${srcBadge.title} (klik untuk ubah)`}
@@ -232,6 +240,7 @@ function TransactionRow({
           <option value="CC">CC</option>
           <option value="RDN">RDN</option>
           <option value="TUNAI">Tunai</option>
+          {srcBadge.code === "WALLET" && <option value="WALLET">{srcBadge.label}</option>}
           {srcBadge.code === "OTHER" && <option value="OTHER">{srcBadge.label}</option>}
         </select>
       </td>
@@ -376,6 +385,8 @@ function MobileTransactionItem({
         allocation: String(curAlloc)
       });
       setExpanded(false);
+    } catch (_) {
+      // Error toast surfaced by parent handler
     } finally {
       setSaving(false);
     }
@@ -387,6 +398,8 @@ function MobileTransactionItem({
     setDeleting(true);
     try {
       await onDelete(tx._id);
+    } catch (_) {
+      // Error toast surfaced by parent handler
     } finally {
       setDeleting(false);
     }
@@ -501,6 +514,10 @@ function MobileTransactionItem({
                 value={srcBadge.code}
                 onChange={(e) => {
                   const code = e.target.value;
+                  if (code === "WALLET") {
+                    updateField("source", tx.source || "");
+                    return;
+                  }
                   updateField("source", code === "OTHER" ? "" : sourceCodeToCanonicalValue(code));
                 }}
                 aria-label="Sumber"
@@ -509,6 +526,7 @@ function MobileTransactionItem({
                 <option value="CC">CC</option>
                 <option value="RDN">RDN</option>
                 <option value="TUNAI">Tunai</option>
+                {srcBadge.code === "WALLET" && <option value="WALLET">{srcBadge.label}</option>}
                 {srcBadge.code === "OTHER" && <option value="OTHER">{srcBadge.label}</option>}
               </select>
               <FormattedAmountInput
@@ -953,27 +971,49 @@ export default function TransactionsTab({
       if (showToast) showToast("Nominal transaksi harus lebih dari 0.", "error");
       return;
     }
+    const draftDesc = newDesc;
+    const draftAmount = newAmount;
+    const draftDate = newDate;
+    const draftType = newType;
+    const draftCat = newCat;
+    const draftSource = newSource;
+    const draftAlloc = newAllocation;
     setAdding(true);
     try {
-      const epochMs = newDate ? new Date(newDate).getTime() : Date.now();
+      const epochMs = draftDate ? new Date(draftDate).getTime() : Date.now();
       await onAddTransactions(
         [
           {
             date: epochMs,
-            type: Number(newType),
-            id_category: Number(newCat),
-            desc: newDesc.trim(),
+            type: Number(draftType),
+            id_category: Number(draftCat),
+            desc: draftDesc.trim(),
             amount: parsedAmt,
-            source: newSource.trim() || "Manual Web",
-            allocation: newAllocation || "SELF",
+            source: draftSource.trim() || "Manual Web",
+            allocation: draftAlloc || "SELF",
             force_insert: true
           }
         ],
-        { background: true }
+        {
+          background: true,
+          syncWallet: true,
+          onError: () => {
+            setNewDate(draftDate);
+            setNewType(draftType);
+            setNewCat(draftCat);
+            setNewDesc(draftDesc);
+            setNewAmount(draftAmount);
+            setNewSource(draftSource);
+            setNewAllocation(draftAlloc);
+            setModalOpen(true);
+          }
+        }
       );
       setModalOpen(false);
       setNewDesc("");
       setNewAmount("");
+    } catch (_) {
+      // Error toast surfaced by parent handler
     } finally {
       setAdding(false);
     }
@@ -1105,6 +1145,8 @@ export default function TransactionsTab({
       }));
       await onBatchUpdateTransactions(payload, { background: true });
       setPendingEdits({});
+    } catch (_) {
+      // Error toast surfaced by parent handler
     } finally {
       setBatchSaving(false);
     }
@@ -1144,6 +1186,8 @@ export default function TransactionsTab({
     setSavingCats(true);
     try {
       await onSaveCategories(draftCategories);
+    } catch (_) {
+      // Error toast surfaced by parent handler
     } finally {
       setSavingCats(false);
     }
@@ -1160,6 +1204,8 @@ export default function TransactionsTab({
         id_category: Number(newRuleCatId)
       });
       setNewRuleKw("");
+    } catch (_) {
+      // Error toast surfaced by parent handler
     } finally {
       setSavingRule(false);
     }

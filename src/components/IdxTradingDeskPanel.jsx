@@ -41,6 +41,20 @@ import {
 } from "../utils/tradingLaws";
 import { buildHumanDeskSummary } from "../utils/deskSummary";
 
+function sanitizeExternalHttpUrl(rawUrl) {
+  const s = String(rawUrl || "").trim();
+  if (!s) return "";
+  try {
+    const parsed = new URL(s);
+    if (parsed.protocol === "http:" || parsed.protocol === "https:") {
+      return parsed.href;
+    }
+    return "";
+  } catch {
+    return "";
+  }
+}
+
 const MODE_OPTIONS = [
   {
     value: "quad",
@@ -3936,20 +3950,23 @@ export default function IdxTradingDeskPanel({
                         )}
                         {marketData?.news && marketData.news.length > 0 && (
                           <div className="td-news-list">
-                            {marketData.news.slice(0, 4).map((n, i) => (
-                              <div key={i} className="td-news-item">
-                                • 
-                                {n.link ? (
-                                  <a href={n.link} target="_blank" rel="noopener noreferrer">
-                                    {n.title}
-                                  </a>
-                                ) : (
-                                  n.title
-                                )}
-                                {n.source ? " (" + n.source + ")" : ""}
-                                {n.pubDate ? " · " + n.pubDate : ""}
-                              </div>
-                            ))}
+                            {marketData.news.slice(0, 4).map((n, i) => {
+                              const safeHref = sanitizeExternalHttpUrl(n.link);
+                              return (
+                                <div key={i} className="td-news-item">
+                                  •{" "}
+                                  {safeHref ? (
+                                    <a href={safeHref} target="_blank" rel="noopener noreferrer">
+                                      {n.title}
+                                    </a>
+                                  ) : (
+                                    n.title
+                                  )}
+                                  {n.source ? " (" + n.source + ")" : ""}
+                                  {n.pubDate ? " · " + n.pubDate : ""}
+                                </div>
+                              );
+                            })}
                           </div>
                         )}
                       </div>

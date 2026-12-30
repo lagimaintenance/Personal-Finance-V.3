@@ -719,6 +719,8 @@ export default function OverviewTab({
       }
       setEditingCash(false);
       setCustomAnchorTimeOpen(false);
+    } catch (_) {
+      // Error toast surfaced by parent handler
     } finally {
       setSavingCash(false);
     }
@@ -762,6 +764,8 @@ export default function OverviewTab({
       }
       setEditingCash(false);
       setCustomAnchorTimeOpen(false);
+    } catch (_) {
+      // Error toast surfaced by parent handler
     } finally {
       setSavingCash(false);
     }
@@ -770,23 +774,34 @@ export default function OverviewTab({
   async function handleSubmitCcPayment(e) {
     e.preventDefault();
     if (!onAddCashTransfer || !Number(ccPayAmount)) return;
+    const draftDate = ccPayDate;
+    const draftAmount = ccPayAmount;
     setSavingCcPay(true);
     try {
-      const dtMs = ccPayDate ? new Date(ccPayDate).getTime() : Date.now();
+      const dtMs = draftDate ? new Date(draftDate).getTime() : Date.now();
       await onAddCashTransfer(
         {
           date_ms: Number.isFinite(dtMs) ? dtMs : Date.now(),
           kind: "CC_PAYMENT",
-          amount: Math.round(Number(ccPayAmount)),
+          amount: Math.round(Number(draftAmount)),
           desc: "Pelunasan Kartu Kredit BCA",
           source: "Manual Web",
           force_insert: true
         },
         false,
-        { background: true }
+        {
+          background: true,
+          onError: () => {
+            setCcPayDate(draftDate);
+            setCcPayAmount(draftAmount);
+            setCcPayOpen(true);
+          }
+        }
       );
       setCcPayAmount("");
       setCcPayOpen(false);
+    } catch (_) {
+      // Error toast surfaced by parent handler
     } finally {
       setSavingCcPay(false);
     }
@@ -1393,19 +1408,7 @@ export default function OverviewTab({
       <div className="ov-visual-stage">
         <div className="ov-kpi-trio" aria-label="Ringkasan Saldo dan Investasi">
           {/* Cash Bersih — Klik untuk buka Dompet & Multi-Rekening */}
-          <div
-            className="ov-kpi-tile is-wallet-link"
-            role="button"
-            tabIndex={0}
-            onClick={() => onOpenWallet?.()}
-            onKeyDown={(e) => {
-              if (e.key === "Enter" || e.key === " ") {
-                e.preventDefault();
-                onOpenWallet?.();
-              }
-            }}
-            title="Buka Dompet & Multi-Rekening"
-          >
+          <div className="ov-kpi-tile is-wallet-link">
             <div className="ed-metric-top">
               <span className="ed-lbl">
                 Cash Bersih
@@ -1419,10 +1422,7 @@ export default function OverviewTab({
                 <button
                   type="button"
                   className="ed-inline-icon"
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    openLiquidityEditor();
-                  }}
+                  onClick={() => openLiquidityEditor()}
                   title="Edit BCA, RDN & CC"
                   aria-label="Edit Cash Bersih"
                 >
@@ -1432,10 +1432,7 @@ export default function OverviewTab({
                   <button
                     type="button"
                     className="ed-inline-icon"
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      onOpenWallet();
-                    }}
+                    onClick={() => onOpenWallet()}
                     title="Buka Dompet & Multi-Rekening"
                     aria-label="Buka Dompet & Multi-Rekening"
                   >
@@ -1444,22 +1441,57 @@ export default function OverviewTab({
                 )}
               </span>
             </div>
-            <div className={`ed-val num-cell ${metrics.aktualCash < 0 ? "text-danger" : ""}`}>
-              <RollingNumber
-                value={metrics.aktualCash}
-                formatter={formatRpWhole}
-                masked={isMasked}
-                maskFn={mask}
-              />
-            </div>
-            <div className="ed-sub num-cell">
-              BCA {mask(formatCompactRp(metrics.saldoBcaNum))}
-              {metrics.cashRdnNum > 0 ? ` · RDN ${mask(formatCompactRp(metrics.cashRdnNum))}` : ""} · CC{" "}
-              {mask(formatCompactRp(metrics.tagihanCcNum))}
-              {metrics.manualWalletNet !== 0
-                ? ` · Lain ${mask(formatCompactRp(metrics.manualWalletNet))}`
-                : ""}
-            </div>
+            {onOpenWallet ? (
+              <button
+                type="button"
+                className="ov-kpi-tile-main"
+                onClick={() => onOpenWallet()}
+                title="Buka Dompet & Multi-Rekening"
+                style={{
+                  all: "unset",
+                  display: "block",
+                  width: "100%",
+                  cursor: "pointer",
+                  textAlign: "left"
+                }}
+              >
+                <div className={`ed-val num-cell ${metrics.aktualCash < 0 ? "text-danger" : ""}`}>
+                  <RollingNumber
+                    value={metrics.aktualCash}
+                    formatter={formatRpWhole}
+                    masked={isMasked}
+                    maskFn={mask}
+                  />
+                </div>
+                <div className="ed-sub num-cell">
+                  BCA {mask(formatCompactRp(metrics.saldoBcaNum))}
+                  {metrics.cashRdnNum > 0 ? ` · RDN ${mask(formatCompactRp(metrics.cashRdnNum))}` : ""} · CC{" "}
+                  {mask(formatCompactRp(metrics.tagihanCcNum))}
+                  {metrics.manualWalletNet !== 0
+                    ? ` · Lain ${mask(formatCompactRp(metrics.manualWalletNet))}`
+                    : ""}
+                </div>
+              </button>
+            ) : (
+              <>
+                <div className={`ed-val num-cell ${metrics.aktualCash < 0 ? "text-danger" : ""}`}>
+                  <RollingNumber
+                    value={metrics.aktualCash}
+                    formatter={formatRpWhole}
+                    masked={isMasked}
+                    maskFn={mask}
+                  />
+                </div>
+                <div className="ed-sub num-cell">
+                  BCA {mask(formatCompactRp(metrics.saldoBcaNum))}
+                  {metrics.cashRdnNum > 0 ? ` · RDN ${mask(formatCompactRp(metrics.cashRdnNum))}` : ""} · CC{" "}
+                  {mask(formatCompactRp(metrics.tagihanCcNum))}
+                  {metrics.manualWalletNet !== 0
+                    ? ` · Lain ${mask(formatCompactRp(metrics.manualWalletNet))}`
+                    : ""}
+                </div>
+              </>
+            )}
           </div>
 
           {/* Arus Kas */}

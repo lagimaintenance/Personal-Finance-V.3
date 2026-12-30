@@ -1,5 +1,5 @@
-import { getMonthKey, getCategoryName, parseNumberLoose } from "./formatters.js";
-import { isInternalRdnWithdrawTx } from "./liveCashEngine.js";
+import { getMonthKey, getCategoryName, parseGroupedNumberInput } from "./formatters.js";
+import { isInternalRdnWithdrawTx, isCashOnlyTx, isCreditCardTx, isRdnOnlyTx } from "./liveCashEngine.js";
 
 export const DEFAULT_FIXED_CAT_IDS = new Set([33, 35, 37]); // Rumah / Kos, Tagihan, Pulsa & Data
 export const SUGGESTED_BUDGET_CAT_IDS = [33, 35, 37, 25, 38, 15, 21, 30, 24, 39];
@@ -62,7 +62,9 @@ export function normalizeBudgets(rawBudgets = []) {
   return (rawBudgets || [])
     .map((b) => {
       const catId = Number(b.id_category ?? b.category_id ?? 0);
-      const amount = Math.max(0, Math.round(parseNumberLoose(b.budget_amount ?? b.amount ?? 0)));
+      const rawAmt = b.budget_amount ?? b.amount ?? 0;
+      const parsedAmt = parseGroupedNumberInput(rawAmt);
+      const amount = Number.isFinite(parsedAmt) ? Math.max(0, Math.round(parsedAmt)) : 0;
       const rawGroup = String(b.budget_group ?? b.group ?? "").toUpperCase().trim();
       const group =
         rawGroup === "TETAP" || rawGroup === "FIXED"
@@ -169,15 +171,11 @@ export function computeBudgetAndBurnRate({
         monthRealIncome += amt;
       }
     } else {
+      if (cid === 46) return;
       monthTotalExpense += amt;
       spentByCat[cid] = (spentByCat[cid] || 0) + amt;
       if (cid === 42) {
-        const src = String(tx.source || "").toLowerCase().trim();
-        const ref = String(tx.ref_no || "").toUpperCase().trim();
-        const isNonBca =
-          src === "cc" ||
-          /credit_card|bca\s*cc|kartu\s*kredit|\(cc\)|\btunai\b|\bcash\s*only\b|\bdompet\b|stockbit|\brdn\b/i.test(src) ||
-          /^(CC[_-]|SB_WD_|DIV_)/.test(ref);
+        const isNonBca = isCreditCardTx(tx) || isCashOnlyTx(tx) || isRdnOnlyTx(tx);
         if (!isNonBca) {
           freshBcaInvestOutflow += amt;
         }

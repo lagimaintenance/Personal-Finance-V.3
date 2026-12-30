@@ -449,7 +449,8 @@ export function evaluateIdxDeskLaws({
   const costR = costRp / sizing.riskPerShare;
   const t1R = Math.max(0.1, (sizing.target1 - sizing.entry) / sizing.riskPerShare);
   const t2R = Math.max(0.1, (sizing.target2 - sizing.entry) / sizing.riskPerShare);
-  const avgWinR = 0.35 * t1R + 0.65 * t2R;
+  // Matches buildIdxExecutionPlan 50% T1 / 50% T2 tranche split
+  const avgWinR = 0.5 * t1R + 0.5 * t2R;
   const evR = pUsed * avgWinR - (1 - pUsed) * 1.0 - costR;
 
   pushLaw(
@@ -469,7 +470,7 @@ export function evaluateIdxDeskLaws({
   );
 
   // 12. Never pay above fair value
-  const avgTarget = 0.35 * sizing.target1 + 0.65 * sizing.target2;
+  const avgTarget = 0.5 * sizing.target1 + 0.5 * sizing.target2;
   const fairValue = pUsed * avgTarget + (1 - pUsed) * sizing.stop;
   if (sizing.entry > fairValue) {
     pushLaw(
@@ -971,7 +972,7 @@ export function evaluatePositionAuditLaws({
   const costR = costRp / riskPerShare;
   const t1R = Math.max(0.1, (posAudit.target1 - posAudit.livePrice) / riskPerShare);
   const t2R = Math.max(0.1, (posAudit.target2 - posAudit.livePrice) / riskPerShare);
-  const evR = pUsed * (0.35 * t1R + 0.65 * t2R) - (1 - pUsed) * 1.0 - costR;
+  const evR = pUsed * (0.5 * t1R + 0.5 * t2R) - (1 - pUsed) * 1.0 - costR;
   if (evR <= 0) {
     if (!blockAddReason) blockAddReason = "Expected Value (EV) ke depan negatif setelah biaya transaksi.";
     pushLaw(

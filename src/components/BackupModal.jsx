@@ -10,6 +10,7 @@ export default function BackupModal({
   categories,
   transactions,
   cashPosition,
+  manualWalletAccounts = [],
   monthlyBudgets,
   budgetConfig,
   stockPortfolio,
@@ -22,6 +23,7 @@ export default function BackupModal({
   const [busyPdf, setBusyPdf] = useState(false);
   const [busyCkbak, setBusyCkbak] = useState(false);
   const [busyStock, setBusyStock] = useState(false);
+  const [busyWallet, setBusyWallet] = useState(false);
 
   const availableMonths = useMemo(() => {
     const set = new Set();
@@ -42,6 +44,15 @@ export default function BackupModal({
       setRecapMonth(availableMonths[0]);
     }
   }, [open, selectedOverviewMonth, availableMonths]);
+
+  useEffect(() => {
+    if (!open) return;
+    function onKeyDown(e) {
+      if (e.key === "Escape") onClose?.();
+    }
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [open, onClose]);
 
   if (!open) return null;
 
@@ -92,6 +103,33 @@ export default function BackupModal({
       showToast("Gagal export .db: " + err.message, "error");
     } finally {
       setBusyStock(false);
+    }
+  }
+
+  function handleExportWalletJson() {
+    setBusyWallet(true);
+    try {
+      const payload = {
+        version: 1,
+        exportedAt: new Date().toISOString(),
+        cashPosition: cashPosition || {},
+        manualWalletAccounts: Array.isArray(manualWalletAccounts) ? manualWalletAccounts : []
+      };
+      const blob = new Blob([JSON.stringify(payload, null, 2)], { type: "application/json" });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      const today = new Date().toISOString().slice(0, 10).replace(/-/g, "");
+      a.href = url;
+      a.download = `backup_dompet_manual_${today}.json`;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      URL.revokeObjectURL(url);
+      showToast("Snapshot dompet manual (.json) terunduh.", "success");
+    } catch (err) {
+      showToast("Gagal export dompet manual: " + err.message, "error");
+    } finally {
+      setBusyWallet(false);
     }
   }
 
@@ -169,6 +207,23 @@ export default function BackupModal({
             >
               <Database size={14} />
               <span>{busyStock ? "..." : ".db"}</span>
+            </button>
+          </div>
+
+          <div className="backup-row">
+            <div>
+              <div className="backup-title">Dompet &amp; Rekening Manual (.json)</div>
+              <div className="muted">
+                {Array.isArray(manualWalletAccounts) ? manualWalletAccounts.length : 0} rekening manual (SeaBank, GoPay, dll.) + posisi kas
+              </div>
+            </div>
+            <button
+              className="btn btn-ghost btn-sm"
+              disabled={busyWallet}
+              onClick={handleExportWalletJson}
+            >
+              <Download size={14} />
+              <span>{busyWallet ? "..." : ".json"}</span>
             </button>
           </div>
         </div>

@@ -315,7 +315,7 @@ export function parseStockbitSoaDeterministic(rawText, periodHint = "") {
   }
 
   const bondRe =
-    /(?:^|\n)((?:FR|PBS|ORI|SR|ST|SBR)\d{2,4})[ \t]+(?=[A-Z]{3,})[\s\S]{0,180}?\s+([\d,.]+)\s+([\d.]+)\s+([\d.]+)\s+([\d,.]+)\s+([\d,.]+)\s+([-\d,.]+)\s+([-\d.]+)(?=[ \t]*(?:\n|$))/g;
+    /(?:^|\n)((?:FR|PBS|ORI|SR|ST|SBR)\d{2,4}(?:T\d+)?)[ \t]+(?=[A-Z]{3,})[\s\S]{0,180}?\s+([\d,.]+)\s+([\d.]+)\s+([\d.]+)\s+([\d,.]+)\s+([\d,.]+)\s+([-\d,.]+)\s+([-\d.]+)(?=[ \t]*(?:\n|$))/g;
 
   let mb;
   while ((mb = bondRe.exec(bondSec)) !== null) {

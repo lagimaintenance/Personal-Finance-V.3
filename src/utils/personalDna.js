@@ -183,12 +183,20 @@ function computeTradingDna({
 
   // Top Edge vs Anti-Edge tickers from attributionRows
   const attrRows = audit.attributionRows || [];
+  const lastPriceBySym = {};
+  (stockPortfolio || []).forEach((raw) => {
+    const sym = String(raw?.symbol || raw?.ticker || "").toUpperCase().trim();
+    const lp = Number(raw?.last_price ?? raw?.close_price ?? raw?.price ?? 0);
+    if (sym && lp > 0) lastPriceBySym[sym] = lp;
+  });
+  const resolveTier = (a) =>
+    a.tier ?? classifyStockTier(a.symbol, lastPriceBySym[a.symbol] || 0, (a.dividendsRp || 0) > 0).tier;
   const edgeTickers = attrRows
-    .filter((a) => a.totalReturnRp > 0)
+    .filter((a) => a.totalReturnRp > 0 && a.symbol && a.symbol !== "LAINNYA")
     .slice(0, 3)
     .map((a) => ({
       symbol: a.symbol,
-      tier: a.tier,
+      tier: resolveTier(a),
       totalReturnRp: Math.round(a.totalReturnRp),
       realizedRp: Math.round(a.realizedRp),
       unrealizedRp: Math.round(a.unrealizedRp),
@@ -196,12 +204,12 @@ function computeTradingDna({
     }));
 
   const antiEdgeTickers = [...attrRows]
-    .filter((a) => a.totalReturnRp < 0)
+    .filter((a) => a.totalReturnRp < 0 && a.symbol && a.symbol !== "LAINNYA")
     .sort((a, b) => a.totalReturnRp - b.totalReturnRp)
     .slice(0, 3)
     .map((a) => ({
       symbol: a.symbol,
-      tier: a.tier,
+      tier: resolveTier(a),
       totalReturnRp: Math.round(a.totalReturnRp),
       realizedRp: Math.round(a.realizedRp),
       unrealizedRp: Math.round(a.unrealizedRp)
@@ -329,7 +337,7 @@ function computeSpendingDna({
     channelMap[chKey].total += amt;
     channelMap[chKey].count += 1;
 
-    const allocCode = resolveTxAllocation(tx);
+    const allocCode = resolveTxAllocation(tx).code;
     if (!allocMap[allocCode]) {
       allocMap[allocCode] = {
         code: allocCode,
@@ -487,7 +495,7 @@ function buildSuggestedMemories(trading, spending, existingMemory = []) {
         confidence: "tinggi"
       });
     }
-    const knife = trading.negativeBehaviors.find((b) => b.id === "falling_knife");
+    const knife = trading.negativeBehaviors.find((b) => b.id === "catching_falling_knife");
     if (knife) {
       pushIfNew({
         kind: "LARANGAN",
@@ -656,7 +664,7 @@ export function buildCompactPersonalProfileForDesk(dna, aiMemory = []) {
           emiten_edge: tr.edgeTickers.map((e) => e.symbol),
           emiten_anti_edge: tr.antiEdgeTickers.map((e) => e.symbol),
           kelemahan_historis: tr.negativeBehaviors
-            .filter((b) => !(b.id === "t2_discipline" && b.count <= 1 && b.impactRp < 50_000))
+            .filter((b) => !(b.id === "t2_discipline" && b.count <= 1 && Math.abs(b.impactRp) < 50_000))
             .map(
               (b) =>
                 `${b.title} (${b.count}x, Rp ${Math.round(b.impactRp || 0).toLocaleString("id-ID")}${

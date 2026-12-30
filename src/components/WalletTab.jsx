@@ -82,7 +82,31 @@ export default function WalletTab({
   useEffect(() => {
     if (!selectedCard) return;
     setBalanceDraft(String(selectedCard.balance ?? 0));
+    setEditingMeta(false);
+    setMetaError("");
+    setMetaName(selectedCard.name || "");
+    setMetaInst(selectedCard.institution || "");
+    setMetaLast4(selectedCard.last4 || "");
+    setMetaColor(selectedCard.color || "slate");
+    setMetaKind(selectedCard.kind || "bank");
+  }, [selectedCard?.id]);
+
+  useEffect(() => {
+    if (!selectedCard) return;
+    setBalanceDraft(String(selectedCard.balance ?? 0));
   }, [selectedCard?.balance]);
+
+  useEffect(() => {
+    if (!addOpen) return;
+    const onKeyDown = (e) => {
+      if (e.key === "Escape") {
+        setAddError("");
+        setAddOpen(false);
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [addOpen]);
 
   // New account modal state
   const [newName, setNewName] = useState("");
@@ -124,15 +148,29 @@ export default function WalletTab({
     onUpdateManualAccounts(updated, `Saldo ${selectedCard.name} diperbarui.`);
   }
 
+  const [addError, setAddError] = useState("");
+  const [metaError, setMetaError] = useState("");
+
   function handleSaveManualMeta(e) {
     e.preventDefault();
     if (!selectedCard || selectedCard.auto || !onUpdateManualAccounts) return;
+    const trimmedName = metaName.trim() || selectedCard.name;
+    const dup = summary.cards.some(
+      (c) =>
+        c.id !== selectedCard.id &&
+        String(c.name || "").trim().toLowerCase() === trimmedName.toLowerCase()
+    );
+    if (dup) {
+      setMetaError(`Nama rekening "${trimmedName}" sudah ada.`);
+      return;
+    }
+    setMetaError("");
     playSoftClick();
     const updated = manualAccounts.map((acc) =>
       acc.id === selectedCard.id
         ? {
             ...acc,
-            name: metaName.trim() || acc.name,
+            name: trimmedName,
             institution: metaInst.trim() || acc.institution,
             last4: metaLast4.trim().slice(0, 8).toUpperCase() || acc.last4,
             color: metaColor,
@@ -141,12 +179,19 @@ export default function WalletTab({
           }
         : acc
     );
-    onUpdateManualAccounts(updated, `Detail ${metaName.trim() || selectedCard.name} disimpan.`);
+    onUpdateManualAccounts(updated, `Detail ${trimmedName} disimpan.`);
     setEditingMeta(false);
   }
 
   function handleDeleteManualCard(card) {
     if (!card || card.auto || !onUpdateManualAccounts) return;
+    if (
+      typeof window !== "undefined" &&
+      typeof window.confirm === "function" &&
+      !window.confirm(`Hapus rekening "${card.name}" dari Dompet?`)
+    ) {
+      return;
+    }
     playSoftClick();
     const next = manualAccounts.filter((acc) => acc.id !== card.id);
     onUpdateManualAccounts(next, `${card.name} dihapus dari dompet.`);
@@ -155,6 +200,7 @@ export default function WalletTab({
 
   function handleApplyTemplate(tpl) {
     playSoftClick();
+    setAddError("");
     setNewName(tpl.name);
     setNewInst(tpl.institution);
     setNewKind(tpl.kind);
@@ -165,10 +211,19 @@ export default function WalletTab({
   function handleAddManualAccount(e) {
     e.preventDefault();
     if (!onUpdateManualAccounts) return;
+    const cleanName = newName.trim() || "Rekening Baru";
+    const dup = summary.cards.some(
+      (c) => String(c.name || "").trim().toLowerCase() === cleanName.toLowerCase()
+    );
+    if (dup) {
+      setAddError(`Rekening "${cleanName}" sudah terdaftar di Dompet.`);
+      return;
+    }
+    setAddError("");
     playSoftClick();
     const created = {
       id: `manual_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
-      name: newName.trim() || "Rekening Baru",
+      name: cleanName,
       institution: newInst.trim() || getKindLabel(newKind),
       kind: newKind,
       balance: Math.round(Number(newBalance) || 0),
@@ -225,6 +280,8 @@ export default function WalletTab({
         });
       }
       setAnchorPanelOpen(false);
+    } catch (_) {
+      // Error toast surfaced by parent handler
     } finally {
       setSavingAnchor(false);
     }
@@ -235,20 +292,35 @@ export default function WalletTab({
     if (!onAddCashTransfer) return;
     const amt = Math.round(Number(cfAmount) || 0);
     if (amt <= 0) return;
+    const draftAmt = cfAmount;
+    const draftDesc = cfDesc;
+    const draftKind = cfKind;
     setSavingCf(true);
     try {
       await onAddCashTransfer(
         {
           date_ms: Date.now(),
-          kind: cfKind,
+          kind: draftKind,
           amount: amt,
-          desc: cfDesc.trim() || (cfKind === "CC_PAYMENT" ? "Pelunasan Kartu Kredit BCA" : "Tarik Dana RDN ke BCA")
+          desc:
+            draftDesc.trim() ||
+            (draftKind === "CC_PAYMENT" ? "Pelunasan Kartu Kredit BCA" : "Tarik Dana RDN ke BCA")
         },
         false,
-        { background: true }
+        {
+          background: true,
+          onError: () => {
+            setCfKind(draftKind);
+            setCfAmount(draftAmt);
+            setCfDesc(draftDesc);
+            setTransferOpen(true);
+          }
+        }
       );
       setCfAmount("");
       setTransferOpen(false);
+    } catch (_) {
+      // Error toast surfaced by parent handler
     } finally {
       setSavingCf(false);
     }
@@ -712,11 +784,11 @@ export default function WalletTab({
                         </span>
                         <div className="wl-cf-right">
                           <strong className="num-cell">{mask(formatCompactRp(cf.amount))}</strong>
-                          {onDeleteCashTransfer && cf._id && (
+                          {onDeleteCashTransfer && (cf.ref_no || cf.date_ms) && (
                             <button
                               type="button"
                               className="btn-icon"
-                              onClick={() => onDeleteCashTransfer(cf._id)}
+                              onClick={() => onDeleteCashTransfer(cf)}
                               title="Hapus mutasi"
                             >
                               <Trash2 size={12} />
@@ -790,11 +862,19 @@ export default function WalletTab({
                       <button
                         type="button"
                         className="btn btn-ghost btn-sm"
-                        onClick={() => setEditingMeta(false)}
+                        onClick={() => {
+                          setMetaError("");
+                          setEditingMeta(false);
+                        }}
                       >
                         Batal
                       </button>
                     </div>
+                    {metaError && (
+                      <div className="error-box" role="alert" style={{ marginTop: "0.45rem" }}>
+                        {metaError}
+                      </div>
+                    )}
                   </form>
                 ) : (
                   <form className="wl-balance-form" onSubmit={handleSaveManualBalance}>
@@ -992,7 +1072,10 @@ export default function WalletTab({
                 <button
                   type="button"
                   className="btn btn-ghost btn-sm"
-                  onClick={() => setAddOpen(false)}
+                  onClick={() => {
+                    setAddError("");
+                    setAddOpen(false);
+                  }}
                 >
                   Batal
                 </button>
@@ -1001,6 +1084,11 @@ export default function WalletTab({
                   <span>Tambahkan ke Wallet</span>
                 </button>
               </div>
+              {addError && (
+                <div className="error-box" role="alert">
+                  {addError}
+                </div>
+              )}
             </form>
           </div>
         </div>

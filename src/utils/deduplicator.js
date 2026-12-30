@@ -4,6 +4,8 @@
  * dan upload e-Statement Rekening BCA maupun Rekening Kartu Kredit BCA.
  */
 
+import { isCashOnlyTx } from "./liveCashEngine.js";
+
 const STOPWORDS = new Set([
   "trf", "transfer", "ke", "dari", "via", "bca", "mybca", "mbca", "klikbca",
   "qris", "qr", "db", "cr", "cv", "pt", "tbk", "ud", "bayar", "pembayaran",
@@ -191,11 +193,17 @@ export function isRdnWithdrawalRow(item) {
 function classifyDedupSourceGroup(row) {
   const src = String(row?.source || "").toLowerCase().trim();
   const ref = String(row?.ref_no || "").toUpperCase().trim();
-  if (src === "cc" || /credit_card|bca\s*cc|kartu\s*kredit|\(cc\)/i.test(src) || /^CC[_-]/.test(ref)) {
+  if (
+    !/\b(?:kartu\s*kredit\s*lain|cc\s*lain|other\s*cc)\b/i.test(src) &&
+    (src === "cc" || /credit_card|bca\s*cc|kartu\s*kredit|\(cc\)/i.test(src) || /^CC[_-]/.test(ref))
+  ) {
     return { family: "CC", strict: src === "credit_card" || src === "bca cc import" };
   }
-  if (/\btunai\b|\bcash\s*only\b|\bdompet\b/.test(src)) {
+  if (/\btunai\b|\bcash\s*only\b|\bdompet\b|^cash$/i.test(src)) {
     return { family: "TUNAI", strict: true };
+  }
+  if (isCashOnlyTx(row)) {
+    return { family: "WALLET", strict: true };
   }
   if (src === "normal" || src === "bca import" || src === "rk") {
     return { family: "RK", strict: true };
@@ -276,9 +284,11 @@ export function annotateDuplicates(incomingRows = [], existingTransactions = [])
         if (ex.type !== 1 || !isAmountSame(candAmt, ex.amount)) return false;
         const dDiff = getMinDayDiff(cand, ex.dayIndex);
         if (dDiff > 3) return false;
+        const descLower = String(ex.desc || "").toLowerCase();
+        const isNonRdnRedeem = /\bbibit\b|\bbareksa\b|\breksa\s*dana\b|\brdpu\b|\brdpt\b|\bobligasi\b|\bsbn\b/.test(descLower);
         return (
           isRdnWithdrawalRow(ex) ||
-          (Number(ex.id_category) === 6 && /\bwithdraw\b|\brdn\b|\bstockbit\b/i.test(String(ex.desc || "")))
+          (!isNonRdnRedeem && Number(ex.id_category) === 6 && /\bwithdraw\b|\brdn\b|\bstockbit\b/.test(descLower))
         );
       });
       if (legacyMatch) {
@@ -504,7 +514,7 @@ export function buildMonthlyClosingAudit({
     const counts = {};
     annotatedRows.forEach((r) => {
       const d = new Date(Number(r.date) || 0);
-      if (Number.isFinite(d.getTime()) && d.getFullYear() >= 2020) {
+      if (Number.isFinite(d.getTime()) && d.getUTCFullYear() >= 2020) {
         const wib = new Date(d.getTime() + 7 * 3600 * 1000);
         const ym = `${wib.getUTCFullYear()}-${String(wib.getUTCMonth() + 1).padStart(2, "0")}`;
         counts[ym] = (counts[ym] || 0) + 1;
@@ -616,7 +626,7 @@ export function buildMonthlyClosingAudit({
         Boolean(ex.forex_info && ex.forex_info !== "-") ||
         /\b(USD|SGD|HKD|EUR|JPY|MYR|THB|AUD|GBP|KRW|CNY)\b/i.test(`${row.desc} ${ex.desc}`);
 
-      if (sim.matchedCount >= 1 && (hasFxCue || relDiff <= 0.08)) {
+      if (sim.matchedCount >= 1 && hasFxCue) {
         if (!bestFx || sim.score > bestFx.score || (sim.score === bestFx.score && dayDiff < bestFx.dayDiff)) {
           bestFx = { ex, dayDiff, score: sim.score, amtDiff };
         }
@@ -677,7 +687,13 @@ export function buildMonthlyClosingAudit({
       reconciliation.expectedDbTotal !== null && reconciliation.expectedDbTotal !== undefined
         ? Number(reconciliation.expectedDbTotal)
         : Number(reconciliation.parsedDbTotal) || 0;
-    const ccPayPdf = Number(reconciliation.excludedCcTotal) || 0;
+    const ccRowsFromAnnotated = annotatedRows.filter((r) => r.dupStatus === "EXCLUDED_CC");
+    const ccPayPdf =
+      ccRowsFromAnnotated.length > 0
+        ? Math.round(
+            ccRowsFromAnnotated.reduce((a, b) => a + (Number(b.amount) || 0), 0) * 100
+          ) / 100
+        : Number(reconciliation.excludedCcTotal) || 0;
     const unlinkedRdnWdPdf = Math.round(
       annotatedRows
         .filter((r) => r.dupStatus === "EXCLUDED_RDN_WD" && !r.matchedExisting)

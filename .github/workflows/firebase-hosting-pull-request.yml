@@ -7,13 +7,16 @@ permissions:
   checks: write
   contents: read
   pull-requests: write
+concurrency:
+  group: firebase-hosting-pr-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
 jobs:
   build_and_preview:
     if: ${{ github.event.pull_request.head.repo.full_name == github.repository }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - run: npm install --legacy-peer-deps && npm run build
+      - run: npm ci --legacy-peer-deps && npm run check && npm run build
       - uses: FirebaseExtended/action-hosting-deploy@v0
         with:
           repoToken: ${{ secrets.GITHUB_TOKEN }}

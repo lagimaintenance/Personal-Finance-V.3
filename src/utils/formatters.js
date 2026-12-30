@@ -451,7 +451,7 @@ export function isMutualFundSymbol(symbol) {
 export function isBondSymbol(symbol) {
   const s = String(symbol || "").toUpperCase().trim();
   if (s.startsWith("OBL:") || s.startsWith("SBN:")) return true;
-  return /^(FR|PBS|ORI|SR|ST|SBR)\d{2,4}$/.test(s);
+  return /^(FR|PBS|ORI|SR|ST|SBR)\d{2,4}(?:T\d+)?$/.test(s);
 }
 
 /**
@@ -549,11 +549,16 @@ export function computePeriodPortfolioSummary(stockPortfolio = [], periodKey, mu
     }
   });
 
-  mfSheetRows.forEach((r) => {
+  mfSheetRows.forEach((r, mfIdx) => {
     const name = String(r.name ?? r.fund_name ?? r.symbol ?? "").trim();
     if (!name) return;
     const dedupKey = `MUTUAL_FUND::${name.toUpperCase()}`;
-    if (dedupMap.has(dedupKey)) return;
+    const mfTs = Number(r.timestamp || 0);
+    const existing = dedupMap.get(dedupKey);
+    if (existing) {
+      if (!existing._fromMfSheet) return;
+      if (mfTs < (existing._ts || 0)) return;
+    }
 
     const unit = parseNumberLoose(r.unit ?? r.qty);
     const avgPrice = parseNumberLoose(r.avg_price);
@@ -585,7 +590,10 @@ export function computePeriodPortfolioSummary(stockPortfolio = [], periodKey, mu
       total_modal: 0,
       total_aset: 0,
       total_unrealized_rp: 0,
-      equity_nab: 0
+      equity_nab: 0,
+      _ts: mfTs,
+      _idx: mfIdx,
+      _fromMfSheet: true
     });
   });
 

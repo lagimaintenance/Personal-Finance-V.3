@@ -757,29 +757,50 @@ export function buildDemoChatReply(pesanUser, liveState, provider = "gemini") {
     ctx = {};
   }
   const pos = ctx.posisi_aset || {};
-  const ring = ctx.ringkasan_bulan_fokus || {};
-  const bdg = ctx.budget_dan_burn_rate || {};
+  const ring = ctx.bulan_fokus || {};
+  const bdg = ctx.budget || {};
   const pf = ctx.portofolio_investasi || {};
   const q = String(pesanUser || "").toLowerCase();
 
-  const topCat = Array.isArray(ring.top_pengeluaran) && ring.top_pengeluaran[0]
-    ? `${ring.top_pengeluaran[0].kategori} (${fmtIdrDemo(ring.top_pengeluaran[0].total)})`
-    : "-";
-  const partnerRow = (ring.peruntukan_konsumsi || []).find((p) => p.code === "PARTNER");
-  const partnerLine = partnerRow
-    ? `Pengeluaran Pacar bulan ${ring.periode || "ini"}: **${fmtIdrDemo(partnerRow.total)}** (${partnerRow.porsi_pct}% dari konsumsi).`
-    : "Belum ada pengeluaran kategori Pacar pada periode fokus.";
+  let topCat = "-";
+  if (Array.isArray(ring.top_kat) && ring.top_kat[0]) {
+    const parts = String(ring.top_kat[0]).split("|");
+    topCat = `${parts[0] || "-"} (${fmtIdrDemo(parts[1])})`;
+  }
 
-  const sahamList = Array.isArray(pf.saham)
-    ? pf.saham.slice(0, 4).map((s) => `${s.symbol} (${s.return_pct >= 0 ? "+" : ""}${s.return_pct}%)`).join(", ")
+  let partnerLine = "Belum ada pengeluaran kategori Pacar pada periode fokus.";
+  if (Array.isArray(ring.peruntukan)) {
+    const partnerEntry = ring.peruntukan.find((p) => String(p).startsWith("PARTNER:"));
+    if (partnerEntry) {
+      const m = String(partnerEntry).match(/^PARTNER:(-?\d+(?:\.\d+)?)\(([^)]+)\)$/);
+      if (m) {
+        partnerLine = `Pengeluaran Pacar bulan ${ring.periode || "ini"}: **${fmtIdrDemo(m[1])}** (${m[2]} dari konsumsi).`;
+      }
+    }
+  }
+
+  const sahamList = Array.isArray(pf.saham) && pf.saham.length
+    ? pf.saham
+        .slice(0, 4)
+        .map((row) => {
+          const parts = String(row).split("|");
+          const sym = parts[0] || "-";
+          const rawPct = String(parts[5] || "0%").replace(/%$/, "");
+          const pctNum = Number(rawPct);
+          const pctLabel = Number.isFinite(pctNum)
+            ? `${pctNum >= 0 ? "+" : ""}${pctNum}%`
+            : String(parts[5] || "0%");
+          return `${sym} (${pctLabel})`;
+        })
+        .join(", ")
     : "-";
 
   const lines = [];
-  if (/saham|porto|pbsa|bmri|invest|xirr|reksadana|obligasi|jual|beli/.test(q) && pf.total_investasi !== undefined) {
+  if (/saham|porto|pbsa|bmri|invest|xirr|reksadana|obligasi|jual|beli/.test(q) && pf.total_rp !== undefined) {
     lines.push(
-      `Ringkasan Portofolio Demo (**${pf.periode_terbaru || "Terkini"}**):`,
-      `- Total Investasi: **${fmtIdrDemo(pf.total_investasi)}** (Saham ${fmtIdrDemo(pf.nilai_pasar_saham)} · Reksa Dana ${fmtIdrDemo(pf.nilai_pasar_reksadana)})`,
-      `- Unrealized: **${fmtIdrDemo(pf.unrealized_rp)}** · Cash RDN: **${fmtIdrDemo(pos.cash_rdn)}**`,
+      `Ringkasan Portofolio Demo (**${pf.periode || "Terkini"}**):`,
+      `- Total Investasi: **${fmtIdrDemo(pf.total_rp)}** (Saham ${fmtIdrDemo(pf.saham_rp)} · Reksa Dana ${fmtIdrDemo(pf.rd_rp)})`,
+      `- Unrealized: **${fmtIdrDemo(pf.unrl_rp)}** · Cash RDN: **${fmtIdrDemo(pos.cash_rdn)}**`,
       `- Kepemilikan utama: ${sahamList}`
     );
   } else if (/pacar|partner|peruntukan|keluar|belanja|boros|kategori/.test(q)) {
@@ -794,7 +815,7 @@ export function buildDemoChatReply(pesanUser, liveState, provider = "gemini") {
       `Ringkasan Keuangan Demo (**${ring.periode || "Terkini"}**):`,
       `- Cash Bersih: **${fmtIdrDemo(pos.cash_bersih)}** (BCA ${fmtIdrDemo(pos.saldo_bca)} + RDN ${fmtIdrDemo(pos.cash_rdn)} − CC ${fmtIdrDemo(pos.tagihan_cc_info)})`,
       `- Total Aset Bersih: **${fmtIdrDemo(pos.total_aset_bersih)}**`,
-      `- Konsumsi Bulan Fokus: **${fmtIdrDemo(ring.konsumsi_nyata)}** · Aman/hari: **${fmtIdrDemo(bdg.aman_per_hari)}**`
+      `- Konsumsi Bulan Fokus: **${fmtIdrDemo(ring.konsumsi_nyata)}** · Aman/hari: **${fmtIdrDemo(bdg.aman_hari)}**`
     );
   }
   lines.push(

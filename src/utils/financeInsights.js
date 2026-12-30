@@ -10,7 +10,7 @@ import {
   computePeriodPortfolioSummary
 } from "./formatters.js";
 import { getPreviousMonthKey, NON_REAL_INCOME_CAT_IDS } from "./budgetAnalytics.js";
-import { resolveTxAllocation, isInternalRdnWithdrawTx } from "./liveCashEngine.js";
+import { resolveTxAllocation, isInternalRdnWithdrawTx, isRdnOnlyTx } from "./liveCashEngine.js";
 
 /**
  * Resolve effective YYYY-MM focus month when user selects "all" or a specific month.
@@ -147,6 +147,7 @@ export function computeCashflowSankeyData({
   const catSpend = new Map(); // catId -> { id, name, selfAmt, sharedAmt, sharedAllocCodes, total }
 
   for (const tx of txs) {
+    if (isRdnOnlyTx(tx)) continue;
     const amt = Math.max(0, Number(tx.amount) || 0);
     if (amt <= 0) continue;
     const cid = Number(tx.id_category);
@@ -163,6 +164,7 @@ export function computeCashflowSankeyData({
       prev.amount += amt;
       incomeByCat.set(cid, prev);
     } else {
+      if (cid === 46) continue;
       totalExpense += amt;
       if (cid === 42) {
         investOutflow += amt;
@@ -519,7 +521,8 @@ export function computeDailySpendHeatmap({
   const byDay = new Map();
   for (const tx of transactions || []) {
     if (Number(tx.type) !== 0) continue;
-    if (Number(tx.id_category) === 42) continue; // exclude investment outflow from daily consumption heat
+    const cid = Number(tx.id_category);
+    if (cid === 42 || cid === 46) continue; // exclude investment outflow & CC bill payment from daily consumption heat
     if (getMonthKey(tx.date) !== focusMonth) continue;
     const iso = toIsoDateInputValue(tx.date);
     const amt = Math.max(0, Number(tx.amount) || 0);
@@ -672,6 +675,7 @@ export function computeMonthlyStory({
   const catMap = new Map();
 
   for (const tx of monthTxs) {
+    if (isRdnOnlyTx(tx)) continue;
     const amt = Math.max(0, Number(tx.amount) || 0);
     const cid = Number(tx.id_category);
     if (Number(tx.type) === 1) {
@@ -680,6 +684,7 @@ export function computeMonthlyStory({
       if (!NON_REAL_INCOME_CAT_IDS.has(cid)) realIncome += amt;
       continue;
     }
+    if (cid === 46) continue;
     totalExpense += amt;
     if (cid === 42) {
       investOutflow += amt;
@@ -877,7 +882,7 @@ export function computeSmartAlerts({
   for (const tx of transactions || []) {
     if (Number(tx.type) !== 0) continue;
     const cid = Number(tx.id_category);
-    if (cid === 42) continue; // skip investment transfers
+    if (cid === 42 || cid === 46) continue; // skip investment transfers & CC bill payments
     const mk = getMonthKey(tx.date);
     const amt = Math.max(0, Number(tx.amount) || 0);
     if (mk === focusMonth) {
@@ -1048,7 +1053,8 @@ export function computeRunwayAndGoals({
   const monthTotals = new Map();
   for (const tx of transactions || []) {
     if (Number(tx.type) !== 0) continue;
-    if (Number(tx.id_category) === 42) continue; // exclude investment outflow
+    const cid = Number(tx.id_category);
+    if (cid === 42 || cid === 46) continue; // exclude investment outflow & CC bill payments
     const mk = getMonthKey(tx.date);
     if (!/^\d{4}-\d{2}$/.test(mk)) continue;
     monthTotals.set(mk, (monthTotals.get(mk) || 0) + Math.max(0, Number(tx.amount) || 0));
@@ -1057,10 +1063,10 @@ export function computeRunwayAndGoals({
   const sortedMonths = Array.from(monthTotals.keys()).sort();
   const wibToday = new Date(referenceDate.getTime() + 7 * 3600 * 1000);
   const todayYm = `${wibToday.getUTCFullYear()}-${String(wibToday.getUTCMonth() + 1).padStart(2, "0")}`;
-  // Prefer completed months if >= 2 exist, otherwise include latest active month
+  // Prefer completed months when >= 1 exists so a partial current month (e.g. day 2) never halves avgMonthlyBurn
   const completedMonths = sortedMonths.filter((m) => m < todayYm);
   const sampleMonths =
-    completedMonths.length >= 2 ? completedMonths.slice(-3) : sortedMonths.slice(-3);
+    completedMonths.length >= 1 ? completedMonths.slice(-3) : sortedMonths.slice(-3);
 
   const avgMonthlyBurn =
     sampleMonths.length > 0
@@ -1153,7 +1159,8 @@ export function computeRunwayAndGoals({
 function monthsToGoal(startWealth, targetWealth, monthlyAdd, annualReturnPct) {
   if (startWealth >= targetWealth) return 0;
   if (monthlyAdd <= 0 && annualReturnPct <= 0) return null;
-  const r = (Number(annualReturnPct) || 0) / 100 / 12;
+  const annualRate = Math.max(-50, Math.min(60, Number(annualReturnPct) || 0)) / 100;
+  const r = Math.pow(1 + annualRate, 1 / 12) - 1;
   let w = startWealth;
   for (let m = 1; m <= 240; m++) {
     w = w * (1 + r) + Math.max(0, monthlyAdd);
@@ -1278,6 +1285,7 @@ export function simulateImpulsePurchase({
 export function computeMonthlyCashflowTrends({ transactions = [], accountSettings = null, limit = 6 } = {}) {
   const byMonth = new Map();
   for (const tx of transactions || []) {
+    if (isRdnOnlyTx(tx)) continue;
     const mk = getMonthKey(tx.date);
     if (!/^\d{4}-\d{2}$/.test(mk)) continue;
     const row = byMonth.get(mk) || {
@@ -1296,6 +1304,8 @@ export function computeMonthlyCashflowTrends({ transactions = [], accountSetting
         row.totalIncome += amt;
         if (!NON_REAL_INCOME_CAT_IDS.has(cid)) row.realIncome += amt;
       }
+    } else if (cid === 46) {
+      continue;
     } else if (cid === 42) {
       row.investOutflow += amt;
     } else {
@@ -1369,6 +1379,7 @@ export function computeStructuredWealthInsights({
   let consumptionExpense = 0;
   let investOutflow = 0;
   for (const tx of monthTxs) {
+    if (isRdnOnlyTx(tx)) continue;
     const amt = Math.max(0, Number(tx.amount) || 0);
     const cid = Number(tx.id_category);
     if (Number(tx.type) === 1) {
@@ -1376,6 +1387,8 @@ export function computeStructuredWealthInsights({
         totalIncome += amt;
         if (!NON_REAL_INCOME_CAT_IDS.has(cid)) realIncome += amt;
       }
+    } else if (cid === 46) {
+      continue;
     } else if (cid === 42) {
       investOutflow += amt;
     } else {
@@ -1385,6 +1398,9 @@ export function computeStructuredWealthInsights({
   const incomeBasis = realIncome > 0 ? realIncome : totalIncome;
   const savingsRate =
     incomeBasis > 0 ? Math.round(((incomeBasis - consumptionExpense) / incomeBasis) * 100) : null;
+  const wibRefNow = new Date(referenceDate.getTime() + 7 * 3600 * 1000);
+  const todayYmNow = `${wibRefNow.getUTCFullYear()}-${String(wibRefNow.getUTCMonth() + 1).padStart(2, "0")}`;
+  const isVeryEarlyMonth = focusMonth === todayYmNow && wibRefNow.getUTCDate() < 10;
 
   // Insight 1: Savings Consistency / Cashflow Cushion
   if (savingsRate !== null && incomeBasis > 0) {
@@ -1414,6 +1430,17 @@ export function computeStructuredWealthInsights({
         nextAction: "Sisihkan sisa porsi target investasi ke RD Pasar Uang atau RDN lebih awal.",
         actionLabel: "Cek Portofolio",
         nav: { tab: "portfolio" }
+      });
+    } else if (isVeryEarlyMonth && monthTxs.length < 10) {
+      insights.push({
+        id: "savings-early",
+        tone: "info",
+        category: "Awal Bulan",
+        whatHappened: `Baru ${monthTxs.length} transaksi di awal ${formatMonthLabel(focusMonth)} — savings rate sementara (${savingsRate}%) belum mewakili satu bulan penuh.`,
+        whyItMatters: "Tagihan tetap dan belanja bulanan biasanya baru terealisasi setelah minggu pertama.",
+        nextAction: "Pantau kembali setelah 10+ hari berjalan agar proyeksi retensi penghasilan lebih akurat.",
+        actionLabel: "Cek Budget",
+        nav: { tab: "budget", month: focusMonth }
       });
     } else {
       insights.push({

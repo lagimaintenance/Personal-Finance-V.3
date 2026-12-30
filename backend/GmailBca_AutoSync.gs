@@ -86,17 +86,23 @@ function syncMyBcaEmailsCore_() {
         const paidIdr = (parseMoneyToIdr_(fields['Total Payment'] || fields['Amount'] || '') || {}).amountIdr || 0;
         if (paidIdr > 0) {
           recordCcPaymentTransferBca_(ss, txDateMs, paidIdr, baseRefNo, txTypeLabel || 'Pelunasan Kartu Kredit BCA');
+          newLogRows.push([
+            msgId,
+            baseRefNo,
+            '',
+            `skipped (cc_bill_payment: Rp${paidIdr.toLocaleString('id-ID')})`,
+            paidIdr,
+            importedAt
+          ]);
+          existingState.loggedMsgIds.add(msgId);
+        } else {
+          recordMsgError_(
+            existingState,
+            newLogRows,
+            msgId,
+            new Error(`cc_bill_payment needs_review/unparseable amount (${baseRefNo})`)
+          );
         }
-
-        newLogRows.push([
-          msgId,
-          baseRefNo,
-          '',
-          `skipped (cc_bill_payment: Rp${paidIdr.toLocaleString('id-ID')})`,
-          paidIdr || '',
-          importedAt
-        ]);
-        existingState.loggedMsgIds.add(msgId);
         continue;
       }
 

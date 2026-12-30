@@ -1,3 +1,6 @@
+import { parseNumberLoose } from "./formatters.js";
+import { normalizeStockTransactions } from "./portfolioAnalytics.js";
+
 /**
  * Anchor-Based Dynamic Live Cash & RDN Engine + Source Classifier (v2.16)
  *
@@ -10,7 +13,7 @@ export function getMonthEndMsFromYm(ym) {
   if (!m) return 0;
   const y = parseInt(m[1], 10);
   const mo = parseInt(m[2], 10);
-  const lastDay = new Date(y, mo, 0).getDate();
+  const lastDay = new Date(Date.UTC(y, mo, 0)).getUTCDate();
   return new Date(
     `${y}-${String(mo).padStart(2, "0")}-${String(lastDay).padStart(2, "0")}T23:59:59+07:00`
   ).getTime();
@@ -52,13 +55,14 @@ export function isCreditCardTx(tx) {
   if (!tx) return false;
   const src = String(tx.source || "").toLowerCase().trim();
   const ref = String(tx.ref_no || "").toUpperCase().trim();
+  if (/\b(?:kartu\s*kredit\s*lain|cc\s*lain|other\s*cc)\b/i.test(src)) return false;
   if (src === "cc" || /credit_card|bca\s*cc|kartu\s*kredit|\(cc\)/i.test(src)) return true;
   if (/^CC[_-]/.test(ref)) return true;
   return false;
 }
 
 const EXTERNAL_WALLET_RE =
-  /\b(seabank|gopay|ovo|dana|shopeepay|linkaja|jago|blu|mandiri|bni|bri|cimb|permata|maybank|tunai|cash\s*only|dompet|e-?money)\b/i;
+  /\b(?:seabank|gopay|ovo|dana|shopeepay|linkaja|jago|blu|mandiri|bni|bri|cimb|permata|maybank|jenius|superbank|bank\s*neo|neo\s*commerce|krom|allo\s*bank|dbs|ocbc|hsbc|danamon|btn|bsi|panin|mega|tunai|cash\s*only|dompet|e-?money|kartu\s*kredit\s*lain|cc\s*lain|other\s*cc)\b|^cash$/i;
 
 export function isCashOnlyTx(tx) {
   if (!tx) return false;
@@ -71,7 +75,10 @@ export function isRdnOnlyTx(tx) {
   const srcLower = String(tx.source || "").toLowerCase().trim();
   const refUpper = String(tx.ref_no || "").toUpperCase().trim();
   if (/stockbit\s*withdrawal/i.test(srcLower) || /^SB_WD_/.test(refUpper)) return false;
-  return /\bstockbit\s*rdn\b|\bstockbit\s*dividend\b|^rdn$/i.test(srcLower) || /^DIV_/.test(refUpper);
+  return (
+    /\bstockbit\s*rdn\b|\brdn\s*stockbit\b|\bstockbit\s*dividend\b|^rdn$/i.test(srcLower) ||
+    /^DIV_/.test(refUpper)
+  );
 }
 
 /**
@@ -231,6 +238,12 @@ export function parseStockTxDateInfo(rawDateStr) {
   }
   const iso = s.match(/^(\d{4})-(\d{1,2})-(\d{1,2})(?:[T\s](\d{1,2}):(\d{2}))?/);
   if (iso) {
+    if (/[zZ]$|[+-]\d{2}:?\d{2}$/.test(s)) {
+      const parsedIso = Date.parse(s);
+      if (Number.isFinite(parsedIso)) {
+        return { ms: parsedIso, hasTime: Boolean(iso[4] && iso[5]) };
+      }
+    }
     const hasT = Boolean(iso[4] && iso[5]);
     const hh = hasT ? String(iso[4]).padStart(2, "0") : "12";
     const mi = hasT ? String(iso[5]).padStart(2, "0") : "00";
@@ -494,34 +507,102 @@ export function computeLiveCashState({
       }
     });
 
+    const normStock = normalizeStockTransactions(stockTransactions);
+
+    (normStock.trades || []).forEach((tr) => {
+      if (!shouldIncludeStockTxAfterAnchor(tr.rawDate || tr.dateStr, a.anchor_date_ms)) return;
+      const amt = parseNumberLoose(tr.net);
+      if (amt <= 0) return;
+      if (tr.side === "BUY") buyTotal += amt;
+      else sellTotal += amt;
+      eventCount++;
+    });
+
+    (normStock.dividends || []).forEach((d) => {
+      if (!shouldIncludeStockTxAfterAnchor(d.rawDate || d.dateStr, a.anchor_date_ms)) return;
+      const amt = parseNumberLoose(d.amount);
+      if (amt <= 0) return;
+      dividendTotal += amt;
+      eventCount++;
+    });
+
+    (normStock.coupons || []).forEach((c) => {
+      if (!shouldIncludeStockTxAfterAnchor(c.rawDate || c.dateStr, a.anchor_date_ms)) return;
+      const amt = parseNumberLoose(c.amount);
+      if (amt <= 0) return;
+      dividendTotal += amt;
+      eventCount++;
+    });
+
+    (normStock.penalties || []).forEach((p) => {
+      if (!shouldIncludeStockTxAfterAnchor(p.rawDate || p.dateStr, a.anchor_date_ms)) return;
+      const amt = parseNumberLoose(p.amount);
+      if (amt <= 0) return;
+      buyTotal += amt;
+      eventCount++;
+    });
+
+    const seenOtherRefsBySig = new Map();
+    const seenOtherRefs = new Set();
+    const normalizeRef = (v) => {
+      const s = String(v || "").trim().toUpperCase();
+      if (!s) return "";
+      return s.replace(/^0+/, "") || "0";
+    };
+
     (stockTransactions || []).forEach((st) => {
       if (!shouldIncludeStockTxAfterAnchor(st.date_str, a.anchor_date_ms)) return;
       const dt = parseStockTxDateMs(st.date_str);
       const cat = String(st.category || "").trim();
       const desc = String(st.description || "").trim();
-      const amt = Number(st.amount) || 0;
+      const amt = parseNumberLoose(st.amount);
       if (amt <= 0) return;
 
-      if (/^(Beli|BUY|Beli\s+IPO|Beli\s+Obligasi|Denda\s+T\+2)$/i.test(cat)) {
+      // Trades, dividends, coupons, and T+2 penalties are handled via deduplicated normStock above
+      if (/^(Beli|BUY|Jual|SELL|Dividen|Kupon\s+Obligasi|Denda\s+T\+2)$/i.test(cat)) return;
+      if (/Dividend\s+[A-Z]{4}\b|Bond\s+Interest\s+[A-Z0-9]+/i.test(desc)) return;
+
+      const isBondOrIpoBuy = /^(Beli\s+IPO|Beli\s+Obligasi)$/i.test(cat);
+      const isBondOrIpoSell = /^(Jual\s+Obligasi|Refund\s+IPO|Redeem\s+Obligasi)$/i.test(cat);
+      const isBibitRdnBuy = /^Beli\s+Reksa\s+Dana$/i.test(cat) && /\bvia\s+rdn\b/i.test(desc);
+      const isBibitRdnSell = /^Jual\s+Reksa\s+Dana$/i.test(cat) && /(?:->|ke)\s*rdn\b/i.test(desc);
+      const isWithdraw = /^(Tarik\s+Dana|Withdraw)$/i.test(cat) || /\bWithdraw\s+RDN\b/i.test(desc);
+
+      if (!isBondOrIpoBuy && !isBondOrIpoSell && !isBibitRdnBuy && !isBibitRdnSell && !isWithdraw) {
+        return;
+      }
+
+      const dayKey = toWibDayKey(dt);
+      const refM = desc.match(/(?:TC\s+|SOA\s+|WD\s+)?Ref:\s*([A-Za-z0-9_-]+)/i);
+      const normRef = normalizeRef(refM ? refM[1] : st.ref_no);
+      const bucket = isWithdraw ? "WD" : isBondOrIpoBuy ? "OBUY" : isBondOrIpoSell ? "OSELL" : isBibitRdnBuy ? "MFBUY" : "MFSELL";
+
+      if (normRef) {
+        const refKey = `${bucket}|${dayKey}|${normRef}`;
+        if (seenOtherRefs.has(refKey)) return;
+        seenOtherRefs.add(refKey);
+      } else {
+        const sig = `${bucket}|${dayKey}|${Math.round(amt)}|${desc.toLowerCase().slice(0, 24)}`;
+        const prev = seenOtherRefsBySig.get(sig);
+        if (prev !== undefined && !isWithdraw) return;
+        if (prev === true) return;
+        seenOtherRefsBySig.set(sig, true);
+      }
+
+      if (isBondOrIpoBuy) {
         buyTotal += amt;
         eventCount++;
-      } else if (/^(Jual|SELL|Jual\s+Obligasi|Refund\s+IPO|Redeem\s+Obligasi)$/i.test(cat)) {
+      } else if (isBondOrIpoSell || isBibitRdnSell) {
         sellTotal += amt;
         eventCount++;
-      } else if (/^(Dividen|Kupon\s+Obligasi)$/i.test(cat)) {
-        dividendTotal += amt;
-        eventCount++;
-      } else if (/^Beli\s+Reksa\s+Dana$/i.test(cat) && /\bvia\s+rdn\b/i.test(desc)) {
+      } else if (isBibitRdnBuy) {
         bibitRdnTotal += amt;
         eventCount++;
-      } else if (/^Jual\s+Reksa\s+Dana$/i.test(cat) && /(?:->|ke)\s*rdn\b/i.test(desc)) {
-        sellTotal += amt;
-        eventCount++;
-      } else if (/^(Tarik\s+Dana|Withdraw)$/i.test(cat) || /\bWithdraw\s+RDN\b/i.test(desc)) {
+      } else if (isWithdraw) {
         withdrawTotal += amt;
         eventCount++;
         countedWdPool.push({
-          dayNum: Number(toWibDayKey(dt)),
+          dayNum: Number(dayKey),
           amt: Math.round(amt),
           ref: extractRdnWithdrawRef(desc),
           matchedByTx: false,

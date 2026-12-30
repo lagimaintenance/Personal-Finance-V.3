@@ -85,11 +85,15 @@ function FormattedMessage({ text }) {
 
 function ActionConfirmationCard({ action, status, categories, transactions = [], onConfirm, onCancel }) {
   const [executing, setExecuting] = useState(false);
+  const [actionError, setActionError] = useState("");
 
   async function handleConfirm() {
     setExecuting(true);
+    setActionError("");
     try {
       await onConfirm(action);
+    } catch (err) {
+      setActionError(err?.message || "Gagal menjalankan aksi. Silakan coba lagi.");
     } finally {
       setExecuting(false);
     }
@@ -354,6 +358,12 @@ function ActionConfirmationCard({ action, status, categories, transactions = [],
           >
             <span>Batal</span>
           </button>
+        </div>
+      )}
+
+      {status === "pending" && actionError && (
+        <div className="ai-action-result text-danger" role="alert">
+          {actionError}
         </div>
       )}
 
@@ -718,6 +728,8 @@ export default function AiChatWidget({
         }
       ]);
       setMemText("");
+    } catch (_) {
+      // Error toast surfaced by parent handler
     } finally {
       setSavingMem(false);
     }
@@ -728,6 +740,8 @@ export default function AiChatWidget({
     setSavingMem(true);
     try {
       await onSaveAiMemory([item]);
+    } catch (_) {
+      // Error toast surfaced by parent handler
     } finally {
       setSavingMem(false);
     }
@@ -739,6 +753,8 @@ export default function AiChatWidget({
     setSavingValidFrom(true);
     try {
       await onSaveAnalyticsValidFrom(validFromDraft);
+    } catch (_) {
+      // Error toast surfaced by parent handler
     } finally {
       setSavingValidFrom(false);
     }

@@ -8,7 +8,7 @@ import { fileURLToPath } from "node:url";
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const ROOT_DIR = path.resolve(__dirname, "..");
 const BACKEND_DIR = path.join(ROOT_DIR, "backend");
-const CLASP_BIN = "/Users/artax/.npm-global/bin/clasp";
+const CLASP_FALLBACK_BIN = path.join(os.homedir(), ".npm-global", "bin", "clasp");
 
 const TARGETS = {
   primary: {
@@ -42,18 +42,22 @@ const TARGETS = {
 function parseArgs(argv) {
   const opts = {
     target: "all",
-    description: "Personal Finance v3.6 (Balanced Trading Desk + UI Polish)",
+    description: "Personal Finance v3.9",
     checkOnly: false,
-    dryRun: false
+    dryRun: false,
+    allowDirty: false,
+    skipCheck: false
   };
   for (const arg of argv) {
     if (arg === "--check-only") opts.checkOnly = true;
     else if (arg === "--dry-run") opts.dryRun = true;
+    else if (arg === "--allow-dirty") opts.allowDirty = true;
+    else if (arg === "--skip-check") opts.skipCheck = true;
     else if (arg.startsWith("--target=")) opts.target = arg.slice("--target=".length);
     else if (arg.startsWith("--desc=")) opts.description = arg.slice("--desc=".length);
     else if (arg === "--help" || arg === "-h") {
       console.log(
-        "Usage: node scripts/deploy-gas.mjs [--check-only] [--dry-run] [--target=all|primary|secondary] [--desc=\"...\"]"
+        "Usage: node scripts/deploy-gas.mjs [--check-only] [--dry-run] [--allow-dirty] [--skip-check] [--target=all|primary|secondary] [--desc=\"...\"]"
       );
       process.exit(0);
     }
@@ -74,12 +78,40 @@ function syntaxCheckBackendSources() {
       stdio: ["pipe", "inherit", "inherit"]
     });
   }
-  console.log(`✓ Syntax-checked ${files.length} backend/*.gs files.`);
+  for (const [targetKey, cfg] of Object.entries(TARGETS)) {
+    for (const file of files) {
+      if (!Object.prototype.hasOwnProperty.call(cfg.fileMap, file)) {
+        throw new Error(`backend/${file} is missing from TARGETS.${targetKey}.fileMap`);
+      }
+    }
+  }
+  console.log(`✓ Syntax-checked ${files.length} backend/*.gs files (all targets mapped).`);
 }
 
 function resolveClaspCmd() {
-  if (fs.existsSync(CLASP_BIN)) return CLASP_BIN;
-  return "clasp";
+  try {
+    execFileSync("clasp", ["--version"], { stdio: "ignore" });
+    return "clasp";
+  } catch {
+    if (fs.existsSync(CLASP_FALLBACK_BIN)) return CLASP_FALLBACK_BIN;
+    return "clasp";
+  }
+}
+
+function ensurePreflightForDeploy(opts) {
+  if (opts.dryRun) return;
+  if (!opts.skipCheck) {
+    execFileSync("npm", ["run", "check"], { cwd: ROOT_DIR, stdio: "inherit" });
+  }
+  if (!opts.allowDirty) {
+    const dirty = execFileSync("git", ["status", "--porcelain"], {
+      cwd: ROOT_DIR,
+      encoding: "utf8"
+    }).trim();
+    if (dirty) {
+      throw new Error("Working tree is not clean. Commit/stash changes or pass --allow-dirty.");
+    }
+  }
 }
 
 function runClasp(claspCmd, claspUser, args, cwd) {
@@ -137,6 +169,7 @@ function main() {
   }
 
   const claspCmd = resolveClaspCmd();
+  ensurePreflightForDeploy(opts);
   for (const key of targetKeys) {
     deployTarget(claspCmd, key, TARGETS[key], opts);
   }

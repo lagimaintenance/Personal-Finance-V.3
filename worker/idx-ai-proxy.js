@@ -13,9 +13,7 @@
  */
 
 const ALLOWED_ORIGINS = [
-  "https://personalfinance-2980b.web.app",
-  "http://localhost:5173",
-  "http://127.0.0.1:5173"
+  "https://personalfinance-2980b.web.app"
 ];
 const GEMINI_CHAIN = ["gemini-helium", "gemini-4-hydrogen", "gemini-3.8-flash", "gemini-3.5-flash-lite"];
 const DEFAULTS = {
@@ -112,18 +110,65 @@ function extractJson(rawText) {
   if (!s) throw new Error("Respon teks kosong dari model AI.");
   const fence = s.match(/```(?:json)?\s*([\s\S]*?)```/i);
   if (fence?.[1]) s = fence[1].trim();
-  const tryObj = (str) => { try { const v = JSON.parse(str); return v && typeof v === "object" ? v : null; } catch { return null; } };
+  const tryObj = (str) => {
+    try {
+      const v = JSON.parse(str);
+      return v && typeof v === "object" && !Array.isArray(v) ? v : null;
+    } catch {
+      return null;
+    }
+  };
   const direct = tryObj(s);
   if (direct) return direct;
   const i = s.indexOf("{");
   const j = s.lastIndexOf("}");
   if (i !== -1 && j > i) {
     const sliced = s.slice(i, j + 1);
-    const p = tryObj(sliced) || tryObj(sliced.replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F]/g, " ").replace(/,\s*([}\]])/g, "$1"));
-    if (p) return p;
+    const strict = tryObj(sliced);
+    if (strict) return strict;
+    const cleaned = sliced.replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F]/g, " ");
+    const cleanParsed = tryObj(cleaned);
+    if (cleanParsed) return cleanParsed;
+    const noTrailing = tryObj(cleaned.replace(/,\s*([}\]])(?=\s*(?:[}\]]|$))/g, "$1"));
+    if (noTrailing) return noTrailing;
     JSON.parse(sliced); // surface exact position error
   }
   throw new Error("Respon model bukan JSON object valid.");
+}
+
+async function readBoundedBodyText(request, maxBytes) {
+  const clHeader = request.headers.get("Content-Length");
+  if (clHeader !== null && clHeader !== "") {
+    const cl = Number(clHeader);
+    if (Number.isFinite(cl) && cl > maxBytes) {
+      return { ok: false, status: 413 };
+    }
+  }
+  if (!request.body || typeof request.body.getReader !== "function") {
+    const text = await request.text();
+    const byteLen = new TextEncoder().encode(text).byteLength;
+    return byteLen > maxBytes ? { ok: false, status: 413 } : { ok: true, text };
+  }
+  const reader = request.body.getReader();
+  const chunks = [];
+  let total = 0;
+  while (true) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    total += value.byteLength;
+    if (total > maxBytes) {
+      try { await reader.cancel(); } catch { /* ignore */ }
+      return { ok: false, status: 413 };
+    }
+    chunks.push(value);
+  }
+  const merged = new Uint8Array(total);
+  let offset = 0;
+  for (const chunk of chunks) {
+    merged.set(chunk, offset);
+    offset += chunk.byteLength;
+  }
+  return { ok: true, text: new TextDecoder().decode(merged) };
 }
 
 async function fetchTimed(url, init, ms = 24000) {
@@ -132,7 +177,7 @@ async function fetchTimed(url, init, ms = 24000) {
   try { return await fetch(url, { ...init, signal: ac.signal }); } finally { clearTimeout(t); }
 }
 
-async function callGeminiOne(key, model, prompt, schema, temp, maxTokens = 2600) {
+async function callGeminiOne(key, model, prompt, schema, temp, maxTokens = 2600, timeoutMs = 22000) {
   const t0 = Date.now();
   const genConfig = {
     temperature: temp,
@@ -149,19 +194,25 @@ async function callGeminiOne(key, model, prompt, schema, temp, maxTokens = 2600)
         headers: { "Content-Type": "application/json", "x-goog-api-key": key },
         body: JSON.stringify({ contents: [{ role: "user", parts: [{ text: prompt }] }], generationConfig: genConfig })
       },
-      22000
+      timeoutMs
     );
     const raw = await res.text();
     if (!res.ok) {
       const error = errMsgFrom(raw, res.status);
-      return { brain: "gemini", label: "Gemini", model, ok: false, httpCode: res.status, isQuota: isQuota(error, res.status), isBilling: isBilling(error, res.status), latencyMs: Date.now() - t0, error };
+      return { brain: "gemini", label: "Gemini", model, ok: false, httpCode: res.status, isQuota: isQuota(error, res.status), isBilling: isBilling(error, res.status), isTimeout: false, latencyMs: Date.now() - t0, error };
     }
-    const parts = JSON.parse(raw)?.candidates?.[0]?.content?.parts || [];
+    const parsedResp = JSON.parse(raw);
+    const candidate = parsedResp?.candidates?.[0];
+    if (candidate?.finishReason === "MAX_TOKENS") {
+      return { brain: "gemini", label: "Gemini", model, ok: false, httpCode: res.status, isQuota: false, isBilling: false, isTimeout: false, isTruncated: true, latencyMs: Date.now() - t0, error: "Respon Gemini terpotong (MAX_TOKENS)." };
+    }
+    const parts = candidate?.content?.parts || [];
     const text = (parts.filter((p) => p && !p.thought && p.text).length ? parts.filter((p) => p && !p.thought && p.text) : parts).map((p) => p?.text || "").join("").trim();
     return { brain: "gemini", label: "Gemini", model, ok: true, httpCode: res.status, latencyMs: Date.now() - t0, data: extractJson(text) };
   } catch (e) {
-    const error = e?.name === "AbortError" ? "Timeout menghubungi Gemini" : String(e?.message || e);
-    return { brain: "gemini", label: "Gemini", model, ok: false, httpCode: 0, isQuota: isQuota(error, 0), isBilling: false, latencyMs: Date.now() - t0, error };
+    const isTimeout = e?.name === "AbortError";
+    const error = isTimeout ? "Timeout menghubungi Gemini" : String(e?.message || e);
+    return { brain: "gemini", label: "Gemini", model, ok: false, httpCode: 0, isQuota: isQuota(error, 0), isBilling: false, isTimeout, latencyMs: Date.now() - t0, error };
   }
 }
 
@@ -173,21 +224,26 @@ async function callGeminiChain(env, prompt, schema, temp, maxTokens = 2600) {
   let sawQuota = false;
   const trail = [];
   const t0 = Date.now();
+  const budgetMs = 28000;
   for (let i = 0; i < models.length; i++) {
-    if (i > 0 && Date.now() - t0 > 28000) break;
-    let r = await callGeminiOne(key, models[i], prompt, schema, temp, maxTokens);
+    const elapsed = Date.now() - t0;
+    if (i > 0 && elapsed >= budgetMs) break;
+    const remainMs = Math.max(4000, Math.min(22000, budgetMs + 4000 - elapsed));
+    let r = await callGeminiOne(key, models[i], prompt, schema, temp, maxTokens, remainMs);
     if (r.ok) return r;
-    if (r.httpCode === 400 && schema) {
-      r = await callGeminiOne(key, models[i], prompt, null, temp, maxTokens);
+    if (r.httpCode === 400 && schema && Date.now() - t0 < budgetMs) {
+      const retryRemainMs = Math.max(4000, Math.min(22000, budgetMs + 4000 - (Date.now() - t0)));
+      r = await callGeminiOne(key, models[i], prompt, null, temp, maxTokens, retryRemainMs);
       if (r.ok) return r;
     }
     last = r;
     if (r.isQuota) sawQuota = true;
     trail.push(`${r.model}: ${r.error}`);
+    if (r.isTimeout || r.isTruncated) break;
     if (!r.isQuota && r.httpCode !== 404 && r.httpCode !== 0 && r.httpCode < 500 && !(r.httpCode >= 200 && r.httpCode < 300)) break;
   }
   const msg = trail.slice(-2).join(" -> ");
-  return { brain: "gemini", label: "Gemini", model: last?.model || models[0], ok: false, httpCode: last?.httpCode || 0, isQuota: sawQuota, isBilling: Boolean(last?.isBilling), latencyMs: Date.now() - t0, error: sawQuota ? `Out of Quota (${msg})` : msg };
+  return { brain: "gemini", label: "Gemini", model: last?.model || models[0], ok: false, httpCode: last?.httpCode || 0, isQuota: sawQuota, isBilling: Boolean(last?.isBilling), isTimeout: Boolean(last?.isTimeout), isTruncated: Boolean(last?.isTruncated), latencyMs: Date.now() - t0, error: sawQuota ? `Out of Quota (${msg})` : msg };
 }
 
 function parseAffordableTokens(errMsg) {
@@ -242,13 +298,18 @@ async function callOpenAiOne(brain, key, url, model, prompt, temp, noJsonMode = 
     const raw = await res.text();
     if (!res.ok) {
       const error = errMsgFrom(raw, res.status);
-      return { brain, label: brainLabel(brain), model, ok: false, httpCode: res.status, isQuota: isQuota(error, res.status), isBilling: isBilling(error, res.status), latencyMs: Date.now() - t0, error };
+      return { brain, label: brainLabel(brain), model, ok: false, httpCode: res.status, isQuota: isQuota(error, res.status), isBilling: isBilling(error, res.status), isTimeout: false, latencyMs: Date.now() - t0, error };
     }
     const json = JSON.parse(raw);
-    return { brain, label: brainLabel(brain), model: json?.model || model, ok: true, httpCode: res.status, latencyMs: Date.now() - t0, data: extractJson(String(json?.choices?.[0]?.message?.content || "")) };
+    const choice = json?.choices?.[0];
+    if (choice?.finish_reason === "length") {
+      return { brain, label: brainLabel(brain), model: json?.model || model, ok: false, httpCode: res.status, isQuota: false, isBilling: false, isTimeout: false, isTruncated: true, latencyMs: Date.now() - t0, error: `Respon ${brainLabel(brain)} terpotong (finish_reason: length).` };
+    }
+    return { brain, label: brainLabel(brain), model: json?.model || model, ok: true, httpCode: res.status, latencyMs: Date.now() - t0, data: extractJson(String(choice?.message?.content || "")) };
   } catch (e) {
-    const error = e?.name === "AbortError" ? `Timeout menghubungi ${brainLabel(brain)}` : String(e?.message || e);
-    return { brain, label: brainLabel(brain), model, ok: false, httpCode: 0, isQuota: isQuota(error, 0), isBilling: false, latencyMs: Date.now() - t0, error };
+    const isTimeout = e?.name === "AbortError";
+    const error = isTimeout ? `Timeout menghubungi ${brainLabel(brain)}` : String(e?.message || e);
+    return { brain, label: brainLabel(brain), model, ok: false, httpCode: 0, isQuota: isQuota(error, 0), isBilling: false, isTimeout, latencyMs: Date.now() - t0, error };
   }
 }
 
@@ -275,7 +336,7 @@ async function runBrain(brain, env, prompt, schema, temp, maxTokens = 2600) {
   const model = String(spec[2] || "").trim();
   if (!key) return { brain, label: brainLabel(brain), model, ok: false, httpCode: 0, isQuota: false, isBilling: false, latencyMs: 0, error: `${brainLabel(brain)} API Key belum diisi.` };
   let r = await callOpenAiOne(brain, key, url, model, prompt, temp, false, maxTokens);
-  if (r.ok) return r;
+  if (r.ok || r.isTimeout || r.isTruncated) return r;
   if (r.isBilling) {
     const affordable = parseAffordableTokens(r.error);
     if (affordable && affordable >= 700) {
@@ -286,7 +347,12 @@ async function runBrain(brain, env, prompt, schema, temp, maxTokens = 2600) {
     }
     return r;
   }
-  if (brain === "zai" && url.includes("openrouter.ai") && (r.isQuota || r.httpCode === 404 || r.httpCode >= 500 || r.httpCode === 0 || (r.httpCode >= 200 && r.httpCode < 300))) {
+  if (
+    brain === "zai" &&
+    url.includes("openrouter.ai") &&
+    model !== DEFAULTS.zaiFallback &&
+    (r.isQuota || r.httpCode === 404 || r.httpCode >= 500 || r.httpCode === 0 || (r.httpCode >= 200 && r.httpCode < 300))
+  ) {
     return callOpenAiOne(brain, key, url, DEFAULTS.zaiFallback, prompt, temp, false, maxTokens);
   }
   if (brain === "deepseek" && r.httpCode === 400 && /response_format|json_object/i.test(r.error)) {
@@ -322,13 +388,15 @@ export default {
       return jsonResp({ status: "error", code: "NOT_CONFIGURED", message: "Secret APP_PASSWORD belum diisi di Cloudflare Worker." }, 503, origin);
     }
     try {
-      const raw = await request.text();
-      if (raw.length > MAX_BODY_BYTES) return jsonResp({ status: "error", message: "Payload terlalu besar." }, 413, origin);
-      const body = JSON.parse(raw || "{}");
-      const provided = request.headers.get("X-PF-Token") || body.password || "";
+      const provided = request.headers.get("X-PF-Token") || "";
       if (!(await timingSafeMatches(provided, expectedPw))) {
         return jsonResp({ status: "error", code: "UNAUTHORIZED", message: "Token/password Worker tidak cocok." }, 401, origin);
       }
+      const bounded = await readBoundedBodyText(request, MAX_BODY_BYTES);
+      if (!bounded.ok) {
+        return jsonResp({ status: "error", message: "Payload terlalu besar." }, bounded.status || 413, origin);
+      }
+      const body = JSON.parse(bounded.text || "{}");
       const brain = String(body.brain || "").trim().toLowerCase();
       const prompt = String(body.prompt || "").trim();
       if (!["gemini", "deepseek", "nvidia", "zai"].includes(brain) || !prompt) {

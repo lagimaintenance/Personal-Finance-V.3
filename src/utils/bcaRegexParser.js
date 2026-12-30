@@ -12,6 +12,7 @@ export function suggestInitialCategory(desc, type, accountSettings = null) {
     return 41;
   }
   if (/kost|kos\b|cuan bersama/.test(d)) return 33;
+  if (/biaya transfer|biaya bi-fast|biaya bunga|bunga cicilan|biaya konversi|biaya adm|biaya txn|biaya kartu|meterai|bea meterai|iuran tahunan|annual fee|\bpajak\b/.test(d)) return 27;
   if (/bca card|kartu kredit/.test(d)) return 46;
   // Broad macro-categories: kopi/cafe -> Makanan & Minuman (25), langganan digital -> Hiburan (21)
   if (/apotek|halodoc|obat|oxy|klinik|\brs\s|rumah sakit|kimia farma/.test(d)) return 24;
@@ -28,7 +29,6 @@ export function suggestInitialCategory(desc, type, accountSettings = null) {
   if (/gym|fitness|padel|badminton|futsal/.test(d)) return 22;
   if (/spotify|hbomax|hbo|netflix|youtube|icloud|google one|chatgpt|claude|canva|goers|hawai|game|gaming|xxi|cgv|atlas|photobooth|aquarium/.test(d)) return 21;
   if (/indomaret|\bidm\b|\bfmi\b|alfamart|alfagift|hypermart|tokopedia|shopee|ikea|aeon|blibli|go-pay|gopay|shopeepay|\bdana\b|ovo|gramedia|florist|sembako|toko|outlet|monetapay|majoo/.test(d)) return 15;
-  if (/biaya transfer|biaya bi-fast|biaya bunga|bunga cicilan|biaya konversi|biaya adm|biaya txn|biaya kartu|meterai|bea meterai|iuran tahunan|annual fee|\bpajak\b/.test(d)) return 27;
   if (hasRdnAcc || /bibit|stockbit|rdn|bareksa|poket valas/.test(d)) return 42;
   return 39;
 }
@@ -63,7 +63,7 @@ function detectStatementPeriodInfo(text) {
     const mon = BCA_ID_MONTHS[m[1].toUpperCase()];
     const year = parseInt(m[2], 10);
     if (mon && year) {
-      const lastDay = new Date(year, mon, 0).getDate();
+      const lastDay = new Date(Date.UTC(year, mon, 0)).getUTCDate();
       const endMs = new Date(
         `${year}-${String(mon).padStart(2, "0")}-${String(lastDay).padStart(2, "0")}T23:59:59+07:00`
       ).getTime();
@@ -75,7 +75,7 @@ function detectStatementPeriodInfo(text) {
   }
   const ym = s.match(/\b(202\d)\b/);
   return {
-    year: ym ? parseInt(ym[1], 10) : new Date().getFullYear(),
+    year: ym ? parseInt(ym[1], 10) : new Date(Date.now() + 7 * 3600 * 1000).getUTCFullYear(),
     month: null,
     ym: "",
     label: "",
@@ -324,9 +324,13 @@ export function parseBcaStatementDetailed(text, accountSettings = null) {
       if (!currentTx) return;
 
       let finalType = currentTx.type;
-      const combinedExtras = [currentTx.headWithoutAmounts, ...currentTx.extra].join(" ");
-      if (/\bDB\b/i.test(combinedExtras)) finalType = 0;
-      else if (/\b(CR|BUNGA|KR\s+OTOMATIS|SETORAN\s+TUNAI)\b/i.test(combinedExtras)) finalType = 1;
+      const headTrim = String(currentTx.headWithoutAmounts || "").trim();
+      const hasHeaderDb = /\bDB\b/i.test(headTrim);
+      const hasHeaderCr =
+        /\bCR\b/i.test(headTrim) ||
+        /^(?:BUNGA|KR\s+OTOMATIS|SETORAN\s+TUNAI)\b/i.test(headTrim);
+      if (hasHeaderDb) finalType = 0;
+      else if (hasHeaderCr) finalType = 1;
       if (runningBalance !== null && currentTx.saldo !== null) {
         const diffIfCr = Math.abs(runningBalance + currentTx.amount - currentTx.saldo);
         const diffIfDb = Math.abs(runningBalance - currentTx.amount - currentTx.saldo);
@@ -456,8 +460,11 @@ export function parseBcaStatementDetailed(text, accountSettings = null) {
             const mutasiToken = tokens[0];
             const saldoToken = tokens.length >= 2 ? tokens[1] : null;
 
-            const hasDbToken = /\bDB\b/i.test(rest);
-            const hasExplicitCr = /\b(CR|BUNGA|KR\s+OTOMATIS|SETORAN\s+TUNAI)\b/i.test(rest);
+            const restTrim = String(rest || "").trim();
+            const hasDbToken = /\bDB\b/i.test(restTrim);
+            const hasExplicitCr =
+              /\bCR\b/i.test(restTrim) ||
+              /^(?:BUNGA|KR\s+OTOMATIS|SETORAN\s+TUNAI)\b/i.test(restTrim);
             const txType = hasDbToken ? 0 : hasExplicitCr ? 1 : 0;
 
             let headNoAmt = rest;

@@ -477,6 +477,43 @@ export function aggregateJudgeViewsLocal(judgeViews, isAudit, marketMetrics, str
   const okBrains = panelResults.filter((r) => r.ok && r.data);
   const skippedBrains = panelResults.filter((r) => !r.ok);
 
+  if (okBrains.length === 0) {
+    return {
+      analysisMode: isAudit ? "audit_position" : "new_trade",
+      judge: null,
+      provider: "",
+      model: "",
+      fallbackUsed: true,
+      activeBrains: [],
+      skippedBrains: skippedBrains.map((s) => ({
+        brain: s.brain,
+        label: s.label,
+        model: s.model,
+        isQuota: s.isQuota,
+        isBilling: s.isBilling,
+        error: s.error
+      })),
+      crossCheck: {
+        claims: [],
+        counts: { totalClaims: 0, agreedCount: 0, correctedCount: 0, disputedCount: 0 },
+        blindSpots: [],
+        stanceRevisions: []
+      },
+      judgeViews: panelResults.map((r) => ({
+        brain: r.brain,
+        label: r.label,
+        model: r.model,
+        ok: false,
+        latencyMs: r.latencyMs,
+        isQuota: r.isQuota,
+        isBilling: r.isBilling,
+        error: r.error,
+        judge: null
+      })),
+      attemptedErrors: skippedBrains.map((s) => `${s.label}${s.model ? ` (${s.model})` : ""}: ${s.error}`)
+    };
+  }
+
   const verdictCounts = { GO: 0, "GO SMALLER": 0, "NO-GO": 0 };
   for (const r of okBrains) {
     const v = String(r.data.verdict || "NO-GO").toUpperCase();

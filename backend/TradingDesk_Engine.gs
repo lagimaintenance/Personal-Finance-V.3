@@ -200,9 +200,59 @@ function tdActionGetConfig_() {
   };
 }
 
+const TD_ALLOWED_AI_API_HOSTS_ = {
+  "api.deepseek.com": 1,
+  "integrate.api.nvidia.com": 1,
+  "openrouter.ai": 1,
+  "api.groq.com": 1,
+  "dashscope-intl.aliyuncs.com": 1,
+  "dashscope.aliyuncs.com": 1,
+  "api.openai.com": 1,
+  "models.inference.ai.azure.com": 1,
+  "models.github.ai": 1,
+  "generativelanguage.googleapis.com": 1
+};
+
+function tdExtractAiApiHost_(rawUrl) {
+  const s = String(rawUrl || "").trim();
+  if (!s) return "";
+  if (s.indexOf("@") !== -1 || s.indexOf("\\") !== -1 || s.indexOf("..") !== -1) return "";
+  const m = s.match(/^https:\/\/([a-z0-9.-]+)(?:\/|$)/i);
+  if (!m) return "";
+  return m[1].toLowerCase();
+}
+
+function tdValidateAiApiUrl_(rawUrl) {
+  const s = String(rawUrl || "").trim();
+  if (!s) return { ok: true, url: "", host: "" };
+  const host = tdExtractAiApiHost_(s);
+  if (!host || !TD_ALLOWED_AI_API_HOSTS_[host]) {
+    return {
+      ok: false,
+      message: "URL endpoint AI tidak diizinkan (wajib HTTPS dan host provider resmi)."
+    };
+  }
+  return { ok: true, url: s, host: host };
+}
+
 function tdActionSaveConfig_(payload) {
   const props = PropertiesService.getScriptProperties();
   const p = payload || {};
+
+  const dsUrlCheck = tdValidateAiApiUrl_(p.deepseekApiUrl);
+  if (!dsUrlCheck.ok) return { status: "error", code: "INVALID_API_URL", message: dsUrlCheck.message };
+  const nvUrlCheck = tdValidateAiApiUrl_(p.nvidiaApiUrl);
+  if (!nvUrlCheck.ok) return { status: "error", code: "INVALID_API_URL", message: nvUrlCheck.message };
+  const zaiUrlCheck = tdValidateAiApiUrl_(p.zaiApiUrl || p.metaApiUrl);
+  if (!zaiUrlCheck.ok) return { status: "error", code: "INVALID_API_URL", message: zaiUrlCheck.message };
+  const extUrlCheck = tdValidateAiApiUrl_(p.externalApiUrl);
+  if (!extUrlCheck.ok) return { status: "error", code: "INVALID_API_URL", message: extUrlCheck.message };
+
+  const curDsHost = tdExtractAiApiHost_(props.getProperty("TD_DEEPSEEK_API_URL") || TD_DEFAULT_DEEPSEEK_URL);
+  const curNvHost = tdExtractAiApiHost_(props.getProperty("TD_NVIDIA_API_URL") || TD_DEFAULT_NVIDIA_URL);
+  const curZaiHost = tdExtractAiApiHost_(props.getProperty("TD_ZAI_API_URL") || TD_DEFAULT_ZAI_URL);
+  const curExtHost = tdExtractAiApiHost_(props.getProperty("TD_EXTERNAL_API_URL") || TD_DEFAULT_EXT_URL);
+  const clearedForHostChange = [];
 
   if (p.clearGeminiKey === true || p.clearKey === true) {
     props.deleteProperty("GEMINI_API_KEY");
@@ -210,51 +260,65 @@ function tdActionSaveConfig_(payload) {
     props.setProperty("GEMINI_API_KEY", String(p.geminiKey || p.apiKey).trim());
   }
 
+  const newDsKey = String(p.deepseekKey || "").trim();
   if (p.clearDeepseekKey === true) {
     props.deleteProperty("TD_DEEPSEEK_API_KEY");
-  } else if (String(p.deepseekKey || "").trim()) {
-    props.setProperty("TD_DEEPSEEK_API_KEY", String(p.deepseekKey).trim());
+  } else if (newDsKey) {
+    props.setProperty("TD_DEEPSEEK_API_KEY", newDsKey);
+  } else if (dsUrlCheck.url && dsUrlCheck.host !== curDsHost) {
+    props.deleteProperty("TD_DEEPSEEK_API_KEY");
+    props.deleteProperty("DEEPSEEK_API_KEY");
+    clearedForHostChange.push("DeepSeek");
   }
 
+  const newNvKey = String(p.nvidiaKey || "").trim();
   if (p.clearNvidiaKey === true) {
     props.deleteProperty("TD_NVIDIA_API_KEY");
-  } else if (String(p.nvidiaKey || "").trim()) {
-    props.setProperty("TD_NVIDIA_API_KEY", String(p.nvidiaKey).trim());
+  } else if (newNvKey) {
+    props.setProperty("TD_NVIDIA_API_KEY", newNvKey);
+  } else if (nvUrlCheck.url && nvUrlCheck.host !== curNvHost) {
+    props.deleteProperty("TD_NVIDIA_API_KEY");
+    clearedForHostChange.push("NVIDIA");
   }
 
+  const newZaiKey = String(p.zaiKey || p.metaKey || "").trim();
   if (p.clearZaiKey === true || p.clearMetaKey === true) {
     props.deleteProperty("TD_ZAI_API_KEY");
     props.deleteProperty("TD_META_API_KEY");
-  } else if (String(p.zaiKey || p.metaKey || "").trim()) {
-    props.setProperty("TD_ZAI_API_KEY", String(p.zaiKey || p.metaKey).trim());
+  } else if (newZaiKey) {
+    props.setProperty("TD_ZAI_API_KEY", newZaiKey);
+  } else if (zaiUrlCheck.url && zaiUrlCheck.host !== curZaiHost) {
+    props.deleteProperty("TD_ZAI_API_KEY");
+    props.deleteProperty("TD_META_API_KEY");
+    clearedForHostChange.push("Qwen");
   }
 
+  const newExtKey = String(p.externalKey || "").trim();
   if (p.clearExternalKey === true) {
     props.deleteProperty("TD_EXTERNAL_API_KEY");
-  } else if (String(p.externalKey || "").trim()) {
-    props.setProperty("TD_EXTERNAL_API_KEY", String(p.externalKey).trim());
+  } else if (newExtKey) {
+    props.setProperty("TD_EXTERNAL_API_KEY", newExtKey);
+  } else if (extUrlCheck.url && extUrlCheck.host !== curExtHost) {
+    props.deleteProperty("TD_EXTERNAL_API_KEY");
+    clearedForHostChange.push("External");
   }
 
   const gModelRaw = String(p.geminiModel || p.model || "").trim().replace(/^models\//i, "");
   if (gModelRaw) props.setProperty("GEMINI_DESK_MODEL", gModelRaw);
 
-  const dsUrl = String(p.deepseekApiUrl || "").trim();
-  if (dsUrl) props.setProperty("TD_DEEPSEEK_API_URL", dsUrl);
+  if (dsUrlCheck.url) props.setProperty("TD_DEEPSEEK_API_URL", dsUrlCheck.url);
   const dsModel = String(p.deepseekModel || "").trim();
   if (dsModel) props.setProperty("TD_DEEPSEEK_MODEL", dsModel);
 
-  const nvUrl = String(p.nvidiaApiUrl || "").trim();
-  if (nvUrl) props.setProperty("TD_NVIDIA_API_URL", nvUrl);
+  if (nvUrlCheck.url) props.setProperty("TD_NVIDIA_API_URL", nvUrlCheck.url);
   const nvModel = String(p.nvidiaModel || "").trim();
   if (nvModel) props.setProperty("TD_NVIDIA_MODEL", nvModel);
 
-  const zaiUrl = String(p.zaiApiUrl || p.metaApiUrl || "").trim();
-  if (zaiUrl) props.setProperty("TD_ZAI_API_URL", zaiUrl);
+  if (zaiUrlCheck.url) props.setProperty("TD_ZAI_API_URL", zaiUrlCheck.url);
   const zaiModel = String(p.zaiModel || p.metaModel || "").trim();
   if (zaiModel) props.setProperty("TD_ZAI_MODEL", zaiModel);
 
-  const extUrl = String(p.externalApiUrl || "").trim();
-  if (extUrl) props.setProperty("TD_EXTERNAL_API_URL", extUrl);
+  if (extUrlCheck.url) props.setProperty("TD_EXTERNAL_API_URL", extUrlCheck.url);
 
   const extModel = String(p.externalModel || "").trim();
   if (extModel) props.setProperty("TD_EXTERNAL_MODEL", extModel);
@@ -278,10 +342,13 @@ function tdActionSaveConfig_(payload) {
   }
 
   const pub = tdActionGetConfig_().data;
+  const hostMsg = clearedForHostChange.length
+    ? " Key lama (" + clearedForHostChange.join(", ") + ") dihapus karena host berubah; masukkan API key baru."
+    : "";
   return {
     status: "ok",
     data: pub,
-    message: "Pengaturan Quad-Brain (DeepSeek + NVIDIA + Gemini + Qwen) tersimpan aman di Script Properties."
+    message: "Pengaturan Quad-Brain (DeepSeek + NVIDIA + Gemini + Qwen) tersimpan aman di Script Properties." + hostMsg
   };
 }
 
@@ -1196,7 +1263,7 @@ function tdExtractJsonObject_(rawText) {
   const tryParseObj = function (candidate) {
     try {
       const parsed = JSON.parse(candidate);
-      if (parsed && typeof parsed === "object") return parsed;
+      if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) return parsed;
     } catch (_) {}
     return null;
   };
@@ -1220,7 +1287,7 @@ function tdExtractJsonObject_(rawText) {
 
     // Lempar error JSON asli agar diagnostik posisi tetap jelas
     const strictCheck = JSON.parse(sliced);
-    if (strictCheck && typeof strictCheck === "object") return strictCheck;
+    if (strictCheck && typeof strictCheck === "object" && !Array.isArray(strictCheck)) return strictCheck;
   }
 
   throw new Error("Respon model bukan JSON object valid.");
@@ -1840,11 +1907,13 @@ function tdRunTriplePanel_(cfg, promptText, schema, temperature, skipGeminiReaso
 
   // Jika Qwen (OpenRouter) kena rate-limit upstream / 404 / 5xx / JSON rusak, coba 1 fallback ke openrouter/free
   const zIdx = results.findIndex(function (r) { return r.brain === "zai"; });
+  const zCurrentModel = String(cfg.zaiModel || TD_DEFAULT_ZAI_MODEL).trim();
   if (
     zIdx !== -1 &&
     !results[zIdx].ok &&
     cfg.zaiKey &&
     String(cfg.zaiApiUrl || TD_DEFAULT_ZAI_URL).indexOf("openrouter.ai") !== -1 &&
+    zCurrentModel !== TD_DEFAULT_ZAI_FALLBACK_MODEL &&
     (results[zIdx].isQuota ||
       results[zIdx].httpCode === 404 ||
       results[zIdx].httpCode === 500 ||
@@ -1854,17 +1923,13 @@ function tdRunTriplePanel_(cfg, promptText, schema, temperature, skipGeminiReaso
       results[zIdx].httpCode === 0 ||
       (results[zIdx].httpCode >= 200 && results[zIdx].httpCode < 300))
   ) {
-    const zRetryModel =
-      String(cfg.zaiModel || TD_DEFAULT_ZAI_MODEL) !== TD_DEFAULT_ZAI_FALLBACK_MODEL
-        ? TD_DEFAULT_ZAI_FALLBACK_MODEL
-        : String(cfg.zaiModel || TD_DEFAULT_ZAI_MODEL);
     try {
       const zRetrySpec = tdBuildOpenAiFetchRequest_(
         "zai",
         "Qwen",
         cfg.zaiKey,
         cfg.zaiApiUrl || TD_DEFAULT_ZAI_URL,
-        zRetryModel,
+        TD_DEFAULT_ZAI_FALLBACK_MODEL,
         promptFor("zai"),
         temperature
       );
@@ -3208,9 +3273,18 @@ function tdActionResolveJournal_(ss) {
  * Fungsi trigger opsional (bisa dipasang di Triggers Apps Script: harian jam 17:30-18:00 WIB).
  */
 function tdDailyResolveJournalTrigger() {
-  const ss = getAppSpreadsheet_();
-  const res = tdActionResolveJournal_(ss);
-  Logger.log("tdDailyResolveJournalTrigger: " + res.message);
+  const lock = LockService.getScriptLock();
+  if (!lock.tryLock(30000)) {
+    Logger.log("tdDailyResolveJournalTrigger dilewati karena proses lain sedang berjalan.");
+    return;
+  }
+  try {
+    const ss = getAppSpreadsheet_();
+    const res = tdActionResolveJournal_(ss);
+    Logger.log("tdDailyResolveJournalTrigger: " + res.message);
+  } finally {
+    try { lock.releaseLock(); } catch (_) {}
+  }
 }
 
 function tdReadJournalSummary_(ss) {

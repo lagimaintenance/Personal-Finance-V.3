@@ -58,7 +58,24 @@ export function buildDefaultManualWalletAccounts() {
   ];
 }
 
-export function getWalletStorageKey(accountSettings) {
+function hashWalletScope(raw) {
+  const clean = String(raw || "").trim().toLowerCase();
+  let hash = 2166136261;
+  for (let i = 0; i < clean.length; i++) {
+    hash ^= clean.charCodeAt(i);
+    hash = Math.imul(hash, 16777619);
+  }
+  return (hash >>> 0).toString(36);
+}
+
+export function getWalletStorageKey(accountSettings, options = {}) {
+  if (options?.demoMode || accountSettings?.demoMode) {
+    return "pf_wallet_accounts_v1_demo_sandbox";
+  }
+  const explicitKey = String(options?.accountKey || accountSettings?.accountKey || "").trim();
+  if (explicitKey) {
+    return `pf_wallet_accounts_v1_k_${hashWalletScope(explicitKey)}`;
+  }
   const name = String(accountSettings?.owner_name || "default")
     .toLowerCase()
     .replace(/[^a-z0-9]+/g, "_")
@@ -84,12 +101,16 @@ export function normalizeManualWalletAccount(raw, fallbackIdx = 0) {
   };
 }
 
-export function loadManualWalletAccounts(accountSettings) {
+export function loadManualWalletAccounts(accountSettings, options = {}) {
+  const isDemo = Boolean(options?.demoMode || accountSettings?.demoMode);
+  if (isDemo) {
+    return buildDefaultManualWalletAccounts();
+  }
   try {
     if (typeof window === "undefined" || !window.localStorage) {
       return buildDefaultManualWalletAccounts();
     }
-    const key = getWalletStorageKey(accountSettings);
+    const key = getWalletStorageKey(accountSettings, options);
     const raw = window.localStorage.getItem(key);
     if (!raw) {
       const seeded = buildDefaultManualWalletAccounts();
@@ -104,13 +125,16 @@ export function loadManualWalletAccounts(accountSettings) {
   }
 }
 
-export function saveManualWalletAccounts(accountSettings, accounts) {
+export function saveManualWalletAccounts(accountSettings, accounts, options = {}) {
   const clean = (Array.isArray(accounts) ? accounts : [])
     .map((item, idx) => normalizeManualWalletAccount(item, idx))
     .filter(Boolean);
+  if (options?.demoMode || accountSettings?.demoMode) {
+    return clean;
+  }
   try {
     if (typeof window !== "undefined" && window.localStorage) {
-      window.localStorage.setItem(getWalletStorageKey(accountSettings), JSON.stringify(clean));
+      window.localStorage.setItem(getWalletStorageKey(accountSettings, options), JSON.stringify(clean));
     }
   } catch {
     /* ignore quota errors */
@@ -205,6 +229,20 @@ export function computeWalletSummary(cashPosition = {}, manualAccounts = [], acc
   };
 }
 
+function escapeWalletRegex(str) {
+  return String(str || "").replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+}
+
+function walletNameMatchesSource(accName, srcRaw) {
+  const nameLower = String(accName || "").toLowerCase().trim();
+  const srcLower = String(srcRaw || "").toLowerCase().trim();
+  if (!nameLower || !srcLower) return false;
+  if (srcLower === nameLower) return true;
+  // Require whole-word match of the full wallet name inside source (never reverse substring like "bca" in "blu by bca")
+  if (nameLower.length < 3) return false;
+  return new RegExp(`(?:^|[^a-z0-9])${escapeWalletRegex(nameLower)}(?:$|[^a-z0-9])`, "i").test(srcLower);
+}
+
 /**
  * Adjusts matching manual wallet balances (SeaBank, GoPay, OVO, DANA, etc.)
  * when transactions are recorded via AI chat or manual form.
@@ -220,11 +258,7 @@ export function applyWalletDeltaFromTransactions(manualAccounts = [], txItems = 
     const amt = Math.round(Number(tx?.amount) || 0);
     if (!src || amt <= 0) return;
 
-    const matchIdx = list.findIndex((acc) => {
-      const nameLower = String(acc?.name || "").toLowerCase().trim();
-      if (!nameLower) return false;
-      return src === nameLower || src.includes(nameLower) || nameLower.includes(src);
-    });
+    const matchIdx = list.findIndex((acc) => walletNameMatchesSource(acc?.name, src));
     if (matchIdx === -1) return;
 
     const acc = list[matchIdx];
@@ -247,11 +281,8 @@ export function upsertManualWalletAccount(manualAccounts = [], { name, balance, 
   const cleanName = String(name || "").trim();
   if (!cleanName) return { accounts: manualAccounts, updated: false };
   const list = (Array.isArray(manualAccounts) ? manualAccounts : []).map((a) => ({ ...a }));
-  const idx = list.findIndex((a) => {
-    const n = String(a?.name || "").toLowerCase().trim();
-    const q = cleanName.toLowerCase();
-    return n === q || n.includes(q) || q.includes(n);
-  });
+  const q = cleanName.toLowerCase();
+  const idx = list.findIndex((a) => String(a?.name || "").toLowerCase().trim() === q);
   const nextBal = Math.round(Number(balance) || 0);
   if (idx !== -1) {
     list[idx] = {

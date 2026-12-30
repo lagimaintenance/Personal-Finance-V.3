@@ -57,7 +57,9 @@ function rapikanDatabaseDanSyncLive() {
     const txReport = repairAndDeduplicateStockTransactions_(ss);
     rebuildLivePortfolioFromAnchor_(ss);
 
-    if (typeof syncDailyStockPrices === "function") {
+    if (typeof syncDailyStockPricesCore_ === "function") {
+      syncDailyStockPricesCore_();
+    } else if (typeof syncDailyStockPrices === "function") {
       syncDailyStockPrices();
     }
 
@@ -88,8 +90,12 @@ function syncStockbitTradeConfirmations(lookbackDays) {
     const bibitSellRes = syncBibitRedemptionsInternal_(ss, bibitDays, false);
     rebuildLivePortfolioFromAnchor_(ss);
 
-    if ((res.inserted > 0 || res.upgraded > 0) && typeof syncDailyStockPrices === "function") {
-      syncDailyStockPrices();
+    if (res.inserted > 0 || res.upgraded > 0) {
+      if (typeof syncDailyStockPricesCore_ === "function") {
+        syncDailyStockPricesCore_();
+      } else if (typeof syncDailyStockPrices === "function") {
+        syncDailyStockPrices();
+      }
     }
 
     Logger.log(
@@ -246,7 +252,17 @@ function syncStockbitTradeConfirmationsInternal_(ss, days, forceRescanMessages) 
       }
       Logger.log("Diproses: " + summaryNote);
     } catch (err) {
-      Logger.log(`Gagal memproses TC [${msg.getSubject()}]: ${err.message}`);
+      const errMsg = String((err && err.message) || err).slice(0, 180);
+      Logger.log(`Gagal memproses TC [${msg.getSubject()}]: ${errMsg}`);
+      if (!processedMsgIds.has(msgId)) {
+        const attempts = getEmailRetryCount_(logSheet, msgId) + 1;
+        if (attempts >= 3) {
+          appendEmailLog_(logSheet, msgId, "", "STOCK_TC", `skipped (tc_ocr_max_retries ${attempts}/3: ${errMsg})`, 0);
+          processedMsgIds.add(msgId);
+        } else {
+          appendEmailLog_(logSheet, msgId, "", "STOCK_TC", `error: TC OCR/parse gagal (${attempts}/3): ${errMsg}`, 0);
+        }
+      }
     }
   });
 
@@ -394,7 +410,8 @@ function repairAndDeduplicateStockTransactions_(ss) {
   }
 
   const lastRow = sheet.getLastRow();
-  const rawValues = sheet.getRange(2, 1, lastRow - 1, 5).getValues();
+  const lastCol = Math.max(sheet.getLastColumn(), 5);
+  const rawValues = sheet.getRange(2, 1, lastRow - 1, lastCol).getValues();
   let flippedFixed = 0;
   const normalized = [];
 
@@ -430,7 +447,7 @@ function repairAndDeduplicateStockTransactions_(ss) {
     const symM = desc.match(/(?:saham|Dividend|Bond\s+Interest|IPO)\s+([A-Z0-9]{4,6})\b/i);
     const sym = symM ? symM[1].toUpperCase() : "";
 
-    normalized.push({ pLabel, dStr, ts: dmyToTs_(dStr), cat, desc, amt, isTc, ref, sym, origIdx: idx });
+    normalized.push({ pLabel, dStr, ts: dmyToTs_(dStr), cat, desc, amt, isTc, ref, sym, origIdx: idx, extraCols: r.slice(5) });
   });
 
   const orderedForDedup = normalized.slice().sort((a, b) => {
@@ -468,14 +485,49 @@ function repairAndDeduplicateStockTransactions_(ss) {
 
   uniqueRows.sort((a, b) => (a.ts - b.ts) || (a.origIdx - b.origIdx));
 
-  const outMatrix = uniqueRows.map(u => [u.pLabel, u.dStr, u.cat, u.desc, u.amt]);
-  sheet.getRange(2, 1, lastRow - 1, 5).clearContent();
-  if (outMatrix.length > 0) {
-    sheet.getRange(2, 1, outMatrix.length, 2).setNumberFormat("@");
-    sheet.getRange(2, 1, outMatrix.length, 5).setValues(outMatrix);
-  }
+  const outMatrix = uniqueRows.map(u => [u.pLabel, u.dStr, u.cat, u.desc, u.amt].concat(u.extraCols || []));
+  tcWriteRowsSafely_(sheet, outMatrix, 5, [1, 2], lastRow, lastCol);
 
   return { before: rawValues.length, after: outMatrix.length, flippedFixed, dupsRemoved: rawValues.length - outMatrix.length };
+}
+
+function tcWriteRowsSafely_(sheet, rows, minCols, textCols, oldLastRow, oldLastCol) {
+  const prevLastRow = typeof oldLastRow === "number" ? oldLastRow : sheet.getLastRow();
+  const prevLastCol = Math.max(typeof oldLastCol === "number" ? oldLastCol : sheet.getLastColumn(), minCols);
+  let writeCols = minCols;
+  for (let i = 0; i < rows.length; i++) {
+    if (rows[i].length > writeCols) writeCols = rows[i].length;
+  }
+  const normalized = rows.map(r => {
+    if (r.length >= writeCols) return r.slice(0, writeCols);
+    return r.concat(new Array(writeCols - r.length).fill(""));
+  });
+  if (normalized.length > 0) {
+    (textCols || []).forEach(c => {
+      sheet.getRange(2, c, normalized.length, 1).setNumberFormat("@");
+    });
+    sheet.getRange(2, 1, normalized.length, writeCols).setValues(normalized);
+  }
+  if (prevLastRow - 1 > normalized.length) {
+    const clearStart = 2 + normalized.length;
+    const clearCount = (prevLastRow - 1) - normalized.length;
+    sheet.getRange(clearStart, 1, clearCount, Math.max(prevLastCol, writeCols)).clearContent();
+  }
+}
+
+function getEmailRetryCount_(logSheet, msgId) {
+  const lastRow = logSheet.getLastRow();
+  if (lastRow < 2) return 0;
+  const target = String(msgId || "").trim();
+  if (!target) return 0;
+  const vals = logSheet.getRange(2, 1, lastRow - 1, 4).getValues();
+  let count = 0;
+  for (let i = 0; i < vals.length; i++) {
+    if (String(vals[i][0] || "").trim() === target && /^error:/i.test(String(vals[i][3] || ""))) {
+      count++;
+    }
+  }
+  return count;
 }
 
 function cleanAndDeduplicateStockPortfolio_(ss, anchorYm) {
@@ -507,7 +559,7 @@ function cleanAndDeduplicateStockPortfolio_(ss, anchorYm) {
     if (!isMf && anchorYm && pKey > anchorYm) return;
 
     const cleanPeriodLabel = /^20\d{2}-\d{2}$/.test(pKey) ? formatYmToFullLabel_(pKey) : rawPeriod;
-    const cleanRow = row.slice(0, headers.length);
+    const cleanRow = row.slice(0, lastCol);
     cleanRow[0] = cleanPeriodLabel;
 
     const uKey = pKey + "::" + sym;
@@ -516,11 +568,7 @@ function cleanAndDeduplicateStockPortfolio_(ss, anchorYm) {
   });
 
   const cleaned = dedupOrder.map(k => dedupMap[k]);
-  sheet.getRange(2, 1, lastRow - 1, lastCol).clearContent();
-  if (cleaned.length > 0) {
-    sheet.getRange(2, 1, cleaned.length, 1).setNumberFormat("@");
-    sheet.getRange(2, 1, cleaned.length, headers.length).setValues(cleaned);
-  }
+  tcWriteRowsSafely_(sheet, cleaned, headers.length, [1], lastRow, lastCol);
 }
 
 function isBondSymbolTc_(sym) {
@@ -544,7 +592,8 @@ function rebuildLivePortfolioFromAnchor_(ss) {
   const cachedLivePrices = readLivePricesCache_(ss);
 
   const lastPortRow = portSheet.getLastRow();
-  const allPortRows = portSheet.getRange(2, 1, lastPortRow - 1, headers.length).getValues();
+  const lastPortCol = Math.max(portSheet.getLastColumn(), headers.length);
+  const allPortRows = portSheet.getRange(2, 1, lastPortRow - 1, lastPortCol).getValues();
 
   const holdingsMap = {};
   const preservedRows = [];
@@ -867,11 +916,7 @@ function rebuildLivePortfolioFromAnchor_(ss) {
   }
 
   const merged = preservedRows.concat(liveRows);
-  portSheet.getRange(2, 1, lastPortRow - 1, headers.length).clearContent();
-  if (merged.length > 0) {
-    portSheet.getRange(2, 1, merged.length, 1).setNumberFormat("@");
-    portSheet.getRange(2, 1, merged.length, headers.length).setValues(merged);
-  }
+  tcWriteRowsSafely_(portSheet, merged, headers.length, [1], lastPortRow, lastPortCol);
   Logger.log(`Rebuild ${livePeriodLabel}: SOA ${anchorYm} + ${postAnchorTrades.length} invoice TC -> ${liveList.length} saham (Rp ${totalAset.toLocaleString("id-ID")}) + RD.`);
 }
 

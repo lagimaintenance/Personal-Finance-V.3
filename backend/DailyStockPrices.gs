@@ -79,11 +79,11 @@ function syncDailyStockPricesCore_() {
     const isLive = /\(live\)/i.test(rawPeriod);
 
     if (isLive && isMf) {
-      liveMfRows.push(row.slice(0, headers.length));
+      liveMfRows.push(row.slice(0, lastCol));
     } else if (!isMf && (isLive || pKey > anchorYm)) {
-      liveStockRows.push(row.slice(0, headers.length));
+      liveStockRows.push(row.slice(0, lastCol));
     } else {
-      keptRows.push(row.slice(0, headers.length));
+      keptRows.push(row.slice(0, lastCol));
     }
   });
 
@@ -170,11 +170,7 @@ function syncDailyStockPricesCore_() {
   });
 
   const merged = keptRows.concat(liveStockRows).concat(liveMfRows);
-  portSheet.getRange(2, 1, lastRow - 1, lastCol).clearContent();
-  if (merged.length > 0) {
-    portSheet.getRange(2, 1, merged.length, 1).setNumberFormat("@");
-    portSheet.getRange(2, 1, merged.length, headers.length).setValues(merged);
-  }
+  priceWriteRowsSafely_(portSheet, merged, headers.length, [1], lastRow, lastCol);
 
   Logger.log(`Selesai: ${updatedCount}/${stockTickers.length} harga saham diupdate (${livePeriodLabel}). Total Saham: Rp ${totalAset.toLocaleString("id-ID")} + ${liveMfRows.length} Reksa Dana.`);
 
@@ -230,13 +226,36 @@ function fetchGoogleFinanceFallback_(ss, symbol) {
   return null;
 }
 
+function priceWriteRowsSafely_(sheet, rows, minCols, textCols, oldLastRow, oldLastCol) {
+  const prevLastRow = typeof oldLastRow === "number" ? oldLastRow : sheet.getLastRow();
+  const prevLastCol = Math.max(typeof oldLastCol === "number" ? oldLastCol : sheet.getLastColumn(), minCols);
+  let writeCols = minCols;
+  for (let i = 0; i < rows.length; i++) {
+    if (rows[i].length > writeCols) writeCols = rows[i].length;
+  }
+  const normalized = rows.map(r => {
+    if (r.length >= writeCols) return r.slice(0, writeCols);
+    return r.concat(new Array(writeCols - r.length).fill(""));
+  });
+  if (normalized.length > 0) {
+    (textCols || []).forEach(c => {
+      sheet.getRange(2, c, normalized.length, 1).setNumberFormat("@");
+    });
+    sheet.getRange(2, 1, normalized.length, writeCols).setValues(normalized);
+  }
+  if (prevLastRow - 1 > normalized.length) {
+    const clearStart = 2 + normalized.length;
+    const clearCount = (prevLastRow - 1) - normalized.length;
+    sheet.getRange(clearStart, 1, clearCount, Math.max(prevLastCol, writeCols)).clearContent();
+  }
+}
+
 function saveLivePricesSheet_(ss, rows) {
   const headers = ["symbol", "last_price", "prev_close", "change_pct", "source", "updated_at"];
   const sheet = priceGetOrCreateSheet_(ss, PRICE_SYNC_CONFIG.LIVE_PRICES_SHEET, headers);
   const lastRow = sheet.getLastRow();
-  if (lastRow >= 2) sheet.getRange(2, 1, lastRow - 1, headers.length).clearContent();
-  sheet.getRange(2, 6, rows.length, 1).setNumberFormat("@");
-  sheet.getRange(2, 1, rows.length, headers.length).setValues(rows);
+  const lastCol = Math.max(sheet.getLastColumn(), headers.length);
+  priceWriteRowsSafely_(sheet, rows, headers.length, [6], lastRow, lastCol);
 }
 
 function priceGetSpreadsheet_() {
@@ -426,10 +445,7 @@ function writeNetWorthDailyMap_(ss, map) {
   const sheet = priceGetOrCreateSheet_(ss, NW_DAILY_SHEET, NW_DAILY_HEADERS);
   const list = Object.values(map).sort((a, b) => a.date_ymd.localeCompare(b.date_ymd));
   const lastRow = sheet.getLastRow();
-  if (lastRow >= 2) {
-    sheet.getRange(2, 1, lastRow - 1, NW_DAILY_HEADERS.length).clearContent();
-  }
-  if (!list.length) return;
+  const lastCol = Math.max(sheet.getLastColumn(), NW_DAILY_HEADERS.length);
   const rows = list.map(it => [
     it.date_ymd,
     Math.round(it.total_aset_bersih || 0),
@@ -443,9 +459,7 @@ function writeNetWorthDailyMap_(ss, map) {
     String(it.source || "SNAPSHOT"),
     String(it.updated_at || "")
   ]);
-  sheet.getRange(2, 1, rows.length, 1).setNumberFormat("@");
-  sheet.getRange(2, 11, rows.length, 1).setNumberFormat("@");
-  sheet.getRange(2, 1, rows.length, NW_DAILY_HEADERS.length).setValues(rows);
+  priceWriteRowsSafely_(sheet, rows, NW_DAILY_HEADERS.length, [1, 11], lastRow, lastCol);
 }
 
 function snapshotDailyNetWorth_(ss) {

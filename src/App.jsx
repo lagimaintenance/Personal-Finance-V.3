@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useCallback, useMemo, useRef } from "react";
+import React, { useState, useEffect, useCallback, useMemo, useRef, lazy, Suspense } from "react";
 import { AnimatePresence, motion } from "motion/react";
 import { LayoutGrid, ArrowLeftRight, TrendingUp, ArrowLeft, ShieldCheck } from "lucide-react";
 import { STORAGE_KEYS } from "./config";
@@ -37,16 +37,9 @@ import { isSoundEnabled, setSoundEnabled, playSoftClick } from "./utils/soundFx"
 import LoginOverlay from "./components/LoginOverlay";
 import Topbar from "./components/Topbar";
 import OverviewTab from "./components/OverviewTab";
-import TransactionsTab from "./components/TransactionsTab";
-import PortfolioTab from "./components/PortfolioTab";
-import IdxTradingDeskPanel from "./components/IdxTradingDeskPanel";
-import BackupModal from "./components/BackupModal";
-import MorningGuardModal from "./components/MorningGuardModal";
-import DailyNetWorthPage from "./components/DailyNetWorthPage";
-import WalletTab from "./components/WalletTab";
-import AiChatWidget from "./components/AiChatWidget";
 import { resetSesiAgen } from "./services/aiAgent";
 import {
+  buildDefaultManualWalletAccounts,
   loadManualWalletAccounts,
   saveManualWalletAccounts,
   computeWalletSummary,
@@ -54,6 +47,23 @@ import {
   upsertManualWalletAccount
 } from "./utils/walletAccounts";
 import Toast from "./components/Toast";
+
+const TransactionsTab = lazy(() => import("./components/TransactionsTab"));
+const PortfolioTab = lazy(() => import("./components/PortfolioTab"));
+const IdxTradingDeskPanel = lazy(() => import("./components/IdxTradingDeskPanel"));
+const BackupModal = lazy(() => import("./components/BackupModal"));
+const MorningGuardModal = lazy(() => import("./components/MorningGuardModal"));
+const DailyNetWorthPage = lazy(() => import("./components/DailyNetWorthPage"));
+const WalletTab = lazy(() => import("./components/WalletTab"));
+const AiChatWidget = lazy(() => import("./components/AiChatWidget"));
+
+function ViewFallback({ label = "Memuat..." }) {
+  return (
+    <div className="muted" style={{ padding: "2rem 1rem", textAlign: "center", fontSize: "0.86rem" }}>
+      {label}
+    </div>
+  );
+}
 
 const TABS = [
   { id: "overview", label: "Ringkasan", icon: LayoutGrid },
@@ -147,14 +157,30 @@ export default function App() {
   const [selectedOverviewMonth, setSelectedOverviewMonth] = useState("all");
   const [accountSettings, setAccountSettings] = useState(null);
   const [manualWalletAccounts, setManualWalletAccounts] = useState(() =>
-    loadManualWalletAccounts(null)
+    buildDefaultManualWalletAccounts()
   );
   const [contextSession, setContextSession] = useState(null);
   const [aiMemory, setAiMemory] = useState([]);
 
+  const txEditSeqRef = useRef(new Map());
+  const txSeqCounterRef = useRef(0);
+  const budgetsSeqRef = useRef(0);
+  const categoriesSeqRef = useRef(0);
+  const aiMemorySeqRef = useRef(0);
+  const validFromSeqRef = useRef(0);
+
   useEffect(() => {
-    setManualWalletAccounts(loadManualWalletAccounts(accountSettings));
-  }, [accountSettings?.owner_name]);
+    if (demoMode) {
+      setManualWalletAccounts(buildDefaultManualWalletAccounts());
+      return;
+    }
+    if (!creds.apiUrl || loginVisible) {
+      return;
+    }
+    setManualWalletAccounts(
+      loadManualWalletAccounts(accountSettings, { accountKey: creds.apiUrl, demoMode })
+    );
+  }, [demoMode, creds.apiUrl, loginVisible, accountSettings?.owner_name]);
 
   const [toast, setToast] = useState(null);
   const toastTimerRef = useRef(null);
@@ -167,11 +193,19 @@ export default function App() {
 
   const handleUpdateManualWalletAccounts = useCallback(
     (nextAccounts, toastMsg = "") => {
-      const saved = saveManualWalletAccounts(accountSettings, nextAccounts);
+      if (demoMode) {
+        setManualWalletAccounts(Array.isArray(nextAccounts) ? nextAccounts : []);
+        if (toastMsg) showToast(`${toastMsg} (Mode Demo)`, "success");
+        return;
+      }
+      const saved = saveManualWalletAccounts(accountSettings, nextAccounts, {
+        accountKey: creds.apiUrl,
+        demoMode
+      });
       setManualWalletAccounts(saved);
       if (toastMsg) showToast(toastMsg, "success");
     },
-    [accountSettings, showToast]
+    [demoMode, creds.apiUrl, accountSettings, showToast]
   );
 
   useEffect(() => {
@@ -220,7 +254,15 @@ export default function App() {
 
     setCategories(sortedCats);
     setCategoryRules(d.categoryRules || []);
-    setTransactions(normalizedTx);
+    setTransactions((prev) => {
+      const inFlightOptimistic = isAutoLogin
+        ? []
+        : prev.filter((t) => Number(t._id) < 0);
+      if (!inFlightOptimistic.length) return normalizedTx;
+      return [...inFlightOptimistic, ...normalizedTx].sort(
+        (a, b) => b.date - a.date || b._id - a._id
+      );
+    });
     setCashPosition(
       d.cashPosition || {
         updated_at: "-",
@@ -286,10 +328,11 @@ export default function App() {
         });
         setSyncStatus(`${normalizedTx.length.toLocaleString("id-ID")} trx · ${nowStr}`);
         if (!isAutoLogin && !silent) showToast("Tersinkron.", "success");
+        return true;
       } catch (err) {
         const isAuthErr = /password|unauthorized|tidak valid/i.test(String(err?.message || ""));
         if (silent && !isAuthErr) {
-          return;
+          return false;
         }
         if (hasWarmCache && !isAuthErr) {
           setSyncStatus("Mode Cache (Offline)");
@@ -302,6 +345,7 @@ export default function App() {
             setLoginVisible(true);
           }
         }
+        return false;
       } finally {
         if (!silent) setSyncing(false);
       }
@@ -700,6 +744,7 @@ export default function App() {
         ref_no: String(it.ref_no || `TMP_CF_${Date.now()}_${idx}`),
         source: String(it.source || (demoMode ? "Demo Mode" : "Manual Web"))
       }));
+    const tempRefSet = new Set(optimisticAdded.map((it) => it.ref_no));
 
     if (demoMode) {
       if (optimisticAdded.length > 0) {
@@ -709,7 +754,6 @@ export default function App() {
       return;
     }
 
-    const prevSnapshot = cashTransfers;
     if (optimisticAdded.length > 0) {
       setCashTransfers((prev) => [...prev, ...optimisticAdded]);
     }
@@ -723,12 +767,23 @@ export default function App() {
           action: "addCashTransfer",
           ...(Array.isArray(transferPayload) ? { items: transferPayload } : transferPayload)
         });
-        if (Array.isArray(res.data)) setCashTransfers(res.data);
+        if (Array.isArray(res.data)) {
+          setCashTransfers((prev) => {
+            const otherPending = prev.filter(
+              (cf) =>
+                typeof cf.ref_no === "string" &&
+                cf.ref_no.startsWith("TMP_CF_") &&
+                !tempRefSet.has(cf.ref_no)
+            );
+            return otherPending.length ? [...res.data, ...otherPending] : res.data;
+          });
+        }
         if (!options?.background && !silent) {
           showToast(res.message || "Pelunasan CC dicatat.", "success");
         }
       } catch (err) {
-        setCashTransfers(prevSnapshot);
+        setCashTransfers((prev) => prev.filter((cf) => !tempRefSet.has(cf.ref_no)));
+        if (typeof options?.onError === "function") options.onError(err);
         if (!silent) showToast(err.message, "error");
         if (!options?.background) throw err;
       }
@@ -739,17 +794,20 @@ export default function App() {
   }
 
   async function handleDeleteCashTransfer(item) {
+    if (!item || typeof item !== "object") {
+      showToast("Data mutasi internal tidak valid.", "error");
+      return;
+    }
+    if (!demoMode && typeof item.ref_no === "string" && item.ref_no.startsWith("TMP_CF_")) {
+      showToast("Mutasi baru masih disinkronkan ke Sheet, coba sebentar lagi.", "info");
+      return;
+    }
+    const matchesTransfer = (cf) =>
+      (item.ref_no && cf.ref_no === item.ref_no) ||
+      (Number(cf.date_ms) === Number(item.date_ms) &&
+        Math.round(Number(cf.amount)) === Math.round(Number(item.amount)));
     if (demoMode) {
-      setCashTransfers((prev) =>
-        prev.filter(
-          (cf) =>
-            !(
-              (item.ref_no && cf.ref_no === item.ref_no) ||
-              (Number(cf.date_ms) === Number(item.date_ms) &&
-                Math.round(Number(cf.amount)) === Math.round(Number(item.amount)))
-            )
-        )
-      );
+      setCashTransfers((prev) => prev.filter((cf) => !matchesTransfer(cf)));
       showToast("Pelunasan CC dihapus (Mode Demo).", "success");
       return;
     }
@@ -760,7 +818,14 @@ export default function App() {
         date_ms: item.date_ms,
         amount: item.amount
       });
-      if (Array.isArray(res.data)) setCashTransfers(res.data);
+      if (Array.isArray(res.data)) {
+        setCashTransfers((prev) => {
+          const pending = prev.filter(
+            (cf) => typeof cf.ref_no === "string" && cf.ref_no.startsWith("TMP_CF_")
+          );
+          return pending.length ? [...res.data, ...pending] : res.data;
+        });
+      }
       showToast(res.message || "Pelunasan CC dihapus.", "success");
     } catch (err) {
       showToast(err.message, "error");
@@ -794,6 +859,7 @@ export default function App() {
       showToast("Budget tersimpan (Mode Demo).", "success");
       return;
     }
+    const reqSeq = ++budgetsSeqRef.current;
     const prevBudgets = monthlyBudgets;
     const prevCfg = budgetConfig;
     setMonthlyBudgets(items || []);
@@ -807,14 +873,18 @@ export default function App() {
         payload.budgetConfig = normalizedCfg;
       }
       const res = await post(payload);
-      if (Array.isArray(res.data)) setMonthlyBudgets(res.data);
-      if (res.budgetConfig) {
-        setBudgetConfig(normalizeBudgetConfig(res.budgetConfig));
+      if (reqSeq === budgetsSeqRef.current) {
+        if (Array.isArray(res.data)) setMonthlyBudgets(res.data);
+        if (res.budgetConfig) {
+          setBudgetConfig(normalizeBudgetConfig(res.budgetConfig));
+        }
       }
       showToast(res.message || "Budget tersimpan.", "success");
     } catch (err) {
-      setMonthlyBudgets(prevBudgets);
-      setBudgetConfig(prevCfg);
+      if (reqSeq === budgetsSeqRef.current) {
+        setMonthlyBudgets(prevBudgets);
+        setBudgetConfig(prevCfg);
+      }
       showToast(err.message, "error");
       throw err;
     }
@@ -920,7 +990,10 @@ export default function App() {
       showToast(`#${txId} tersimpan (Mode Demo).`, "success");
       return;
     }
-    const prevSnapshot = transactions;
+    const idNum = Number(txId);
+    const prevRow = transactions.find((t) => Number(t._id) === idNum) || null;
+    const reqSeq = ++txSeqCounterRef.current;
+    txEditSeqRef.current.set(idNum, reqSeq);
     setTransactions(applySinglePatch);
     if (options?.background) {
       showToast(`#${txId} tersimpan.`, "success");
@@ -935,7 +1008,13 @@ export default function App() {
         if (res?.data?.categoryRules) setCategoryRules(res.data.categoryRules);
         if (!options?.background) showToast(`#${txId} tersimpan.`, "success");
       } catch (err) {
-        setTransactions(prevSnapshot);
+        if (txEditSeqRef.current.get(idNum) === reqSeq && prevRow) {
+          setTransactions((prev) =>
+            prev
+              .map((t) => (Number(t._id) === idNum ? prevRow : t))
+              .sort((a, b) => b.date - a.date || b._id - a._id)
+          );
+        }
         showToast(err.message, "error");
         if (!options?.background) throw err;
       }
@@ -946,7 +1025,17 @@ export default function App() {
 
   async function handleBatchUpdateTransactions(updates, options = {}) {
     if (!Array.isArray(updates) || !updates.length) return;
-    const patchById = new Map(updates.map((u) => [Number(u._id), u]));
+    const safeUpdates = demoMode
+      ? updates
+      : updates.filter((u) => Number.isFinite(Number(u?._id)) && Number(u._id) > 0);
+    if (!demoMode && safeUpdates.length !== updates.length) {
+      showToast(
+        "Sebagian transaksi baru masih disinkronkan ke Sheet dan dilewati sementara.",
+        "info"
+      );
+    }
+    if (!safeUpdates.length) return;
+    const patchById = new Map(safeUpdates.map((u) => [Number(u._id), u]));
     const applyPatchList = (list) =>
       list.map((t) => {
         const p = patchById.get(Number(t._id));
@@ -965,26 +1054,43 @@ export default function App() {
       });
     if (demoMode) {
       setTransactions(applyPatchList);
-      showToast(`${updates.length} transaksi tersimpan (Mode Demo).`, "success");
+      showToast(`${safeUpdates.length} transaksi tersimpan (Mode Demo).`, "success");
       return;
     }
-    const prevSnapshot = transactions;
+    const prevRowMap = new Map();
+    const seqById = new Map();
+    safeUpdates.forEach((u) => {
+      const idNum = Number(u._id);
+      const found = transactions.find((t) => Number(t._id) === idNum);
+      if (found) prevRowMap.set(idNum, found);
+      const seq = ++txSeqCounterRef.current;
+      txEditSeqRef.current.set(idNum, seq);
+      seqById.set(idNum, seq);
+    });
     setTransactions(applyPatchList);
     if (options?.background) {
-      showToast(`${updates.length} transaksi tersimpan.`, "success");
+      showToast(`${safeUpdates.length} transaksi tersimpan.`, "success");
     }
     const syncPromise = (async () => {
       try {
         const res = await post({
           action: "batchUpdateTransactions",
-          updates
+          updates: safeUpdates
         });
         if (res?.data?.categoryRules) setCategoryRules(res.data.categoryRules);
         if (!options?.background) {
-          showToast(res.message || `${updates.length} transaksi tersimpan.`, "success");
+          showToast(res.message || `${safeUpdates.length} transaksi tersimpan.`, "success");
         }
       } catch (err) {
-        setTransactions(prevSnapshot);
+        setTransactions((prev) =>
+          prev.map((t) => {
+            const idNum = Number(t._id);
+            if (prevRowMap.has(idNum) && txEditSeqRef.current.get(idNum) === seqById.get(idNum)) {
+              return prevRowMap.get(idNum);
+            }
+            return t;
+          })
+        );
         showToast(err.message, "error");
         if (!options?.background) throw err;
       }
@@ -1002,6 +1108,7 @@ export default function App() {
       showToast("Kategori tersimpan (Mode Demo).", "success");
       return;
     }
+    const reqSeq = ++categoriesSeqRef.current;
     const prevSnapshot = categories;
     setCategories(nextCats);
     try {
@@ -1009,7 +1116,7 @@ export default function App() {
         action: "saveCategories",
         items
       });
-      if (Array.isArray(res.data)) {
+      if (reqSeq === categoriesSeqRef.current && Array.isArray(res.data)) {
         setCategories(
           [...res.data].sort((a, b) =>
             String(a.NAME || "").localeCompare(String(b.NAME || ""))
@@ -1018,7 +1125,7 @@ export default function App() {
       }
       showToast(res.message || "Kategori tersimpan.", "success");
     } catch (err) {
-      setCategories(prevSnapshot);
+      if (reqSeq === categoriesSeqRef.current) setCategories(prevSnapshot);
       showToast(err.message, "error");
       throw err;
     }
@@ -1040,7 +1147,10 @@ export default function App() {
       showToast("Aturan kategori tersimpan (Mode Demo).", "success");
       return;
     }
-    const prevSnapshot = categoryRules;
+    const prevRule =
+      categoryRules.find(
+        (r) => String(r.keyword).toLowerCase() === kw && Number(r.tx_type) === tp
+      ) || null;
     setCategoryRules(applyRuleOptimistic);
     try {
       const res = await post({
@@ -1050,7 +1160,12 @@ export default function App() {
       if (res.data) setCategoryRules(res.data);
       showToast(res.message || "Aturan kategori tersimpan.", "success");
     } catch (err) {
-      setCategoryRules(prevSnapshot);
+      setCategoryRules((prev) => {
+        const filtered = prev.filter(
+          (r) => !(String(r.keyword).toLowerCase() === kw && Number(r.tx_type) === tp)
+        );
+        return prevRule ? [...filtered, prevRule] : filtered;
+      });
       showToast(err.message, "error");
       throw err;
     }
@@ -1066,7 +1181,10 @@ export default function App() {
       showToast("Aturan kategori dihapus (Mode Demo).", "success");
       return;
     }
-    const prevSnapshot = categoryRules;
+    const removedRule =
+      categoryRules.find(
+        (r) => String(r.keyword).toLowerCase() === kw && Number(r.tx_type) === tp
+      ) || null;
     setCategoryRules(applyDeleteOptimistic);
     try {
       const res = await post({
@@ -1077,7 +1195,14 @@ export default function App() {
       if (res.data) setCategoryRules(res.data);
       showToast(res.message || "Aturan kategori dihapus.", "success");
     } catch (err) {
-      setCategoryRules(prevSnapshot);
+      if (removedRule) {
+        setCategoryRules((prev) => {
+          const exists = prev.some(
+            (r) => String(r.keyword).toLowerCase() === kw && Number(r.tx_type) === tp
+          );
+          return exists ? prev : [...prev, removedRule];
+        });
+      }
       showToast(err.message, "error");
       throw err;
     }
@@ -1093,13 +1218,20 @@ export default function App() {
       showToast(`#${txId} dihapus (Mode Demo).`, "success");
       return;
     }
-    const prevSnapshot = transactions;
-    setTransactions((prev) => prev.filter((t) => Number(t._id) !== Number(txId)));
+    const idNum = Number(txId);
+    const removedRow = transactions.find((t) => Number(t._id) === idNum) || null;
+    setTransactions((prev) => prev.filter((t) => Number(t._id) !== idNum));
     try {
       await post({ action: "deleteTransaction", _id: txId });
       showToast(`#${txId} dihapus.`, "success");
     } catch (err) {
-      setTransactions(prevSnapshot);
+      if (removedRow) {
+        setTransactions((prev) =>
+          prev.some((t) => Number(t._id) === idNum)
+            ? prev
+            : [removedRow, ...prev].sort((a, b) => b.date - a.date || b._id - a._id)
+        );
+      }
       showToast(err.message, "error");
       throw err;
     }
@@ -1107,26 +1239,53 @@ export default function App() {
 
   async function handleBatchDeleteTransactions(ids) {
     if (!Array.isArray(ids) || !ids.length) return;
-    const optimisticSet = new Set(ids.map((x) => Number(x)));
+    const safeIds = demoMode
+      ? ids.map((x) => Number(x))
+      : ids.map((x) => Number(x)).filter((x) => Number.isFinite(x) && x > 0);
+    if (!demoMode && safeIds.length !== ids.length) {
+      showToast(
+        "Sebagian transaksi baru masih disinkronkan ke Sheet dan tidak dapat dihapus dulu.",
+        "info"
+      );
+    }
+    if (!safeIds.length) return;
+    const optimisticSet = new Set(safeIds);
     if (demoMode) {
       setTransactions((prev) => prev.filter((t) => !optimisticSet.has(Number(t._id))));
-      showToast(`${ids.length} transaksi dihapus (Mode Demo).`, "success");
+      showToast(`${safeIds.length} transaksi dihapus (Mode Demo).`, "success");
       return;
     }
-    const prevSnapshot = transactions;
+    const removedRows = transactions.filter((t) => optimisticSet.has(Number(t._id)));
     setTransactions((prev) => prev.filter((t) => !optimisticSet.has(Number(t._id))));
     try {
       const res = await post({
         action: "batchDeleteTransactions",
-        ids
+        ids: safeIds
       });
-      if (Array.isArray(res?.deletedIds) && res.deletedIds.length !== ids.length) {
+      if (Array.isArray(res?.deletedIds) && res.deletedIds.length !== safeIds.length) {
         const serverDelSet = new Set(res.deletedIds.map((x) => Number(x)));
-        setTransactions(prevSnapshot.filter((t) => !serverDelSet.has(Number(t._id))));
+        const restoreRows = removedRows.filter((t) => !serverDelSet.has(Number(t._id)));
+        if (restoreRows.length) {
+          setTransactions((prev) => {
+            const existing = new Set(prev.map((t) => Number(t._id)));
+            const toAdd = restoreRows.filter((t) => !existing.has(Number(t._id)));
+            return toAdd.length
+              ? [...toAdd, ...prev].sort((a, b) => b.date - a.date || b._id - a._id)
+              : prev;
+          });
+        }
       }
-      showToast(res.message || `${ids.length} transaksi dihapus.`, "success");
+      showToast(res.message || `${safeIds.length} transaksi dihapus.`, "success");
     } catch (err) {
-      setTransactions(prevSnapshot);
+      if (removedRows.length) {
+        setTransactions((prev) => {
+          const existing = new Set(prev.map((t) => Number(t._id)));
+          const toAdd = removedRows.filter((t) => !existing.has(Number(t._id)));
+          return toAdd.length
+            ? [...toAdd, ...prev].sort((a, b) => b.date - a.date || b._id - a._id)
+            : prev;
+        });
+      }
       showToast(err.message, "error");
       throw err;
     }
@@ -1134,9 +1293,56 @@ export default function App() {
 
 
   async function handleAddTransactions(items, options = {}) {
+    const list = Array.isArray(items) ? items : [];
+    const applyWalletWithRollback = (txItems) => {
+      if (!options?.syncWallet || !txItems.length) return null;
+      const walletDelta = applyWalletDeltaFromTransactions(manualWalletAccounts, txItems);
+      if (!walletDelta.changed) return null;
+      const deltaByAccId = new Map();
+      walletDelta.accounts.forEach((nextAcc) => {
+        const prevAcc = manualWalletAccounts.find((a) => a.id === nextAcc.id);
+        if (prevAcc && Number(prevAcc.balance) !== Number(nextAcc.balance)) {
+          deltaByAccId.set(nextAcc.id, {
+            diff: Number(nextAcc.balance) - Number(prevAcc.balance),
+            prevUpdatedAt: prevAcc.updatedAt || ""
+          });
+        }
+      });
+      if (!demoMode) {
+        saveManualWalletAccounts(accountSettings, walletDelta.accounts, {
+          accountKey: creds.apiUrl,
+          demoMode
+        });
+      }
+      setManualWalletAccounts(walletDelta.accounts);
+      return {
+        touchedNames: walletDelta.touchedNames,
+        rollback: () => {
+          setManualWalletAccounts((prev) => {
+            const reverted = prev.map((acc) => {
+              const entry = deltaByAccId.get(acc.id);
+              if (!entry) return acc;
+              return {
+                ...acc,
+                balance: Math.round((Number(acc.balance) || 0) - entry.diff),
+                updatedAt: entry.prevUpdatedAt
+              };
+            });
+            if (!demoMode) {
+              saveManualWalletAccounts(accountSettings, reverted, {
+                accountKey: creds.apiUrl,
+                demoMode
+              });
+            }
+            return reverted;
+          });
+        }
+      };
+    };
+
     if (demoMode) {
       const maxId = transactions.reduce((m, t) => Math.max(m, Number(t._id) || 0), 1000);
-      const added = (items || []).map((it, idx) => ({
+      const added = list.map((it, idx) => ({
         ...it,
         _id: maxId + idx + 1,
         type: Number(it.type) || 0,
@@ -1146,11 +1352,12 @@ export default function App() {
         desc: String(it.desc || "")
       }));
       setTransactions((prev) => [...added, ...prev].sort((a, b) => b.date - a.date || b._id - a._id));
-      showToast(`${added.length} transaksi ditambahkan (Mode Demo).`, "success");
+      const wRes = applyWalletWithRollback(added);
+      const wNote = wRes?.touchedNames?.length ? ` · Saldo ${wRes.touchedNames.join(", ")} disesuaikan` : "";
+      showToast(`${added.length} transaksi ditambahkan${wNote} (Mode Demo).`, "success");
       return;
     }
 
-    const list = Array.isArray(items) ? items : [];
     if (!list.length) return;
 
     const baseTempId = Date.now() * 100;
@@ -1178,8 +1385,12 @@ export default function App() {
     setTransactions((prev) =>
       [...optimisticItems, ...prev].sort((a, b) => b.date - a.date || b._id - a._id)
     );
+    const walletApplied = applyWalletWithRollback(list);
     if (options?.background) {
-      showToast("Tersimpan.", "success");
+      const wNote = walletApplied?.touchedNames?.length
+        ? ` · Saldo ${walletApplied.touchedNames.join(", ")} disesuaikan.`
+        : "";
+      showToast(`Tersimpan.${wNote}`, "success");
     }
 
     const syncPromise = (async () => {
@@ -1207,9 +1418,14 @@ export default function App() {
           const insertedCount = Number(res?.inserted);
           if (!Number.isNaN(insertedCount) && insertedCount === 0) {
             setTransactions((prev) => prev.filter((t) => !tempIdSet.has(Number(t._id))));
+            walletApplied?.rollback();
           } else {
-            // Reconcile server-assigned _id silently without blocking UI
-            loadAllData(false, null, false, true);
+            // Reconcile server-assigned _id silently without wiping other in-flight optimistic rows
+            loadAllData(false, null, false, true).then((syncedOk) => {
+              if (syncedOk) {
+                setTransactions((prev) => prev.filter((t) => !tempIdSet.has(Number(t._id))));
+              }
+            });
           }
         }
         if (!options?.background) {
@@ -1217,6 +1433,8 @@ export default function App() {
         }
       } catch (err) {
         setTransactions((prev) => prev.filter((t) => !tempIdSet.has(Number(t._id))));
+        walletApplied?.rollback();
+        if (typeof options?.onError === "function") options.onError(err);
         showToast(err.message || "Gagal menyimpan transaksi.", "error");
         if (!options?.background) throw err;
       }
@@ -1326,14 +1544,15 @@ export default function App() {
       showToast(`${cleanItems.length} memori/aturan disimpan (Demo).`, "success");
       return;
     }
+    const reqSeq = ++aiMemorySeqRef.current;
     const prevSnapshot = aiMemory;
     setAiMemory(applyOptimistic);
     try {
       const res = await post({ action: "saveAiMemory", items: cleanItems });
-      if (Array.isArray(res.data)) setAiMemory(res.data);
+      if (reqSeq === aiMemorySeqRef.current && Array.isArray(res.data)) setAiMemory(res.data);
       showToast(res.message || "Memori pribadi tersimpan.", "success");
     } catch (err) {
-      setAiMemory(prevSnapshot);
+      if (reqSeq === aiMemorySeqRef.current) setAiMemory(prevSnapshot);
       showToast(err.message, "error");
       throw err;
     }
@@ -1350,14 +1569,21 @@ export default function App() {
       showToast("Memori dihapus (Demo).", "info");
       return;
     }
-    const prevSnapshot = aiMemory;
+    const reqSeq = ++aiMemorySeqRef.current;
+    const removedMemories = aiMemory.filter((m) => delSet.has(m.id));
     setAiMemory((prev) => prev.filter((m) => !delSet.has(m.id)));
     try {
       const res = await post({ action: "deleteAiMemory", ids });
-      if (Array.isArray(res.data)) setAiMemory(res.data);
+      if (reqSeq === aiMemorySeqRef.current && Array.isArray(res.data)) setAiMemory(res.data);
       showToast(res.message || "Memori diarsipkan.", "success");
     } catch (err) {
-      setAiMemory(prevSnapshot);
+      if (removedMemories.length) {
+        setAiMemory((prev) => {
+          const existingIds = new Set(prev.map((m) => m.id));
+          const toRestore = removedMemories.filter((m) => !existingIds.has(m.id));
+          return toRestore.length ? [...prev, ...toRestore] : prev;
+        });
+      }
       showToast(err.message, "error");
       throw err;
     }
@@ -1374,14 +1600,20 @@ export default function App() {
       showToast(`Batas data valid belanja diset mulai ${clean} (Demo).`, "success");
       return;
     }
-    const prevSnapshot = accountSettings;
+    const reqSeq = ++validFromSeqRef.current;
+    const prevValidFrom = accountSettings?.analytics_valid_from;
     setAccountSettings((prev) => ({ ...(prev || {}), analytics_valid_from: clean }));
     try {
       const res = await post({ action: "saveSettings", analytics_valid_from: clean });
-      if (res.data) setAccountSettings(res.data);
+      if (reqSeq === validFromSeqRef.current && res.data) setAccountSettings(res.data);
       showToast(`Batas data valid belanja tersimpan (${clean}).`, "success");
     } catch (err) {
-      setAccountSettings(prevSnapshot);
+      if (reqSeq === validFromSeqRef.current) {
+        setAccountSettings((prev) => ({
+          ...(prev || {}),
+          analytics_valid_from: prevValidFrom
+        }));
+      }
       showToast(err.message, "error");
       throw err;
     }
@@ -1409,14 +1641,7 @@ export default function App() {
           force_insert: true
         };
       });
-      await handleAddTransactions(formattedItems, { background: true });
-      const walletDelta = applyWalletDeltaFromTransactions(manualWalletAccounts, formattedItems);
-      if (walletDelta.changed) {
-        handleUpdateManualWalletAccounts(
-          walletDelta.accounts,
-          `Saldo ${walletDelta.touchedNames.join(", ")} otomatis disesuaikan.`
-        );
-      }
+      await handleAddTransactions(formattedItems, { background: true, syncWallet: true });
       return;
     }
 
@@ -1925,6 +2150,7 @@ export default function App() {
               exit={{ opacity: 0, y: -6 }}
               transition={{ duration: 0.18, ease: [0.16, 1, 0.3, 1] }}
             >
+              <Suspense fallback={<ViewFallback label="Memuat Transaksi..." />}>
               <TransactionsTab
                 demoMode={demoMode}
                 transactions={transactions}
@@ -1954,6 +2180,7 @@ export default function App() {
                 onAddTransactions={handleAddTransactions}
                 showToast={showToast}
               />
+              </Suspense>
             </motion.div>
           )}
 
@@ -1965,6 +2192,7 @@ export default function App() {
               exit={{ opacity: 0, y: -6 }}
               transition={{ duration: 0.18, ease: [0.16, 1, 0.3, 1] }}
             >
+              <Suspense fallback={<ViewFallback label="Memuat Portofolio..." />}>
               <PortfolioTab
                 demoMode={demoMode}
                 stockPortfolio={stockPortfolio}
@@ -2000,6 +2228,7 @@ export default function App() {
                 }}
                 showToast={showToast}
               />
+              </Suspense>
             </motion.div>
           )}
 
@@ -2051,6 +2280,7 @@ export default function App() {
                   </button>
                 </div>
 
+                <Suspense fallback={<ViewFallback label="Memuat IDX Trading Desk..." />}>
                 <IdxTradingDeskPanel
                   demoMode={demoMode}
                   apiPassword={demoMode ? "" : creds.password}
@@ -2074,6 +2304,7 @@ export default function App() {
                   showToast={showToast}
                   accountSettings={accountSettings}
                 />
+                </Suspense>
               </section>
             </motion.div>
           )}
@@ -2086,6 +2317,7 @@ export default function App() {
               exit={{ opacity: 0, y: -6 }}
               transition={{ duration: 0.18, ease: [0.16, 1, 0.3, 1] }}
             >
+              <Suspense fallback={<ViewFallback label="Memuat Dompet..." />}>
               <WalletTab
                 cashPosition={effectiveCashPosition}
                 liveCashState={liveCashState}
@@ -2100,6 +2332,7 @@ export default function App() {
                 onBack={() => setActiveTab("overview")}
                 isMasked={effectiveZenLocked}
               />
+              </Suspense>
             </motion.div>
           )}
 
@@ -2111,6 +2344,7 @@ export default function App() {
               exit={{ opacity: 0, y: -6 }}
               transition={{ duration: 0.16 }}
             >
+              <Suspense fallback={<ViewFallback label="Memuat Histori Aset Bersih..." />}>
               <DailyNetWorthPage
                 dailyData={dailyNetWorthData}
                 monthlyData={monthlyNetWorthData}
@@ -2127,11 +2361,13 @@ export default function App() {
                   setDailyNwWindowDays(Math.min(90, Math.max(7, Number(d) || 30)))
                 }
               />
+              </Suspense>
             </motion.div>
           )}
         </AnimatePresence>
       </main>
 
+      <Suspense fallback={null}>
       <MorningGuardModal
         open={morningGuardOpen && !effectiveZenLocked && !loginVisible}
         onClose={() => setMorningGuardOpen(false)}
@@ -2145,13 +2381,16 @@ export default function App() {
         onAnalyzeInDesk={handleAnalyzeInDeskFromGuard}
         accountSettings={accountSettings}
       />
+      </Suspense>
 
+      <Suspense fallback={null}>
       <BackupModal
         open={backupOpen}
         onClose={() => setBackupOpen(false)}
         categories={categories}
         transactions={transactions}
         cashPosition={effectiveCashPosition}
+        manualWalletAccounts={manualWalletAccounts}
         monthlyBudgets={monthlyBudgets}
         budgetConfig={budgetConfig}
         stockPortfolio={stockPortfolio}
@@ -2161,7 +2400,9 @@ export default function App() {
         selectedOverviewMonth={selectedOverviewMonth}
         showToast={showToast}
       />
+      </Suspense>
 
+      <Suspense fallback={null}>
       <AiChatWidget
         open={aiOpen}
         onSetOpen={setAiOpen}
@@ -2198,6 +2439,7 @@ export default function App() {
         }}
         onExecuteAction={handleExecuteAiAction}
       />
+      </Suspense>
 
       <Toast toast={toast} />
     </div>

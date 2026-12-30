@@ -2,6 +2,7 @@ import {
   buildWibMs,
   normalizeRowKeys,
   parseNumberLoose,
+  parseGroupedNumberInput,
   parseDateFlexibleToMs,
   formatFlexibleDateDisplay,
   toCanonicalDmy,
@@ -139,7 +140,7 @@ export function normalizeStockTransactions(rawTransactions = []) {
           if (!semanticDup.symbol && sym) semanticDup.symbol = sym;
         } else {
           seenDivSig.add(sig);
-          dividends.push({ dateStr: dateDmy, dateDisplay, ts, periodKey, symbol: sym, amount, desc });
+          dividends.push({ rawDate, dateStr: dateDmy, dateDisplay, ts, periodKey, symbol: sym, amount, desc });
         }
       }
       continue;
@@ -152,7 +153,7 @@ export function normalizeStockTransactions(rawTransactions = []) {
       const sig = `CPN-${dateDmy}-${code}-${Math.round(amount)}`;
       if (!seenDivSig.has(sig) && amount > 0) {
         seenDivSig.add(sig);
-        coupons.push({ dateStr: dateDmy, dateDisplay, ts, periodKey, symbol: code, amount, desc });
+        coupons.push({ rawDate, dateStr: dateDmy, dateDisplay, ts, periodKey, symbol: code, amount, desc });
       }
       continue;
     }
@@ -162,7 +163,7 @@ export function normalizeStockTransactions(rawTransactions = []) {
       const sig = `PEN-${dateDmy}-${Math.round(amount)}`;
       if (!seenPenSig.has(sig) && amount > 0) {
         seenPenSig.add(sig);
-        penalties.push({ dateStr: dateDmy, dateDisplay, ts, periodKey, amount, desc });
+        penalties.push({ rawDate, dateStr: dateDmy, dateDisplay, ts, periodKey, amount, desc });
       }
       continue;
     }
@@ -198,22 +199,25 @@ export function normalizeStockTransactions(rawTransactions = []) {
     const isExplicitSoa = /\bSOA\s+Ref:/i.test(desc) || /\[SOA\]/i.test(desc);
 
     const refMatch = desc.match(/(?:TC\s+|SOA\s+)?Ref:\s*(\d{5,8})/i);
-    if (refMatch) ref = refMatch[1];
+    if (refMatch) {
+      const strippedRef = refMatch[1].replace(/^0+/, "");
+      ref = strippedRef || "0";
+    }
 
     const mId = desc.match(
-      /^(Beli|Jual)\s+saham\s+([A-Z]{4})\s*[—\-–]\s*([\d,]+)\s*lembar\s*@\s*Rp\.?\s*([\d,.]+)/i
+      /^(Beli|Jual)\s+saham\s+([A-Z]{4})\s*[—\-–]\s*([\d.,]+)\s*lembar\s*@\s*Rp\.?\s*([\d,.]+)/i
     );
     const mSoa = desc.match(/([BS])\s*:\s*RG\s+([A-Z]{4})\s+([\d,]+)\s*@\s*([\d,.]+)/i);
 
     if (mId) {
       side = mId[1].toLowerCase() === "beli" ? "BUY" : "SELL";
       symbol = mId[2].toUpperCase();
-      qty = Math.round(parseNumberLoose(mId[3]));
+      qty = Math.round(parseGroupedNumberInput(mId[3]) || 0);
       price = parseNumberLoose(mId[4]);
     } else if (mSoa) {
       side = mSoa[1].toUpperCase() === "B" ? "BUY" : "SELL";
       symbol = mSoa[2].toUpperCase();
-      qty = Math.round(parseNumberLoose(mSoa[3]));
+      qty = Math.round(parseGroupedNumberInput(mSoa[3]) || 0);
       price = parseNumberLoose(mSoa[4]);
     } else if (/^(Beli|BUY|Jual|SELL)$/i.test(cat)) {
       side = /^(Beli|BUY)$/i.test(cat) ? "BUY" : "SELL";
@@ -232,6 +236,7 @@ export function normalizeStockTransactions(rawTransactions = []) {
     const sourceType = isExplicitTc ? "TC" : isExplicitSoa ? "SOA" : ref ? "TC" : "SOA";
 
     tradeCandidates.push({
+      rawDate,
       dateStr: dateDmy,
       dateDisplay,
       ts,
@@ -367,12 +372,17 @@ export function computeMonthlyXirrSeries({
   stockPortfolio = [],
   mutualFunds = [],
   stockbitCashflow = [],
-  normalizedEvents = null
+  normalizedEvents = null,
+  cashPosition = null
 }) {
   if (!periods.length) return { labels: [], values: [], latestXirr: null };
+  const latestCashRdn = Math.max(0, Math.round(Number(cashPosition?.cash_rdn) || 0));
+  const xirrSubKey = `${periods.map((p) => p.key).join(",")}::${latestCashRdn}`;
   const xirrCacheKeys = [stockPortfolio, mutualFunds, stockbitCashflow, normalizedEvents];
-  const cachedXirr = getNestedWeakCache(XIRR_SERIES_CACHE, xirrCacheKeys);
-  if (cachedXirr) return cachedXirr;
+  const cachedXirrMap = getNestedWeakCache(XIRR_SERIES_CACHE, xirrCacheKeys);
+  if (cachedXirrMap && cachedXirrMap.has(xirrSubKey)) {
+    return cachedXirrMap.get(xirrSubKey);
+  }
 
   // Parse explicit RDN cashflows from STOCKBIT_CASHFLOW
   const explicitCfs = (stockbitCashflow || [])
@@ -401,14 +411,22 @@ export function computeMonthlyXirrSeries({
   );
   const divs = normalizedEvents?.dividends || [];
   const cpns = normalizedEvents?.coupons || [];
+  const pens = normalizedEvents?.penalties || [];
+
+  // Reinvested realized P&L increases cost basis without fresh external capital; compute per-period realized P&L
+  const realizedByPeriod =
+    normalizedEvents && Array.isArray(normalizedEvents.trades) && normalizedEvents.trades.length > 0
+      ? buildBehavioralAndAttributionAudit({ stockPortfolio, mutualFunds, normalizedEvents })?.realizedByPeriod || {}
+      : {};
 
   const labels = [];
   const values = [];
   const impliedCfsSoFar = [];
   let prevStockBondModal = 0;
   let prevMfModal = 0;
+  let prevCashRdn = 0;
 
-  periods.forEach((p) => {
+  periods.forEach((p, idx) => {
     const summary = computePeriodPortfolioSummary(stockPortfolio, p.key, mutualFunds);
     const [yr, mo] = p.key.split("-").map((n) => parseInt(n, 10));
     const lastDay = yr && mo ? new Date(Date.UTC(yr, mo, 0)).getUTCDate() : 1;
@@ -420,36 +438,54 @@ export function computeMonthlyXirrSeries({
 
     const curStockBondModal = (summary.stockModal || 0) + (summary.bondModal || 0);
     const curMfModal = summary.mfModal || 0;
+    const periodCashRdn = idx === periods.length - 1 ? latestCashRdn : 0;
+    const deltaCashRdn = periodCashRdn - prevCashRdn;
 
-    // Explicit RDN cashflows only track Stockbit RDN capital; always track Bibit MF modal delta separately
+    const realizedInPeriod = Number(realizedByPeriod[p.key] || 0);
+    const pensInPeriod = pens
+      .filter((x) => x.periodKey === p.key)
+      .reduce((a, b) => a + (Number(b.amount) || 0), 0);
+    const passiveItemsInPeriod = [
+      ...divs.filter((d) => d.periodKey === p.key),
+      ...cpns.filter((c) => c.periodKey === p.key)
+    ];
+    const passiveInPeriod = passiveItemsInPeriod.reduce((a, b) => a + (Number(b.amount) || 0), 0);
+    const hasExplicitPassive = explicitPassivePeriods.has(p.key);
+
+    // Explicit RDN cashflows only track Stockbit RDN capital; subtract internal realized P&L (and non-explicit passive income)
+    // so reinvested profits/dividends are never miscounted as fresh capital contributions.
     if (!explicitCapitalPeriods.has(p.key)) {
       const deltaSb = curStockBondModal - prevStockBondModal;
-      if (Math.abs(deltaSb) > 100) {
-        impliedCfsSoFar.push({ day: monthMidMs / 86400000, amount: -deltaSb });
+      const netExternalSb =
+        deltaSb +
+        deltaCashRdn -
+        realizedInPeriod -
+        (hasExplicitPassive ? 0 : passiveInPeriod) +
+        pensInPeriod;
+      if (Math.abs(netExternalSb) > 100) {
+        impliedCfsSoFar.push({ day: monthMidMs / 86400000, amount: -netExternalSb });
       }
+    } else if (!hasExplicitPassive) {
+      // Explicit capital periods still need non-explicit dividends/coupons recorded as returns
+      passiveItemsInPeriod
+        .filter((item) => item.ts > 0)
+        .forEach((item) => impliedCfsSoFar.push({ day: item.ts / 86400000, amount: item.amount }));
     }
+
     const deltaMf = curMfModal - prevMfModal;
     if (Math.abs(deltaMf) > 100) {
       impliedCfsSoFar.push({ day: monthMidMs / 86400000, amount: -deltaMf });
     }
-    // Include dividends & coupons in this period as positive cash returned if not already in STOCKBIT_CASHFLOW
-    if (!explicitPassivePeriods.has(p.key)) {
-      divs
-        .filter((d) => d.periodKey === p.key && d.ts > 0)
-        .forEach((d) => impliedCfsSoFar.push({ day: d.ts / 86400000, amount: d.amount }));
-      cpns
-        .filter((c) => c.periodKey === p.key && c.ts > 0)
-        .forEach((c) => impliedCfsSoFar.push({ day: c.ts / 86400000, amount: c.amount }));
-    }
     prevStockBondModal = curStockBondModal;
     prevMfModal = curMfModal;
+    prevCashRdn = periodCashRdn;
 
     const cfsUpToPeriod = [
       ...explicitCfs.filter((c) => c.day <= endDay),
       ...impliedCfsSoFar.filter((c) => c.day <= endDay)
     ];
 
-    const terminalVal = summary.totalAset;
+    const terminalVal = summary.totalAset + periodCashRdn;
     let xirrVal = null;
     if (terminalVal > 0 && cfsUpToPeriod.length > 0) {
       xirrVal = solveXirrPct([...cfsUpToPeriod, { day: endDay, amount: terminalVal }]);
@@ -467,7 +503,9 @@ export function computeMonthlyXirrSeries({
   const latestXirr = nonNull.length ? nonNull[nonNull.length - 1] : null;
 
   const result = { labels, values, latestXirr };
-  setNestedWeakCache(XIRR_SERIES_CACHE, xirrCacheKeys, result);
+  const bucketMap = cachedXirrMap || new Map();
+  bucketMap.set(xirrSubKey, result);
+  setNestedWeakCache(XIRR_SERIES_CACHE, xirrCacheKeys, bucketMap);
   return result;
 }
 
@@ -803,7 +841,7 @@ export function buildBehavioralAndAttributionAudit({
   // Chronological Running Moving Average Cost per symbol (falls back to snapshot avg if shares pre-date history)
   const costStateBySym = {};
   const orderedTrades = [...trades].sort(
-    (x, y) => (x.ts - y.ts) || (x.side === "BUY" ? -1 : 1)
+    (x, y) => (x.ts - y.ts) || (x.side === y.side ? 0 : x.side === "BUY" ? -1 : 1)
   );
 
   orderedTrades.forEach((tr) => {
@@ -1047,7 +1085,7 @@ export function buildBehavioralAndAttributionAudit({
       );
       const recent60Count = t2PenaltyTxs.filter((t) => t.ts > 0 && refNowMs - t.ts <= 60 * 86400000).length;
       const recent90Count = t2PenaltyTxs.filter((t) => t.ts > 0 && refNowMs - t.ts <= 90 * 86400000).length;
-      const isMaterial = t2TotalRp >= 50_000 || recent90Count >= 2;
+      const isMaterial = Math.abs(t2TotalRp) >= 50_000 || recent90Count >= 2;
       const isRecent = recent60Count > 0;
       let t2Sev = "OK";
       let t2Badge = "TERKENDALI";
@@ -1145,8 +1183,8 @@ function getTxMonthKeyWib(epochMs) {
 function addMonthsToYm(ym, delta) {
   const [y, m] = String(ym || "").split("-").map((n) => parseInt(n, 10));
   if (!y || !m) return "";
-  const d = new Date(y, m - 1 + delta, 1);
-  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}`;
+  const d = new Date(Date.UTC(y, m - 1 + delta, 1));
+  return `${d.getUTCFullYear()}-${String(d.getUTCMonth() + 1).padStart(2, "0")}`;
 }
 
 function formatShortYmId(ym) {
@@ -1233,6 +1271,7 @@ export function computeNetWealthHistorySeries({
         flowByYm[ym].investIn += amt;
       }
     } else {
+      if (cid === 46) return;
       flowByYm[ym].expense += amt;
       if (cid === 42 || isDepositRdnTx(tx, accountSettings)) {
         flowByYm[ym].investOut += amt;
@@ -1377,10 +1416,11 @@ export function computeNetWealthProjection({
   const annualRate = Math.max(-50, Math.min(60, Number(annualReturnPct) || 0)) / 100;
   const monthlyRate = Math.pow(1 + annualRate, 1 / 12) - 1;
 
+  const wibNow = new Date(Date.now() + 7 * 3600 * 1000);
   const baseYm =
     /^20\d{2}-\d{2}$/.test(latestPeriodKey)
       ? latestPeriodKey
-      : `${new Date().getFullYear()}-${String(new Date().getMonth() + 1).padStart(2, "0")}`;
+      : `${wibNow.getUTCFullYear()}-${String(wibNow.getUTCMonth() + 1).padStart(2, "0")}`;
 
   if (target <= startVal && target > 0) {
     return {
@@ -1432,8 +1472,8 @@ export function computeDividendCalendarSummary({ normalizedEvents = null, latest
   const cpns = normalizedEvents?.coupons || [];
   const allPassive = [...divs, ...cpns];
 
-  const now = new Date();
-  const curYm = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}`;
+  const wibNow = new Date(Date.now() + 7 * 3600 * 1000);
+  const curYm = `${wibNow.getUTCFullYear()}-${String(wibNow.getUTCMonth() + 1).padStart(2, "0")}`;
   const months12 = [];
   for (let offset = -11; offset <= 0; offset++) {
     const ym = addMonthsToYm(curYm, offset);

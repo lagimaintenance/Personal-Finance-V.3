@@ -33,6 +33,13 @@ export function normalizeDateToWibYmd(rawVal) {
   }
   const s = String(rawVal || "").trim();
   if (!s) return "";
+  if (/^\d{12,14}$/.test(s)) {
+    return toWibYmdFromMs(Number(s));
+  }
+  if (/^\d{4}[-/]\d{1,2}[-/]\d{1,2}[T\s].*(?:[zZ]|[+-]\d{2}:?\d{2})$/.test(s)) {
+    const parsedIso = Date.parse(s);
+    if (Number.isFinite(parsedIso)) return toWibYmdFromMs(parsedIso);
+  }
   const iso = s.match(/^(\d{4})[-/](\d{1,2})[-/](\d{1,2})/);
   if (iso) {
     return `${iso[1]}-${iso[2].padStart(2, "0")}-${iso[3].padStart(2, "0")}`;
@@ -67,13 +74,15 @@ function createEmptyDayActivity() {
     extIncome: 0,
     investIn: 0,
     consumptionSpend: 0,
-    bibitBcaBuy: 0,
     dividends: 0,
     coupons: 0,
     penalties: 0,
     stockBuyNet: 0,
     stockSellNet: 0,
+    ipoBuy: 0,
+    ipoRefund: 0,
     mfBuyBcaTx: 0,
+    mfBuyRdnTx: 0,
     mfBuyNonRdnSt: 0,
     mfBuyRdnSt: 0,
     mfSellSt: 0,
@@ -184,6 +193,7 @@ export function computeDailyNetWorthSeries({
     ensureAct(ymd).penalties += Math.round(Number(p.amount) || 0);
   });
 
+  const seenOtherSt = new Set();
   (stockTransactions || []).forEach((st) => {
     const ymd = normalizeDateToWibYmd(st.date_str);
     if (!ymd || ymd < cutoffYmd || ymd > resolvedTodayYmd) return;
@@ -191,20 +201,39 @@ export function computeDailyNetWorthSeries({
     const desc = String(st.description || "").trim();
     const amt = Math.round(parseNumberLoose(st.amount) || 0);
     if (amt <= 0) return;
-    const act = ensureAct(ymd);
 
-    if (/^Beli\s+Obligasi$/i.test(cat)) {
+    const isBondBuy = /^Beli\s+Obligasi$/i.test(cat);
+    const isBondSell = /^(Jual\s+Obligasi|Redeem\s+Obligasi)$/i.test(cat);
+    const isIpoBuy = /^Beli\s+IPO$/i.test(cat);
+    const isIpoRefund = /^Refund\s+IPO$/i.test(cat);
+    const isMfBuy = /^Beli\s+Reksa\s+Dana$/i.test(cat);
+    const isMfSell = /^Jual\s+Reksa\s+Dana$/i.test(cat);
+    if (!isBondBuy && !isBondSell && !isIpoBuy && !isIpoRefund && !isMfBuy && !isMfSell) return;
+
+    const refM = desc.match(/(?:TC\s+|SOA\s+)?Ref:\s*([A-Za-z0-9_-]+)/i);
+    const normRef = refM ? refM[1].toUpperCase().replace(/^0+/, "") || "0" : "";
+    const sig = normRef
+      ? `${cat.toLowerCase()}|${ymd}|${normRef}`
+      : `${cat.toLowerCase()}|${ymd}|${amt}|${desc.toLowerCase().slice(0, 24)}`;
+    if (seenOtherSt.has(sig)) return;
+    seenOtherSt.add(sig);
+
+    const act = ensureAct(ymd);
+    if (isBondBuy) {
       act.bondDelta += amt;
-    } else if (/^(Jual\s+Obligasi|Redeem\s+Obligasi)$/i.test(cat)) {
+    } else if (isBondSell) {
       act.bondDelta -= amt;
-    } else if (/^Beli\s+Reksa\s+Dana$/i.test(cat)) {
+    } else if (isIpoBuy) {
+      act.ipoBuy += amt;
+    } else if (isIpoRefund) {
+      act.ipoRefund += amt;
+    } else if (isMfBuy) {
       if (/\bvia\s+rdn\b/i.test(desc)) {
         act.mfBuyRdnSt += amt;
-        act.bibitBcaBuy += amt;
       } else {
         act.mfBuyNonRdnSt += amt;
       }
-    } else if (/^Jual\s+Reksa\s+Dana$/i.test(cat)) {
+    } else if (isMfSell) {
       act.mfSellSt += amt;
     }
   });
@@ -227,10 +256,13 @@ export function computeDailyNetWorthSeries({
       }
       act.txCount += 1;
     } else {
-      if (isDepositRdnTx(tx, accountSettings)) return;
+      if (isDepositRdnTx(tx, accountSettings) || cid === 46) return;
       if (cid === 42) {
-        act.bibitBcaBuy += amt;
-        act.mfBuyBcaTx += amt;
+        if (/\bvia\s+rdn\b/i.test(String(tx.desc || ""))) {
+          act.mfBuyRdnTx += amt;
+        } else {
+          act.mfBuyBcaTx += amt;
+        }
       } else {
         act.consumptionSpend += amt;
       }
@@ -310,24 +342,28 @@ export function computeDailyNetWorthSeries({
     }
     reverseList.push({ ...point, act });
 
-    // Exact cash change on ymd = external income + investment inflows - consumption + passive - stock/bond/MF cash outflows
+    // Exact cash change on ymd = external income + investment inflows - consumption + passive - stock/IPO/bond/MF cash outflows
+    const mfBuyRdnDedup = Math.max(act.mfBuyRdnTx, act.mfBuyRdnSt);
+    const bibitCashBuy = act.mfBuyBcaTx + mfBuyRdnDedup;
     const exactCashDelta =
       act.extIncome +
       act.investIn -
       act.consumptionSpend -
-      act.bibitBcaBuy +
+      bibitCashBuy +
       act.dividends +
       act.coupons -
       act.penalties -
       act.stockBuyNet +
       act.stockSellNet -
+      act.ipoBuy +
+      act.ipoRefund -
       act.bondDelta;
 
     const mfNetDelta =
-      Math.max(act.mfBuyBcaTx, act.mfBuyNonRdnSt) + act.mfBuyRdnSt - act.mfSellSt;
+      Math.max(act.mfBuyBcaTx, act.mfBuyNonRdnSt) + mfBuyRdnDedup - act.mfSellSt;
 
     fbCash = Math.round(fbCash - exactCashDelta);
-    fbStock = Math.max(0, Math.round(fbStock - (act.stockBuyNet - act.stockSellNet)));
+    fbStock = Math.max(0, Math.round(fbStock - (act.stockBuyNet - act.stockSellNet + act.ipoBuy - act.ipoRefund)));
     fbMf = Math.max(0, Math.round(fbMf - mfNetDelta));
     fbBond = Math.max(0, Math.round(fbBond - act.bondDelta));
   }
@@ -371,7 +407,7 @@ export function computeDailyNetWorthSeries({
       stockMarketDelta,
       passiveDelta: act.dividends + act.coupons - act.penalties,
       incomeDelta: act.extIncome,
-      spendDelta: -act.consumptionSpend,
+      spendDelta: act.consumptionSpend > 0 ? -act.consumptionSpend : 0,
       driverText,
       source: cur.source,
       hasActivity

@@ -10,6 +10,7 @@ import {
   computePeriodPortfolioSummary
 } from "./formatters.js";
 import { computeBudgetAndBurnRate, getPreviousMonthKey } from "./budgetAnalytics.js";
+import { isInternalRdnWithdrawTx, isRdnOnlyTx } from "./liveCashEngine.js";
 import {
   normalizeStockTransactions,
   computeMonthlyXirrSeries,
@@ -30,13 +31,15 @@ export function buildMonthlyRecapData({
   stockPortfolio = [],
   stockTransactions = [],
   stockbitCashflow = [],
-  mutualFunds = []
+  mutualFunds = [],
+  accountSettings = null
 }) {
   const budgetStats = computeBudgetAndBurnRate({
     transactions,
     categories,
     budgets,
     budgetConfig,
+    accountSettings,
     selectedMonth: monthKey
   });
   const ym = budgetStats.focusMonth;
@@ -54,11 +57,14 @@ export function buildMonthlyRecapData({
   const allCatMap = {};
 
   monthTxs.forEach((tx) => {
+    if (isRdnOnlyTx(tx)) return;
+    const amt = Number(tx.amount) || 0;
+    const cid = Number(tx.id_category);
     if (Number(tx.type) === 1) {
-      income += Number(tx.amount) || 0;
+      if (isInternalRdnWithdrawTx(tx, accountSettings) || cid === 1 || cid === 6) return;
+      income += amt;
     } else {
-      const amt = Number(tx.amount) || 0;
-      const cid = Number(tx.id_category);
+      if (cid === 46) return;
       expense += amt;
       const name = getCategoryName(categories, cid);
       if (!allCatMap[name]) allCatMap[name] = { total: 0, count: 0 };
@@ -77,7 +83,7 @@ export function buildMonthlyRecapData({
   });
 
   const prevKonsumsi = prevTxs
-    .filter((t) => Number(t.type) === 0 && Number(t.id_category) !== 42)
+    .filter((t) => !isRdnOnlyTx(t) && Number(t.type) === 0 && Number(t.id_category) !== 42 && Number(t.id_category) !== 46)
     .reduce((a, b) => a + (Number(b.amount) || 0), 0);
 
   const netCashflow = income - expense;
@@ -157,7 +163,8 @@ export function buildMonthlyRecapData({
       stockPortfolio,
       mutualFunds,
       stockbitCashflow,
-      normalizedEvents: normEvents
+      normalizedEvents: normEvents,
+      cashPosition
     });
     latestXirr = xirr.latestXirr;
   }
@@ -277,6 +284,7 @@ export function buildMonthlyRecapData({
     ym,
     periodLabel,
     generatedAt: new Date().toLocaleDateString("en-GB", {
+      timeZone: "Asia/Jakarta",
       day: "2-digit",
       month: "short",
       year: "numeric"
