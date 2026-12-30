@@ -704,9 +704,10 @@ export default function AiChatWidget({
   }
 
   function handleSelectEngine(nextEngine) {
+    if (demoMode) return;
     setEngine(nextEngine);
     localStorage.setItem(STORAGE_KEYS.AI_PROVIDER, nextEngine);
-    if (!demoMode && !isEngineReady(nextEngine)) {
+    if (!isEngineReady(nextEngine)) {
       setCfgTab(nextEngine === "council" ? "deepseek" : nextEngine);
       setSettingsOpen(true);
     }
@@ -810,6 +811,21 @@ export default function AiChatWidget({
   async function sendText(promptText) {
     const trimmed = String(promptText || "").trim();
     if (!trimmed || loading) return;
+    if (demoMode) {
+      setMessages((prev) => [
+        ...prev,
+        {
+          id: `demo-lock-${Date.now()}`,
+          role: "ai",
+          provider: "system",
+          engineTag: "Mode Demo · 0 Token",
+          text: "Mode Demo — AI dimatikan (0 token). Hubungkan akun Google Sheets pribadi untuk mengaktifkan AI live.",
+          action: null,
+          actionStatus: null
+        }
+      ]);
+      return;
+    }
 
     const activeProvider = engine === "meta" ? "zai" : engine;
 
@@ -939,7 +955,7 @@ export default function AiChatWidget({
     (aiConfig?.zaiConfigured ? 1 : 0);
 
   const activeSubtitle = demoMode
-    ? "Mode Demo · Simulasi 0 API"
+    ? "Mode Demo — AI dimatikan (0 token)"
     : engine === "council"
       ? `Panel Debat (${configuredCount}/4 AI aktif)`
       : engine === "deepseek"
@@ -1039,8 +1055,9 @@ export default function AiChatWidget({
               <button
                 type="button"
                 className={`ai-eng-btn ${engine === "deepseek" ? "active" : ""}`}
+                disabled={demoMode}
                 onClick={() => handleSelectEngine("deepseek")}
-                title={`Pakai DeepSeek (${aiConfig?.deepseekModel || "deepseek-chat"})`}
+                title={demoMode ? "AI dimatikan di Mode Demo (0 token)" : `Pakai DeepSeek (${aiConfig?.deepseekModel || "deepseek-chat"})`}
               >
                 <AdvisorAvatar id="deepseek" size={18} className="ai-eng-avatar" />
                 DeepSeek
@@ -1048,8 +1065,9 @@ export default function AiChatWidget({
               <button
                 type="button"
                 className={`ai-eng-btn ${engine === "nvidia" ? "active" : ""}`}
+                disabled={demoMode}
                 onClick={() => handleSelectEngine("nvidia")}
-                title={`Pakai NVIDIA (${aiConfig?.nvidiaModel || "nemotron"})`}
+                title={demoMode ? "AI dimatikan di Mode Demo (0 token)" : `Pakai NVIDIA (${aiConfig?.nvidiaModel || "nemotron"})`}
               >
                 <AdvisorAvatar id="nvidia" size={18} className="ai-eng-avatar" />
                 NVIDIA
@@ -1057,8 +1075,9 @@ export default function AiChatWidget({
               <button
                 type="button"
                 className={`ai-eng-btn ${engine === "gemini" ? "active" : ""}`}
+                disabled={demoMode}
                 onClick={() => handleSelectEngine("gemini")}
-                title={`Pakai Gemini (${aiConfig?.geminiModel || "gemini-helium"})`}
+                title={demoMode ? "AI dimatikan di Mode Demo (0 token)" : `Pakai Gemini (${aiConfig?.geminiModel || "gemini-helium"})`}
               >
                 <AdvisorAvatar id="gemini" size={18} className="ai-eng-avatar" />
                 Gemini
@@ -1066,8 +1085,9 @@ export default function AiChatWidget({
               <button
                 type="button"
                 className={`ai-eng-btn ${engine === "zai" ? "active" : ""}`}
+                disabled={demoMode}
                 onClick={() => handleSelectEngine("zai")}
-                title={`Pakai Qwen (${aiConfig?.zaiModel || "openrouter/free"})`}
+                title={demoMode ? "AI dimatikan di Mode Demo (0 token)" : `Pakai Qwen (${aiConfig?.zaiModel || "openrouter/free"})`}
               >
                 <AdvisorAvatar id="zai" size={18} className="ai-eng-avatar" />
                 Qwen
@@ -1075,8 +1095,9 @@ export default function AiChatWidget({
               <button
                 type="button"
                 className={`ai-eng-btn ${engine === "council" ? "active" : ""}`}
+                disabled={demoMode}
                 onClick={() => handleSelectEngine("council")}
-                title="4 AI berperan sesuai kelebihannya (DeepSeek Quant, NVIDIA Risiko, Gemini Konteks, Qwen Bahasa) lalu saling crosscheck 3 ronde"
+                title={demoMode ? "AI dimatikan di Mode Demo (0 token)" : "4 AI berperan sesuai kelebihannya (DeepSeek Quant, NVIDIA Risiko, Gemini Konteks, Qwen Bahasa) lalu saling crosscheck 3 ronde"}
               >
                 <AdvisorStack ids={["deepseek", "nvidia", "gemini", "zai"]} size={16} className="ai-eng-stack" />
                 4 AI Debat
@@ -1369,13 +1390,14 @@ export default function AiChatWidget({
                 <button
                   type="button"
                   className="ed-text-link"
-                  disabled={loading}
+                  disabled={loading || demoMode}
                   onClick={() => {
+                    if (demoMode) return;
                     setMemoryOpen(false);
                     sendText("Audit pola trading & belanja ku, usulkan larangan pribadi");
                   }}
                 >
-                  Audit via AI ↗
+                  {demoMode ? "Audit AI (Nonaktif)" : "Audit via AI ↗"}
                 </button>
               </div>
 
@@ -1647,13 +1669,21 @@ export default function AiChatWidget({
             <div ref={endRef} />
           </div>
 
+          {demoMode && (
+            <div className="ai-ctx-strip" role="status">
+              <span>
+                Mode Demo — AI dimatikan (0 token). Hubungkan akun Google Sheets pribadi untuk mengaktifkan AI live.
+              </span>
+            </div>
+          )}
+
           <div className="ai-quick-chips">
             {QUICK_PROMPTS.map((q) => (
               <button
                 key={q}
                 type="button"
                 className="ai-chip"
-                disabled={loading}
+                disabled={loading || demoMode}
                 onClick={() => sendText(q)}
               >
                 {q}
@@ -1665,12 +1695,16 @@ export default function AiChatWidget({
             <input
               value={input}
               onChange={(e) => setInput(e.target.value)}
-              placeholder="Tulis perintah atau pertanyaan..."
-              disabled={loading}
+              placeholder={
+                demoMode
+                  ? "Mode Demo — AI dimatikan (0 token)"
+                  : "Tulis perintah atau pertanyaan..."
+              }
+              disabled={loading || demoMode}
             />
             <button
               type="submit"
-              disabled={loading || !input.trim()}
+              disabled={loading || demoMode || !input.trim()}
               className="btn btn-primary btn-sm"
               aria-label="Kirim"
             >

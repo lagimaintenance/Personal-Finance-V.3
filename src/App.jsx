@@ -481,6 +481,7 @@ export default function App() {
     setStockbitCashflow([]);
     setNetWorthDaily([]);
     setAccountSettings(null);
+    setManualWalletAccounts(buildDefaultManualWalletAccounts());
     setContextSession(null);
     setAiMemory([]);
     setAiConfig({
@@ -2432,7 +2433,9 @@ export default function App() {
           stockTransactions,
           stockbitCashflow,
           mutualFunds,
-          accountSettings,
+          accountSettings: demoMode
+            ? { ...(accountSettings || {}), demoMode: true }
+            : accountSettings,
           aiMemory,
           personalDna,
           activeOverviewMonth: selectedOverviewMonth

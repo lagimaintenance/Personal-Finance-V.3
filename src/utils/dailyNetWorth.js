@@ -214,7 +214,7 @@ export function computeDailyNetWorthSeries({
     const normRef = refM ? refM[1].toUpperCase().replace(/^0+/, "") || "0" : "";
     const sig = normRef
       ? `${cat.toLowerCase()}|${ymd}|${normRef}`
-      : `${cat.toLowerCase()}|${ymd}|${amt}|${desc.toLowerCase().slice(0, 24)}`;
+      : `${cat.toLowerCase()}|${ymd}|${amt}|${desc.toLowerCase().replace(/\s+/g, " ").trim()}`;
     if (seenOtherSt.has(sig)) return;
     seenOtherSt.add(sig);
 

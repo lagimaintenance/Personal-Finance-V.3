@@ -146,10 +146,12 @@ export function normalizeStockTransactions(rawTransactions = []) {
       continue;
     }
 
-    // 2. Bond Interest / Coupon
+    // 2. Bond Interest / Coupon (only match bond code fallback when row is actually a coupon/interest row)
     const mCpn = desc.match(/Bond\s+Interest\s+([A-Z0-9]+)/i);
-    if (mCpn || /kupon/i.test(cat)) {
-      const code = mCpn ? mCpn[1].toUpperCase() : "BOND";
+    const isCouponRow = Boolean(mCpn) || /kupon/i.test(cat);
+    if (isCouponRow) {
+      const mCode = mCpn || desc.match(/\b((?:FR|PBS|ORI|SR|ST|SBR)\d{2,4}(?:T\d+)?)\b/i);
+      const code = mCode ? mCode[1].toUpperCase() : "BOND";
       const sig = `CPN-${dateDmy}-${code}-${Math.round(amount)}`;
       if (!seenDivSig.has(sig) && amount > 0) {
         seenDivSig.add(sig);
@@ -198,9 +200,10 @@ export function normalizeStockTransactions(rawTransactions = []) {
     const isExplicitTc = /\bTC\s+Ref:/i.test(desc) || /\[TC\]/i.test(desc) || /^TC$/i.test(String(r.source || ""));
     const isExplicitSoa = /\bSOA\s+Ref:/i.test(desc) || /\[SOA\]/i.test(desc);
 
-    const refMatch = desc.match(/(?:TC\s+|SOA\s+)?Ref:\s*(\d{5,8})/i);
-    if (refMatch) {
-      const strippedRef = refMatch[1].replace(/^0+/, "");
+    const refMatch = desc.match(/(?:TC\s+|SOA\s+)?Ref:\s*(\d{4,12})/i);
+    const rawRefVal = refMatch ? refMatch[1] : String(r.ref_no || "").trim();
+    if (rawRefVal) {
+      const strippedRef = rawRefVal.replace(/^0+/, "");
       ref = strippedRef || "0";
     }
 
@@ -1077,6 +1080,7 @@ export function buildBehavioralAndAttributionAudit({
       transactions: sortNewest(microChopTxs)
     },
     (() => {
+      const t2Count = t2PenaltyTxs.length;
       const t2TotalRp = t2PenaltyTxs.reduce((a, b) => a + b.amount, 0);
       const refNowMs = Math.max(
         Date.now(),
@@ -1085,24 +1089,25 @@ export function buildBehavioralAndAttributionAudit({
       );
       const recent60Count = t2PenaltyTxs.filter((t) => t.ts > 0 && refNowMs - t.ts <= 60 * 86400000).length;
       const recent90Count = t2PenaltyTxs.filter((t) => t.ts > 0 && refNowMs - t.ts <= 90 * 86400000).length;
+      const isRecurring = t2Count >= 2;
       const isMaterial = Math.abs(t2TotalRp) >= 50_000 || recent90Count >= 2;
       const isRecent = recent60Count > 0;
       let t2Sev = "OK";
       let t2Badge = "TERKENDALI";
       let t2Sub = "Tidak ada denda keterlambatan settlement T+2.";
-      if (t2PenaltyTxs.length > 0) {
-        if (isRecent && isMaterial) {
+      if (t2Count > 0) {
+        if (isRecurring && isRecent && isMaterial) {
           t2Sev = "DANGER";
           t2Badge = "DISIPLIN KAS";
-          t2Sub = "Pembelian melebihi saldo kas RDN efektif baru-baru ini sehingga terkena denda T+2 signifikan.";
-        } else if (isRecent || isMaterial) {
+          t2Sub = "Denda keterlambatan T+2 berulang baru-baru ini — pastikan order beli harian tetap di dalam saldo kas RDN.";
+        } else if (isRecurring) {
           t2Sev = "WARN";
           t2Badge = "PERHATIAN";
-          t2Sub = "Tercatat denda keterlambatan T+2 — pastikan order beli harian tetap di dalam saldo kas RDN.";
+          t2Sub = "Tercatat beberapa denda keterlambatan T+2 — pastikan order beli harian tetap di dalam saldo kas RDN.";
         } else {
           t2Sev = "WATCH";
-          t2Badge = "MINOR / ARSIP";
-          t2Sub = "Insiden trading limit minor/lama (< Rp 50 rb & > 60 hari lalu); dicatat sebagai referensi tanpa memblokir analisis AI.";
+          t2Badge = "CATATAN 1X";
+          t2Sub = "Hanya 1 insiden denda T+2 tunggal; dicatat sebagai arsip tanpa eskalasi risiko ke AI Trading Desk.";
         }
       }
       return {

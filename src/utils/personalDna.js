@@ -664,7 +664,7 @@ export function buildCompactPersonalProfileForDesk(dna, aiMemory = []) {
           emiten_edge: tr.edgeTickers.map((e) => e.symbol),
           emiten_anti_edge: tr.antiEdgeTickers.map((e) => e.symbol),
           kelemahan_historis: tr.negativeBehaviors
-            .filter((b) => !(b.id === "t2_discipline" && b.count <= 1 && Math.abs(b.impactRp) < 50_000))
+            .filter((b) => !(b.id === "t2_discipline" && Number(b.count) < 2))
             .map(
               (b) =>
                 `${b.title} (${b.count}x, Rp ${Math.round(b.impactRp || 0).toLocaleString("id-ID")}${

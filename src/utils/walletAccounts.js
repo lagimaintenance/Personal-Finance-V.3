@@ -68,6 +68,14 @@ function hashWalletScope(raw) {
   return (hash >>> 0).toString(36);
 }
 
+function getLegacyWalletStorageKey(accountSettings) {
+  const name = String(accountSettings?.owner_name || "default")
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, "_")
+    .replace(/^_|_$/g, "");
+  return `pf_wallet_accounts_v1_${name || "default"}`;
+}
+
 export function getWalletStorageKey(accountSettings, options = {}) {
   if (options?.demoMode || accountSettings?.demoMode) {
     return "pf_wallet_accounts_v1_demo_sandbox";
@@ -76,11 +84,7 @@ export function getWalletStorageKey(accountSettings, options = {}) {
   if (explicitKey) {
     return `pf_wallet_accounts_v1_k_${hashWalletScope(explicitKey)}`;
   }
-  const name = String(accountSettings?.owner_name || "default")
-    .toLowerCase()
-    .replace(/[^a-z0-9]+/g, "_")
-    .replace(/^_|_$/g, "");
-  return `pf_wallet_accounts_v1_${name || "default"}`;
+  return getLegacyWalletStorageKey(accountSettings);
 }
 
 export function normalizeManualWalletAccount(raw, fallbackIdx = 0) {
@@ -113,6 +117,25 @@ export function loadManualWalletAccounts(accountSettings, options = {}) {
     const key = getWalletStorageKey(accountSettings, options);
     const raw = window.localStorage.getItem(key);
     if (!raw) {
+      // Preserve existing balances stored under the pre-hash owner_name key
+      const legacyKey = getLegacyWalletStorageKey(accountSettings);
+      if (legacyKey !== key) {
+        const legacyRaw = window.localStorage.getItem(legacyKey);
+        if (legacyRaw) {
+          const legacyParsed = JSON.parse(legacyRaw);
+          if (Array.isArray(legacyParsed)) {
+            const migrated = legacyParsed
+              .map((item, idx) => normalizeManualWalletAccount(item, idx))
+              .filter(Boolean);
+            try {
+              window.localStorage.setItem(key, JSON.stringify(migrated));
+            } catch {
+              /* ignore quota errors */
+            }
+            return migrated;
+          }
+        }
+      }
       const seeded = buildDefaultManualWalletAccounts();
       window.localStorage.setItem(key, JSON.stringify(seeded));
       return seeded;

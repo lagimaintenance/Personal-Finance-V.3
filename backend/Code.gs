@@ -1880,9 +1880,20 @@ function mergeSoaTransactionsPreservingTc_(ss, sheetName, defaultHeaders, period
   const keptRows = [];
   const tcSignatures = {};
   const tcRefs = {};
-  const incomingSigs = {};
-  newRows.forEach(nr => {
-    incomingSigs[String(nr[1] || "") + "|" + String(nr[2] || "").trim().toLowerCase() + "|" + Math.round(Number(nr[4]) || 0)] = true;
+  const keptSigs = {};
+  const incomingPool = newRows.map(nr => {
+    const cleanDate = String(nr[1] || "");
+    const cat = String(nr[2] || "").trim();
+    const desc = String(nr[3] || "");
+    const amt = Number(nr[4]) || 0;
+    const symM = desc.match(/(?:saham|Dividend|IPO)\s+([A-Z]{4})\b/i);
+    return {
+      date: cleanDate,
+      catLower: cat.toLowerCase(),
+      sym: symM ? symM[1].toUpperCase() : "",
+      amt: amt,
+      sigKey: cleanDate + "|" + cat.toLowerCase() + "|" + Math.round(amt)
+    };
   });
 
   if (lastRow >= 2) {
@@ -1891,6 +1902,7 @@ function mergeSoaTransactionsPreservingTc_(ss, sheetName, defaultHeaders, period
       const pKey = canonicalPeriodKey_(row[0]);
       const cleanDate = formatCleanDateStr_(row[1]);
       const cat = String(row[2] || "").trim();
+      const catLower = cat.toLowerCase();
       const desc = String(row[3] || "");
       const amt = Number(row[4]) || 0;
       const extraCols = lastCol > 5 ? row.slice(5) : [];
@@ -1900,7 +1912,16 @@ function mergeSoaTransactionsPreservingTc_(ss, sheetName, defaultHeaders, period
       const isMfRow = /reksa\s+dana|\b(?:beli|jual)\s+rd\b|\b(?:rd|mf):/i.test(cat + " " + desc);
       const isExplicitSoaRow = /\bSOA\s+Ref:|^[BS]\s*:\s*RG\s+[A-Z]{4}\b/i.test(desc);
       const isManualOrNonSoaRow = !isExplicitSoaRow;
-      const sigKey = cleanDate + "|" + cat.toLowerCase() + "|" + Math.round(amt);
+      const sigKey = cleanDate + "|" + catLower + "|" + Math.round(amt);
+      const rowSymM = desc.match(/(?:saham|Dividend|IPO)\s+([A-Z]{4})\b/i);
+      const rowSym = rowSymM ? rowSymM[1].toUpperCase() : "";
+      const replacedByIncoming = incomingPool.some(inc => {
+        if (inc.sigKey === sigKey) return true;
+        if (inc.date === cleanDate && inc.catLower === catLower && rowSym && inc.sym === rowSym && Math.abs(inc.amt - amt) <= 5) {
+          return true;
+        }
+        return false;
+      });
 
       if (pKey !== targetKey) {
         const cleanPeriodCell = row[0] instanceof Date
@@ -1910,6 +1931,7 @@ function mergeSoaTransactionsPreservingTc_(ss, sheetName, defaultHeaders, period
       } else if (isTcRow) {
         // Always keep Trade Confirmation rows as primary source
         keptRows.push([periodStr, cleanDate, cat, desc, amt].concat(extraCols));
+        keptSigs[sigKey] = true;
         const refM = desc.match(/Ref:\s*(\d{5,8})/i);
         if (refM) tcRefs[refM[1]] = true;
         const symM = desc.match(/saham\s+([A-Z]{4})/i);
@@ -1919,27 +1941,39 @@ function mergeSoaTransactionsPreservingTc_(ss, sheetName, defaultHeaders, period
       } else if (isDivEmailRow) {
         // Keep Email-synced Dividend rows unless SOA provides the same date+amount dividend
         keptRows.push([periodStr, cleanDate, cat, desc, amt].concat(extraCols));
+        keptSigs[sigKey] = true;
         tcSignatures["DIV|" + cleanDate + "|" + Math.round(amt)] = true;
       } else if (isOtherAutoRow) {
         keptRows.push([periodStr, cleanDate, cat, desc, amt].concat(extraCols));
+        keptSigs[sigKey] = true;
         const refAutoM = desc.match(/(?:Bibit|WD)\s+Ref:\s*([A-Z0-9_-]+)/i);
         if (refAutoM) tcRefs[refAutoM[1].toUpperCase()] = true;
       } else if ((brokerUpper === "BIBIT" && !isMfRow) || (brokerUpper === "STOCKBIT" && isMfRow)) {
         // Preserve unrelated asset-class rows on broker-specific SOA upload
         keptRows.push([periodStr, cleanDate, cat, desc, amt].concat(extraCols));
-      } else if (isManualOrNonSoaRow && !incomingSigs[sigKey]) {
-        // Preserve manual/IPO/coupon/bond/fee rows not overwritten by an identical incoming SOA row
+        keptSigs[sigKey] = true;
+      } else if (isManualOrNonSoaRow && !replacedByIncoming) {
+        // Preserve manual/IPO/coupon/bond/fee rows not overwritten by an incoming SOA row
         keptRows.push([periodStr, cleanDate, cat, desc, amt].concat(extraCols));
+        keptSigs[sigKey] = true;
+        if (/dividen/i.test(cat) || /\bDividend\b/i.test(desc)) {
+          tcSignatures["DIV|" + cleanDate + "|" + Math.round(amt)] = true;
+        }
+        if (rowSym) {
+          tcSignatures[cleanDate + "|" + cat + "|" + rowSym + "|" + Math.round(amt)] = true;
+        }
       }
     });
   }
 
-  // Only append SOA rows that are NOT already covered by TC
+  // Only append SOA rows that are NOT already covered by TC or preserved rows
   const filteredNew = newRows.filter(nr => {
     const cleanDate = String(nr[1] || "");
     const cat = String(nr[2] || "").trim();
     const desc = String(nr[3] || "");
     const amt = Number(nr[4]) || 0;
+    const sigKey = cleanDate + "|" + cat.toLowerCase() + "|" + Math.round(amt);
+    if (keptSigs[sigKey]) return false;
     const refM = desc.match(/Ref:\s*([A-Z0-9_-]+)/i);
     if (refM && tcRefs[refM[1].toUpperCase()]) return false;
     const symM = desc.match(/saham\s+([A-Z]{4})/i);

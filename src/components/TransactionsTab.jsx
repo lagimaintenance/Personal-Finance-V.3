@@ -1225,6 +1225,14 @@ export default function TransactionsTab({
       let meta = null;
 
       if (mode === "ai") {
+        if (demoMode) {
+          showToast(
+            "Mode Demo: Parser AI (Gemini) dimatikan (0 token). Gunakan mode Auto (PDF/Regex) yang berjalan 100% lokal.",
+            "info"
+          );
+          setParserMode("regex");
+          return;
+        }
         setStatusMsg("AI memproses mutasi...");
         rawParsed = await parseBcaStatementWithAI(
           textToParse,
@@ -2338,7 +2346,10 @@ export default function TransactionsTab({
               <button
                 type="button"
                 className={`seg-btn ${parserMode === "ai" ? "active" : ""}`}
-                onClick={() => setParserMode("ai")}
+                disabled={demoMode}
+                onClick={() => {
+                  if (!demoMode) setParserMode("ai");
+                }}
                 title={
                   demoMode
                     ? "Nonaktif di Mode Demo untuk melindungi kuota API AI"

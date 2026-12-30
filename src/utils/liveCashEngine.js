@@ -542,13 +542,17 @@ export function computeLiveCashState({
       eventCount++;
     });
 
-    const seenOtherRefsBySig = new Map();
+    const seenOtherRefsBySig = new Set();
     const seenOtherRefs = new Set();
     const normalizeRef = (v) => {
       const s = String(v || "").trim().toUpperCase();
       if (!s) return "";
       return s.replace(/^0+/, "") || "0";
     };
+    const isSettlementMirror = (descStr, catStr) =>
+      /^Inv:/i.test(descStr) ||
+      /^(Receipt\s+From|Payment\s+to|PENEBUSAN)/i.test(descStr) ||
+      /^(Setoran\s+Kas|Penarikan\s+Kas)$/i.test(catStr);
 
     (stockTransactions || []).forEach((st) => {
       if (!shouldIncludeStockTxAfterAnchor(st.date_str, a.anchor_date_ms)) return;
@@ -558,12 +562,25 @@ export function computeLiveCashState({
       const amt = parseNumberLoose(st.amount);
       if (amt <= 0) return;
 
-      // Trades, dividends, coupons, and T+2 penalties are handled via deduplicated normStock above
-      if (/^(Beli|BUY|Jual|SELL|Dividen|Kupon\s+Obligasi|Denda\s+T\+2)$/i.test(cat)) return;
+      // Preserve any legacy/manual Beli/Jual row that lacked a 4-letter ticker (skipped by normalizeStockTransactions)
+      const isPlainTradeCat = /^(Beli|BUY|Jual|SELL)$/i.test(cat);
+      const hasStockTicker =
+        /\b[A-Z]{4}\b/.test(desc) ||
+        /[BS]\s*:\s*RG\s+[A-Z]{4}\b/i.test(desc);
+      const isUnparsedPlainTrade =
+        isPlainTradeCat && !hasStockTicker && !isSettlementMirror(desc, cat);
+
+      // Trades (with ticker), dividends, coupons, and T+2 penalties are handled via deduplicated normStock above
+      if (isPlainTradeCat && !isUnparsedPlainTrade) return;
+      if (/^(Dividen|Kupon\s+Obligasi|Denda\s+T\+2)$/i.test(cat)) return;
       if (/Dividend\s+[A-Z]{4}\b|Bond\s+Interest\s+[A-Z0-9]+/i.test(desc)) return;
 
-      const isBondOrIpoBuy = /^(Beli\s+IPO|Beli\s+Obligasi)$/i.test(cat);
-      const isBondOrIpoSell = /^(Jual\s+Obligasi|Refund\s+IPO|Redeem\s+Obligasi)$/i.test(cat);
+      const isBondOrIpoBuy =
+        /^(Beli\s+IPO|Beli\s+Obligasi)$/i.test(cat) ||
+        (isUnparsedPlainTrade && /^(Beli|BUY)$/i.test(cat));
+      const isBondOrIpoSell =
+        /^(Jual\s+Obligasi|Refund\s+IPO|Redeem\s+Obligasi)$/i.test(cat) ||
+        (isUnparsedPlainTrade && /^(Jual|SELL)$/i.test(cat));
       const isBibitRdnBuy = /^Beli\s+Reksa\s+Dana$/i.test(cat) && /\bvia\s+rdn\b/i.test(desc);
       const isBibitRdnSell = /^Jual\s+Reksa\s+Dana$/i.test(cat) && /(?:->|ke)\s*rdn\b/i.test(desc);
       const isWithdraw = /^(Tarik\s+Dana|Withdraw)$/i.test(cat) || /\bWithdraw\s+RDN\b/i.test(desc);
@@ -581,12 +598,12 @@ export function computeLiveCashState({
         const refKey = `${bucket}|${dayKey}|${normRef}`;
         if (seenOtherRefs.has(refKey)) return;
         seenOtherRefs.add(refKey);
-      } else {
-        const sig = `${bucket}|${dayKey}|${Math.round(amt)}|${desc.toLowerCase().slice(0, 24)}`;
-        const prev = seenOtherRefsBySig.get(sig);
-        if (prev !== undefined && !isWithdraw) return;
-        if (prev === true) return;
-        seenOtherRefsBySig.set(sig, true);
+      } else if (!isWithdraw) {
+        // Without ref, use full normalized description (avoid prefix collisions) and never collapse same-day unref'd withdrawals
+        const fullNormDesc = desc.toLowerCase().replace(/\s+/g, " ").trim();
+        const sig = `${bucket}|${dayKey}|${Math.round(amt)}|${fullNormDesc}`;
+        if (seenOtherRefsBySig.has(sig)) return;
+        seenOtherRefsBySig.add(sig);
       }
 
       if (isBondOrIpoBuy) {

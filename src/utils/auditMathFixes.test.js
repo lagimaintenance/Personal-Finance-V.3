@@ -44,24 +44,34 @@ import { evaluateIdxDeskLaws, computeIdxSizing } from "./tradingLaws.js";
 import { isBondSymbol, computePeriodPortfolioSummary } from "./formatters.js";
 import { parseStockbitSoaDeterministic } from "./stockbitSoaParser.js";
 
-test("liveCashEngine deduplicates stockTransactions, parses string amounts, handles ISO Z, and classifies RDN/wallets", () => {
+test("liveCashEngine deduplicates stockTransactions, parses string amounts, handles ISO Z, preserves distinct txs, and classifies RDN/wallets", () => {
   const anchorMs = Date.parse("2026-12-01T00:00:00+07:00");
   const live = computeLiveCashState({
     cashAnchors: { RDN: { account: "RDN", anchor_date_ms: anchorMs, anchor_amount: 10_000_000 } },
     stockTransactions: [
       { date_str: "05/12/2026", category: "Beli", description: "Beli saham BBCA — 100 lembar @ Rp 10,000.00 (TC Ref: 123456)", amount: 1_001_500 },
       { date_str: "05/12/2026", category: "Beli", description: "B: RG BBCA 100 @ 10,000.00=1,001,500.00 (SOA Ref: 00123456)", amount: 1_001_500 },
+      { date_str: "05/12/2026", category: "Beli", description: "Beli saham BMRI — 100 lembar @ Rp 5,000.00 (TC Ref: 2001)", amount: 500_750 },
+      { date_str: "05/12/2026", category: "Beli", description: "Beli saham BMRI — 100 lembar @ Rp 5,000.00 (TC Ref: 2002)", amount: 500_750 },
+      { date_str: "05/12/2026", category: "Beli", description: "Order manual saham", amount: 100_000 },
+      { date_str: "06/12/2026", category: "Beli Obligasi", description: "Beli Obligasi Negara Seri FR0096", amount: 1_000_000 },
+      { date_str: "06/12/2026", category: "Beli Obligasi", description: "Beli Obligasi Negara Seri FR0100", amount: 1_000_000 },
+      { date_str: "06/12/2026", category: "Kupon Obligasi", description: "Kupon FR0096", amount: 50_000 },
+      { date_str: "06/12/2026", category: "Kupon Obligasi", description: "Kupon FR0100", amount: 50_000 },
       { date_str: "06/12/2026", category: "Dividen", description: "Dividend BMRI (SOA Ref: 999)", amount: "1,000,000.00" },
       { date_str: "06/12/2026", category: "Dividen", description: "Dividend BMRI (Tax Report Ref: TAX_2026_06122026_BMRI_1000000)", amount: 1_000_000 },
-      { date_str: "07/12/2026", category: "Tarik Dana", description: "Withdraw RDN (WD Ref: WD1)", amount: 500_000 },
-      { date_str: "07/12/2026", category: "Tarik Dana", description: "Withdraw RDN (WD Ref: WD2)", amount: 500_000 }
+      { date_str: "07/12/2026", category: "Tarik Dana", description: "Withdraw RDN", amount: 500_000 },
+      { date_str: "07/12/2026", category: "Tarik Dana", description: "Withdraw RDN", amount: 500_000 }
     ]
   });
 
-  assert.equal(live.breakdown.RDN.buyTotal, 1_001_500);
-  assert.equal(live.breakdown.RDN.dividendTotal, 1_000_000);
+  // Buys: 1,001,500 (dedup BBCA) + 500,750*2 (BMRI distinct refs) + 100,000 (tickerless legacy Beli) + 1,000,000*2 (FR0096/FR0100) = 4,103,000
+  assert.equal(live.breakdown.RDN.buyTotal, 4_103_000);
+  // Passive: 1,000,000 (dedup div) + 50,000*2 (distinct FR0096/FR0100 coupons) = 1,100,000
+  assert.equal(live.breakdown.RDN.dividendTotal, 1_100_000);
+  // Two unref'd same-day withdrawals preserved
   assert.equal(live.breakdown.RDN.withdrawTotal, 1_000_000);
-  assert.equal(live.effectiveCashPosition.cash_rdn, 8_998_500);
+  assert.equal(live.effectiveCashPosition.cash_rdn, 5_997_000);
 
   // ISO UTC Z must preserve exact UTC instant (no -7h shift)
   assert.equal(
@@ -79,9 +89,9 @@ test("liveCashEngine deduplicates stockTransactions, parses string amounts, hand
   assert.equal(isCashOnlyTx({ source: "BCA / Manual" }), false);
 });
 
-test("personalDna preserves allocation codes, catches falling knife ID, populates tier, and keeps material T+2 penalties", () => {
+test("personalDna preserves allocation codes, catches falling knife ID, populates tier, keeps 1x T+2 quiet, and escalates >=2x", () => {
   const now = new Date("2026-12-20T12:00:00+07:00");
-  const stockTransactions = [
+  const stockTransactionsSingleT2 = [
     { period_str: "Desember 2026", date_str: "10/12/2026", category: "Denda T+2", description: "Interest (5) 05/12/2026 upto 10/12/2026", amount: 500_000 },
     { period_str: "Desember 2026", date_str: "01/12/2026", category: "Beli", description: "Beli saham BBCA — 100 lembar @ Rp 10,000.00 (TC Ref: 111111)", amount: 1_001_500 },
     { period_str: "Desember 2026", date_str: "05/12/2026", category: "Beli", description: "Beli saham BBCA — 100 lembar @ Rp 8,500.00 (TC Ref: 222222)", amount: 851_275 },
@@ -96,7 +106,7 @@ test("personalDna preserves allocation codes, catches falling knife ID, populate
     ],
     categories: [{ _id: 25, NAME: "Makan" }, { _id: 14, NAME: "Keluarga" }],
     stockPortfolio: [{ period_str: "Desember 2026", symbol: "BBCA", qty: 200, avg_price: 9250, last_price: 9500, buy_value: 1_850_000, market_value: 1_900_000 }],
-    stockTransactions,
+    stockTransactions: stockTransactionsSingleT2,
     referenceDate: now
   });
 
@@ -106,13 +116,28 @@ test("personalDna preserves allocation codes, catches falling knife ID, populate
   assert.equal(dna.trading.edgeTickers[0]?.symbol, "BBCA");
   assert.equal(dna.trading.edgeTickers[0]?.tier, 1);
 
-  const norm = normalizeStockTransactions(stockTransactions);
-  const audit = buildBehavioralAndAttributionAudit({ normalizedEvents: norm });
-  const t2Group = audit.behaviorGroups.find((g) => g.id === "t2_discipline");
-  assert.equal(t2Group.severity, "DANGER");
+  // Single T+2 penalty (even Rp 500k and recent) must NOT escalate to DANGER or appear in Trading Desk kelemahan_historis
+  const normSingle = normalizeStockTransactions(stockTransactionsSingleT2);
+  const auditSingle = buildBehavioralAndAttributionAudit({ normalizedEvents: normSingle });
+  const t2Single = auditSingle.behaviorGroups.find((g) => g.id === "t2_discipline");
+  assert.equal(t2Single.severity, "WATCH");
+  assert.equal(t2Single.badge, "CATATAN 1X");
 
-  const desk = buildCompactPersonalProfileForDesk(dna, []);
-  assert.equal(desk.trading_dna.kelemahan_historis.some((s) => /T\+2|Denda/i.test(s)), true);
+  const deskSingle = buildCompactPersonalProfileForDesk(dna, []);
+  assert.equal(deskSingle.trading_dna.kelemahan_historis.some((s) => /T\+2|Denda/i.test(s)), false);
+
+  // Recurring T+2 penalties (count >= 2, recent & material) MUST escalate to DANGER and reach Trading Desk
+  const stockTransactionsRecurringT2 = [
+    ...stockTransactionsSingleT2,
+    { period_str: "Desember 2026", date_str: "14/12/2026", category: "Denda T+2", description: "Interest (3) 11/12/2026 upto 14/12/2026", amount: 75_000 }
+  ];
+  const normRec = normalizeStockTransactions(stockTransactionsRecurringT2);
+  const auditRec = buildBehavioralAndAttributionAudit({ normalizedEvents: normRec });
+  assert.equal(auditRec.behaviorGroups.find((g) => g.id === "t2_discipline").severity, "DANGER");
+
+  const dnaRec = computePersonalDna({ stockTransactions: stockTransactionsRecurringT2, referenceDate: now });
+  const deskRec = buildCompactPersonalProfileForDesk(dnaRec, []);
+  assert.equal(deskRec.trading_dna.kelemahan_historis.some((s) => /T\+2|Denda/i.test(s)), true);
 });
 
 test("portfolioAnalytics fixes leading-zero refs, dot-grouped qty, XIRR reinvested gain, cash_rdn, cache key, and cat #46", () => {
@@ -203,7 +228,7 @@ test("monthlyRecapPdf excludes Saldo Awal, RDN withdraw (with accountSettings), 
   assert.equal(recap.cashflow.savingsRate, 100);
 });
 
-test("walletAccounts avoids reverse substring collision, scopes keys by accountKey, and skips writes in demoMode", () => {
+test("walletAccounts avoids reverse substring collision, scopes keys by accountKey, migrates legacy balances, and skips writes in demoMode", () => {
   const res = applyWalletDeltaFromTransactions(
     [{ id: "1", name: "blu by BCA", kind: "bank", balance: 1_000_000 }],
     [{ source: "BCA", amount: 250_000, type: 0 }]
@@ -226,11 +251,36 @@ test("walletAccounts avoids reverse substring collision, scopes keys by accountK
 
   const origWindow = globalThis.window;
   let setCount = 0;
-  globalThis.window = { localStorage: { getItem: () => null, setItem: () => { setCount++; } } };
+  const store = new Map();
+  const legacySaved = [
+    { id: "m1", name: "SeaBank", institution: "SeaBank Indonesia", kind: "bank", balance: 4_250_000, last4: "8810", color: "orange", updatedAt: "" },
+    { id: "m2", name: "GoPay", institution: "GoTo Financial", kind: "ewallet", balance: 315_000, last4: "GOPAY", color: "sky", updatedAt: "" }
+  ];
+  store.set("pf_wallet_accounts_v1_rifqi_hasperi", JSON.stringify(legacySaved));
+  globalThis.window = {
+    localStorage: {
+      getItem: (k) => (store.has(k) ? store.get(k) : null),
+      setItem: (k, v) => {
+        setCount++;
+        store.set(k, v);
+      }
+    }
+  };
   try {
     loadManualWalletAccounts({ owner_name: "Demo" }, { demoMode: true });
     saveManualWalletAccounts({ owner_name: "Demo" }, [{ name: "GoPay", balance: 100 }], { demoMode: true });
     assert.equal(setCount, 0);
+
+    // Non-demo load on a fresh hashed accountKey must preserve legacy owner_name balances without wiping them
+    const migrated = loadManualWalletAccounts(
+      { owner_name: "Rifqi Hasperi" },
+      { accountKey: "https://script.google.com/macros/s/acct-1/exec", demoMode: false }
+    );
+    assert.equal(migrated.length, 2);
+    assert.equal(migrated.find((a) => a.name === "SeaBank").balance, 4_250_000);
+    assert.equal(migrated.find((a) => a.name === "GoPay").balance, 315_000);
+    // Legacy key remains untouched
+    assert.equal(JSON.parse(store.get("pf_wallet_accounts_v1_rifqi_hasperi"))[0].balance, 4_250_000);
   } finally {
     globalThis.window = origWindow;
   }

@@ -4,7 +4,13 @@ import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
-import { buildDemoChatReply, buildLiveFinancialContext } from "../services/aiAgent.js";
+import {
+  buildDemoChatReply,
+  buildLiveFinancialContext,
+  kirimPesanKeAgen,
+  parseBcaStatementWithAI,
+  parseInvestmentSoaWithAI
+} from "../services/aiAgent.js";
 import { buildDemoDataset } from "./demoDataset.js";
 
 const __filename = fileURLToPath(import.meta.url);
@@ -179,4 +185,55 @@ test("Security headers, light-theme WCAG AA contrast, and duplicate config clean
 
   const advSrc = readRepoFile("src/components/AdvisorCast.jsx");
   assert.doesNotMatch(advSrc, /LoginCastHeader|MorningBriefCastScene|OwnerCoffeeEmptyScene/);
+});
+
+test("Demo Mode strictly blocks all external AI paths (Firebase AI, GAS, Cloudflare Worker)", async () => {
+  const liveState = makeDemoLiveState();
+  let postCalled = false;
+  const mockPost = async () => {
+    postCalled = true;
+    throw new Error("MUST_NOT_CALL_POST");
+  };
+
+  // 1. kirimPesanKeAgen in demoMode never invokes postFn or Firebase AI
+  const chatRes = await kirimPesanKeAgen("cek saham", liveState, {
+    provider: "council",
+    postFn: mockPost,
+    accountKey: "demo-sandbox",
+    geminiServerConfigured: true,
+    demoMode: true
+  });
+  assert.equal(postCalled, false);
+  assert.equal(chatRes.usedModel, "Simulasi Lokal (0 API)");
+
+  // 2. parseBcaStatementWithAI & parseInvestmentSoaWithAI block Gemini fallback in demoMode
+  await assert.rejects(
+    () => parseBcaStatementWithAI("mutasi teks bebas", liveState.categories, null, { demoMode: true }),
+    /Mode Demo/
+  );
+  await assert.rejects(
+    () => parseInvestmentSoaWithAI("teks soa tidak dikenal", "", [], null, { demoMode: true }),
+    /Mode Demo/
+  );
+
+  // 3. UI & App static guards block GAS, Cloudflare Worker, and interactive AI controls in Demo Mode
+  const appSrc = readRepoFile("src/App.jsx");
+  assert.match(appSrc, /if \(demoMode && !overrideCreds\)/);
+  assert.match(appSrc, /postFn=\{demoMode \? null : post\}/);
+  assert.match(appSrc, /apiPassword=\{demoMode \? "" : creds\.password\}/);
+  assert.match(appSrc, /accountSettings: demoMode\s*\?\s*\{\s*\.\.\.\(accountSettings \|\| \{\}\), demoMode: true\s*\}/);
+
+  const deskSrc = readRepoFile("src/components/IdxTradingDeskPanel.jsx");
+  assert.match(deskSrc, /if \(demoMode \|\| !onRunDeskAction\) return;/);
+  assert.match(deskSrc, /preferGasProxy \|\| demoMode\s*\?\s*null\s*:/);
+  assert.match(deskSrc, /!preferGasProxy && !demoMode && apiPassword/);
+
+  const chatSrc = readRepoFile("src/components/AiChatWidget.jsx");
+  assert.match(chatSrc, /Mode Demo — AI dimatikan \(0 token\)/);
+  assert.match(chatSrc, /disabled=\{loading \|\| demoMode\}/);
+  assert.match(chatSrc, /if \(demoMode\) return;/);
+
+  const txSrc = readRepoFile("src/components/TransactionsTab.jsx");
+  assert.match(txSrc, /if \(mode === "ai"\)\s*\{\s*if \(demoMode\)/);
+  assert.match(txSrc, /disabled=\{demoMode\}/);
 });

@@ -514,3 +514,69 @@ test("#8 Worker enforces prod CORS, X-PF-Token header only, UTF-8 byte cap, no A
   assert.throws(() => tdApi.tdRunTriplePanel_(tdApi.tdGetConfigInternal_(), "test", null, 0.2, "", null, "zai"));
   assert.equal(tdFetchCalls, 1);
 });
+
+test("Pre-deploy safety: existing short APP_PASSWORD (<12 chars) logs in cleanly, unauthenticated AI blocked, and mergeSoa avoids duplicates & preserves manual/opposite rows", () => {
+  let fetchCalled = 0;
+  const mockSs = {
+    getName: () => "DB_Keuangan_Rifqi",
+    getSheetByName: () => null,
+    insertSheet: (n) => createMemorySheet(n)
+  };
+  const { src, ctx } = loadGasCode("backend/Code.gs", {
+    initialProps: { APP_PASSWORD: "pw1234", DEEPSEEK_API_KEY: "ds-k" },
+    globals: {
+      UrlFetchApp: {
+        fetch: () => { fetchCalled++; return { getResponseCode: () => 200, getContentText: () => "{}" }; },
+        fetchAll: () => { fetchCalled++; return []; }
+      }
+    }
+  });
+  const api = vm.runInNewContext(
+    `${src}\ngetAppSpreadsheet_ = () => mockSs; ({ doPost, mergeSoaTransactionsPreservingTc_ })`,
+    { ...ctx, mockSs }
+  );
+
+  // Short existing password MUST still authenticate (no lockout!)
+  const loginOk = JSON.parse(
+    api.doPost({ postData: { contents: JSON.stringify({ action: "verify", password: "pw1234" }) } }).body
+  );
+  assert.equal(loginOk.status, "ok");
+
+  // Unauthenticated AI endpoints must be rejected with zero upstream fetch calls
+  for (const action of ["aiChat", "td_strategist", "td_committee_judge", "td_portfolio_audit"]) {
+    const res = JSON.parse(
+      api.doPost({ postData: { contents: JSON.stringify({ action, password: "wrong", prompt: "hi", messages: [{ role: "user", content: "hi" }] }) } }).body
+    );
+    assert.equal(res.status, "error");
+    assert.equal(res.code, "UNAUTHORIZED");
+  }
+  assert.equal(fetchCalled, 0);
+
+  // mergeSoaTransactionsPreservingTc_ preserves manual/opposite-broker rows and deduplicates +/-1 Rp rounding
+  const txSheet = createMemorySheet("STOCK_TRANSACTIONS", [
+    ["period_str", "date_str", "category", "description", "amount"],
+    ["November 2026", "05/11/2026", "Beli", "Beli saham BBCA — 100 lembar @ Rp 10,000.00 (TC Ref: 123456)", 1000000],
+    ["November 2026", "06/11/2026", "Beli Reksa Dana", "Beli RD: Sucorinvest Money Market (Bibit Ref: BBT01)", 500000],
+    ["November 2026", "07/11/2026", "Beli IPO", "BUY IPO ABCD", 200000],
+    ["November 2026", "08/11/2026", "Beli", "Beli saham ASII — 100 lembar", 500000]
+  ]);
+  const soaSs = { getSheetByName: (n) => (n === "STOCK_TRANSACTIONS" ? txSheet : null), insertSheet: () => txSheet };
+  api.mergeSoaTransactionsPreservingTc_(
+    soaSs,
+    "STOCK_TRANSACTIONS",
+    ["period_str", "date_str", "category", "description", "amount"],
+    "November 2026",
+    [
+      ["November 2026", "07/11/2026", "Beli IPO", "BUY IPO ABCD", 200000],
+      ["November 2026", "08/11/2026", "Beli", "Beli saham ASII — 100 lembar @ Rp 5,000.00 (SOA Ref: 999888)", 500001]
+    ],
+    "STOCKBIT"
+  );
+  const dataRows = txSheet.rows.slice(1);
+  assert.equal(dataRows.length, 4);
+  assert.ok(dataRows.some((r) => String(r[3]).includes("TC Ref: 123456")));
+  assert.ok(dataRows.some((r) => String(r[3]).includes("Bibit Ref: BBT01")));
+  assert.equal(dataRows.filter((r) => String(r[2]) === "Beli IPO").length, 1);
+  assert.equal(dataRows.filter((r) => String(r[3]).includes("ASII")).length, 1);
+  assert.equal(dataRows.find((r) => String(r[3]).includes("ASII"))[4], 500001);
+});
