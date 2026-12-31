@@ -318,10 +318,10 @@ export default function App() {
       setNetWorthDaily(Array.isArray(d.netWorthDaily) ? d.netWorthDaily : []);
     }
 
-    if (normalizedTx.length > 0) {
-      const latestMonth = getMonthKey(normalizedTx[0].date);
-      setSelectedOverviewMonth((prev) => (prev === "all" && isAutoLogin ? latestMonth : prev));
-    }
+    const currentMonth = getMonthKey(Date.now());
+    const fallbackMonth = normalizedTx.length > 0 ? getMonthKey(normalizedTx[0].date) : "all";
+    const defaultMonth = currentMonth !== "Unknown" ? currentMonth : fallbackMonth;
+    setSelectedOverviewMonth((prev) => (prev === "all" && isAutoLogin ? defaultMonth : prev));
 
     return { sortedCats, normalizedTx };
   }, []);

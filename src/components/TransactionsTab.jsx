@@ -733,6 +733,8 @@ export default function TransactionsTab({
 
   const availableMonths = useMemo(() => {
     const set = new Set();
+    const currentMk = getMonthKey(Date.now());
+    if (currentMk !== "Unknown") set.add(currentMk);
     transactions.forEach((tx) => {
       const mk = getMonthKey(tx.date);
       if (mk !== "Unknown") set.add(mk);
