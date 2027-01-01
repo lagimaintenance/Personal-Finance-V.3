@@ -204,9 +204,10 @@ export function isInternalRdnWithdrawTx(tx, accountSettings = null) {
   if (/stockbit\s*withdrawal/i.test(srcLower) || /^SB_WD_/.test(refUpper)) return true;
   const descLower = String(tx.desc || "").toLowerCase();
   if (
-    Number(tx.id_category) === 6 &&
-    !/\bbibit\b|\bbareksa\b|\breksa\s*dana\b|\brdpu\b|\brdpt\b|\bobligasi\b|\bsbn\b/.test(descLower) &&
-    (/\bwithdraw\b|\btarik\s*dana\b|\bpencairan\b/.test(descLower) || /\brdn\b|\bstockbit\b/.test(descLower))
+    !/\bbibit\b|\bbareksa\b|\breksa\s*dana\b|\brdpu\b|\brdpt\b|\bobligasi\b|\bsbn\b|\bdividen\b|\bdividend\b|\bkupon\b|\bbunga\b|\binterest\b/.test(descLower) &&
+    (/\bstockbit\b/.test(descLower) ||
+      (Number(tx.id_category) === 6 &&
+        (/\bwithdraw\b|\btarik\s*dana\b|\bpencairan\b/.test(descLower) || /\brdn\b/.test(descLower))))
   ) {
     return true;
   }

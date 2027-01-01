@@ -42,7 +42,8 @@ export function isCreditCardPaymentText(rawText) {
     /\bkartu\s*kredit(?:\/pl)?\b/.test(s) ||
     /\bbca\s*card\b/.test(s) ||
     /\bcredit\s*card\s*(?:bill|payment|pay)\b/.test(s) ||
-    /\b(?:pelunasan|bayar|byr|pembayaran|tagihan|autodebet)\s+(?:kartu\s*kredit|cc)\b/.test(s) ||
+    /\b(?:pelunasan|bayar|byr|pembayaran|tagihan|autodebet)\s+(?:tagihan\s+)?(?:kartu\s*kredit|cc)\b/.test(s) ||
+    /\btransfer\s+(?:ke\s+)?(?:kartu\s*kredit|cc\s*bca)\b/.test(s) ||
     /\bpembayaran\s*[-–]\s*terima\s*kasih\b/.test(s) ||
     /\bpayment\s*[-–]\s*thank\s*you\b/.test(s) ||
     /\bcc\s*payment\b/.test(s)
@@ -166,8 +167,13 @@ function buildCleanBcaDescription(headWithoutAmounts, extraLines, txType = 0, ac
   const isBiFastFee = /^BI-FAST/i.test(String(headWithoutAmounts || "").trim()) && /BIAYA/i.test(String(headWithoutAmounts || ""));
   const rdnAcc = String(accountSettings?.rdn_account_no || "").replace(/\D/g, "");
 
-  // 1. Transfer ke / dari RDN Stockbit (dari SETTINGS.rdn_account_no) — tangkap sebelum baris angka murni disaring
-  if (!isBiFastFee && rdnAcc && rawJoined.replace(/[\s-]/g, "").includes(rdnAcc)) {
+  // 1. Transfer ke / dari RDN Stockbit (dari SETTINGS.rdn_account_no atau kata kunci Stockbit)
+  if (
+    !isBiFastFee &&
+    ((rdnAcc && rawJoined.replace(/[\s-]/g, "").includes(rdnAcc)) ||
+      (/\bstockbit\b/i.test(rawJoined) &&
+        !/\b(dividen|dividend|kupon|bunga|interest|bibit|reksa\s*dana)\b/i.test(rawJoined)))
+  ) {
     return txType === 1 ? "Withdraw RDN Stockbit" : "Deposit RDN Stockbit";
   }
 
@@ -376,7 +382,9 @@ export function parseBcaStatementDetailed(text, accountSettings = null) {
       const isRdnWithdraw =
         finalType === 1 &&
         (/^Withdraw RDN Stockbit$/i.test(cleanedDesc) ||
-          /\bwithdraw\s*rdn\b|\btarik\s*dana\s*rdn\b|\bpencairan\s*rdn\b/i.test(cleanedDesc));
+          /\bwithdraw\s*rdn\b|\btarik\s*dana\s*rdn\b|\bpencairan\s*rdn\b/i.test(cleanedDesc) ||
+          (/\bstockbit\b/i.test(cleanedDesc) &&
+            !/\b(dividen|dividend|kupon|bunga|interest|bibit|reksa\s*dana)\b/i.test(cleanedDesc)));
 
       rows.push({
         date: epochMs,

@@ -2281,6 +2281,8 @@ export default function App() {
                 categories={categories}
                 categoryRules={categoryRules}
                 cashPosition={effectiveCashPosition}
+                cashTransfers={cashTransfers}
+                cashAnchors={cashAnchors}
                 onSaveCashPosition={handleSaveCashPosition}
                 onSaveCashAnchors={handleSaveCashAnchors}
                 onAddCashTransfer={handleAddCashTransfer}

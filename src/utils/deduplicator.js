@@ -157,7 +157,8 @@ export function isCreditCardPayment(item) {
     /\bkartu\s*kredit(?:\/pl)?\b/.test(s) ||
     /\bbca\s*card\b/.test(s) ||
     /\bcredit\s*card\s*(?:bill|payment|pay)\b/.test(s) ||
-    /\b(?:pelunasan|bayar|byr|pembayaran|tagihan|autodebet)\s+(?:kartu\s*kredit|cc)\b/.test(s) ||
+    /\b(?:pelunasan|bayar|byr|pembayaran|tagihan|autodebet)\s+(?:tagihan\s+)?(?:kartu\s*kredit|cc)\b/.test(s) ||
+    /\btransfer\s+(?:ke\s+)?(?:kartu\s*kredit|cc\s*bca)\b/.test(s) ||
     /\bpembayaran\s*[-–]\s*(?:mybca|klikbca|m-bca|mbca|atm|terima\s*kasih)\b/.test(s) ||
     /\bpayment\s*[-–]\s*thank\s*you\b/.test(s) ||
     /\bcc\s*payment\b/.test(s)
@@ -187,6 +188,12 @@ export function isRdnWithdrawalRow(item) {
   const ref = String(item.ref_no || "").toUpperCase();
   const desc = String(item.desc || "").toLowerCase();
   if (/stockbit\s*withdrawal/i.test(src) || /^SB_WD_/.test(ref)) return true;
+  if (
+    /\bstockbit\b/.test(desc) &&
+    !/\b(dividen|dividend|kupon|bunga|interest|bibit|bareksa|reksa\s*dana|rdpu|rdpt|obligasi|sbn)\b/.test(desc)
+  ) {
+    return true;
+  }
   return /\bwithdraw\s*rdn\b|\btarik\s*dana\s*rdn\b|\bpencairan\s*rdn\b/.test(desc);
 }
 

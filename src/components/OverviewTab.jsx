@@ -34,8 +34,10 @@ import {
   getTxSourceBadge,
   resolveTxAllocation,
   getAllocationMeta,
-  isInternalRdnWithdrawTx
+  isInternalRdnWithdrawTx,
+  isCreditCardTx
 } from "../utils/liveCashEngine";
+import { isCreditCardPayment } from "../utils/deduplicator";
 import { computeWalletSummary } from "../utils/walletAccounts";
 import {
   computeWalletMood,
@@ -440,6 +442,7 @@ export default function OverviewTab({
         income += tx.amount;
         if (!NON_REAL_INCOME_CAT_IDS.has(cid)) realIncome += tx.amount;
       } else {
+        if (!isCreditCardTx(tx) && isCreditCardPayment(tx)) return;
         expense += tx.amount;
         if (cid === 42) investExpense += tx.amount;
         const name = getCategoryName(categories, cid);

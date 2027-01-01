@@ -41,14 +41,20 @@ import { extractTextFromUploadedFile } from "../utils/pdfExtractor";
 import { parseBcaStatementWithAI } from "../services/aiAgent";
 import { parseBcaStatementDetailed } from "../utils/bcaRegexParser";
 import { isBcaCreditCardStatement, parseBcaCreditCardDetailed } from "../utils/bcaCcParser";
-import { annotateDuplicates, buildMonthlyClosingAudit } from "../utils/deduplicator";
+import {
+  annotateDuplicates,
+  buildMonthlyClosingAudit,
+  isCreditCardPayment,
+  isRdnWithdrawalRow
+} from "../utils/deduplicator";
 import { buildHistoricalMerchantMap, predictSmartCategory } from "../utils/categoryEngine";
 import {
   getTxSourceBadge,
   sourceCodeToCanonicalValue,
   ALLOCATION_OPTIONS,
   resolveTxAllocation,
-  isInternalRdnWithdrawTx
+  isInternalRdnWithdrawTx,
+  normalizeCashAnchors
 } from "../utils/liveCashEngine";
 import {
   computeBudgetAndBurnRate,
@@ -607,6 +613,8 @@ export default function TransactionsTab({
   categories,
   categoryRules = [],
   cashPosition = {},
+  cashTransfers = [],
+  cashAnchors = null,
   onSaveCashPosition,
   onSaveCashAnchors,
   onAddCashTransfer,
@@ -1462,7 +1470,15 @@ export default function TransactionsTab({
 
     const toSave = parsedRows
       .map((r, idx) => ({ r, idx }))
-      .filter(({ r, idx }) => r.selected && !fxHandledPdfIdx.has(idx))
+      .filter(
+        ({ r, idx }) =>
+          r.selected &&
+          !fxHandledPdfIdx.has(idx) &&
+          r.dupStatus !== "EXCLUDED_CC" &&
+          r.dupStatus !== "EXCLUDED_RDN_WD" &&
+          !isCreditCardPayment(r) &&
+          !isRdnWithdrawalRow(r)
+      )
       .map(({ r }) => ({
         date: r.date,
         actual_date: r.actual_date || r.date,
@@ -1531,8 +1547,42 @@ export default function TransactionsTab({
         await onBatchDeleteTransactions(orphanIdsToDelete);
       }
       if (onAddCashTransfer && parseMeta?.statementType !== "BCA_CC") {
+        const anchors = normalizeCashAnchors(cashAnchors);
+        const minBcaAnchorMs = Math.max(
+          Number(anchors.BCA?.anchor_date_ms) || 0,
+          Number(anchors.CC?.anchor_date_ms) || 0
+        );
+        const minRdnAnchorMs = Number(anchors.RDN?.anchor_date_ms) || 0;
+        const cfPool = (cashTransfers || []).map((cf) => ({
+          kind: String(cf.kind || "").toUpperCase().trim(),
+          dayKey: Math.floor(((Number(cf.date_ms) || 0) + 7 * 3600 * 1000) / 86400000),
+          amount: Math.round(Number(cf.amount) || 0),
+          refNo: String(cf.ref_no || "").trim(),
+          consumed: false
+        }));
+        const consumeExistingTransfer = (kind, dtMs, amt, refStr) => {
+          const dayKey = Math.floor(((Number(dtMs) || 0) + 7 * 3600 * 1000) / 86400000);
+          const cleanRef = String(refStr || "").trim();
+          const hit = cfPool.find((ex) => {
+            if (ex.consumed || ex.kind !== kind) return false;
+            if (cleanRef && ex.refNo && cleanRef === ex.refNo) return true;
+            return Math.abs(ex.amount - amt) < 500 && Math.abs(ex.dayKey - dayKey) <= 3;
+          });
+          if (hit) {
+            hit.consumed = true;
+            return true;
+          }
+          return false;
+        };
+
         const ccPayRows = parsedRows
           .filter((r) => r.dupStatus === "EXCLUDED_CC" && Number(r.type) === 0 && Number(r.amount) > 0)
+          .filter((r) => {
+            const dtMs = Number(r.actual_date || r.date) || 0;
+            const amt = Math.round(Number(r.amount) || 0);
+            if (minBcaAnchorMs > 0 && dtMs <= minBcaAnchorMs) return false;
+            return !consumeExistingTransfer("CC_PAYMENT", dtMs, amt, r.ref_no);
+          })
           .map((r) => ({
             date_ms: r.actual_date || r.date,
             kind: "CC_PAYMENT",
@@ -1549,6 +1599,12 @@ export default function TransactionsTab({
               Number(r.type) === 1 &&
               Number(r.amount) > 0
           )
+          .filter((r) => {
+            const dtMs = Number(r.actual_date || r.date) || 0;
+            const amt = Math.round(Number(r.amount) || 0);
+            if (minRdnAnchorMs > 0 && dtMs <= minRdnAnchorMs) return false;
+            return !consumeExistingTransfer("RDN_WITHDRAW", dtMs, amt, r.ref_no);
+          })
           .map((r) => ({
             date_ms: r.actual_date || r.date,
             kind: "RDN_WITHDRAW",
