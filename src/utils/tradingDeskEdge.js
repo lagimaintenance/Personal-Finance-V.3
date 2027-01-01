@@ -289,11 +289,22 @@ export function buildJudgePromptAndSchema({
   existingPosition = null,
   portfolioContext = null,
   personalProfile = null,
-  brainId = ""
+  brainId = "",
+  riskProfile = "moderate"
 }) {
   const base = String(symbol || "BBCA").trim().toUpperCase().replace(/^IDX:/, "").replace(/\.JK$/, "") || "BBCA";
   const tvSymbol = `IDX:${base}`;
   const market = marketData || {};
+  const riskMode = String(riskProfile || "moderate").toLowerCase().trim();
+  const riskDirective =
+    riskMode === "aggressive"
+      ? "PROFIL RISIKO USER: AGRESIF TERUKUR (R:R min 1.25R, max risk 2%/trade, max bobot 25%). Boleh entry early reversal, pullback support kuat, atau breakout momentum tanpa wajib menunggu Close >= SMA50 selama likuiditas >= Rp 5M/hr dan Stop Loss terstruktur jelas. Tetap wajib NO-GO jika Stop Loss tidak jelas, likuiditas tipis, atau R:R < 1.25R."
+      : riskMode === "conservative"
+      ? "PROFIL RISIKO USER: KONSERVATIF (R:R min 1.8R, max risk 0.75%/trade, max bobot 15%). Wajib tren sehat (Close >= SMA50) dan konfirmasi kuat; hindari setup spekulatif."
+      : "PROFIL RISIKO USER: MODERAT SEIMBANG (R:R min 1.5R, max risk 1%/trade, max bobot 20%).";
+  const minRrLabel = riskMode === "aggressive" ? "1.25R" : riskMode === "conservative" ? "1.8R" : "1.5R";
+  const maxWeightLabel = riskMode === "aggressive" ? "25%" : riskMode === "conservative" ? "15%" : "20%";
+  const addWeightLabel = riskMode === "aggressive" ? "20%" : riskMode === "conservative" ? "12%" : "15%";
   const isAudit =
     String(analysisMode).toLowerCase() === "audit_position" &&
     existingPosition &&
@@ -306,7 +317,8 @@ export function buildJudgePromptAndSchema({
     (portfolioContext ? `\nKONTEKS PORTOFOLIO & KAS RDN USER: ${JSON.stringify(portfolioContext)}\n` : "") +
     (personalProfile
       ? `KONTEKS DNA TRADING & ATURAN PRIBADI USER (Gunakan DNA historis secara proporsional — JANGAN mem-veto setup bagus hanya karena insiden minor/lama; tegur/turunkan verdict hanya jika melanggar item eksplisit di aturan_dan_larangan_pribadi): ${JSON.stringify(personalProfile)}\n`
-      : "");
+      : "") +
+    `${riskDirective}\n`;
   const compactData = {
     data_source: market.source || "Yahoo Finance",
     fetched_at_wib: market.fetched_at_wib || "",
@@ -355,8 +367,8 @@ export function buildJudgePromptAndSchema({
         `${buildPeerCrossCheckBlock(claimCatalog, brainId, strategistViews, plan)}\n\n` +
         "Aturan ketat Audit Posisi:\n" +
         "- Jawab langsung pertanyaan inti user: HOLD (biarin aja), ADD_AVG_DOWN (average down terukur), ADD_AVG_UP (tambah saat tren kuat), TRIM (ambil profit/kurangi bobot), atau EXIT (cut loss / keluar penuh)?\n" +
-        "- Bersikap seimbang: rekomendasikan ADD_AVG_UP jika tren sehat (Close >= SMA50), bobot masih < 15% ekuitas, kas RDN cukup, dan forward R:R >= 1.5R; atau ADD_AVG_DOWN terukur pada saham fundamental kuat yang pullback sehat ke support (bukan jatuh bebas) dengan bobot < 15%.\n" +
-        "- Hindari ADD_AVG_DOWN jika tren patah/jatuh tajam, kas RDN tidak cukup, atau bobot sudah mendekati/melewati 20% ekuitas. Pilih TRIM/EXIT hanya bila overextended, overweight > 20%, atau tren/tesis rusak.\n" +
+        `- Sesuai profil risiko (${riskMode}): rekomendasikan ADD_AVG_UP jika tren mendukung (atau breakout momentum di mode agresif), bobot masih < ${addWeightLabel} ekuitas, kas RDN cukup, dan forward R:R >= ${minRrLabel}; atau ADD_AVG_DOWN terukur pada saham fundamental kuat yang pullback sehat ke support (bukan jatuh bebas) dengan bobot < ${addWeightLabel}.\n` +
+        `- Hindari ADD_AVG_DOWN jika tren patah/jatuh tajam, kas RDN tidak cukup, atau bobot sudah mendekati/melewati ${maxWeightLabel} ekuitas. Pilih TRIM/EXIT hanya bila overextended, overweight > ${maxWeightLabel}, atau tren/tesis rusak.\n` +
         `- Pakai HANYA angka nyata dari data di atas. Last close = ${market.metrics?.last_close} (${market.metrics?.date}), ATR14 = ${market.metrics?.atr14}, Avg Price user = ${existingPosition.avg_price}.\n` +
         "- trailing_stop harus di bawah last_close (0.5-1.5 ATR). Target & add_price hanyalah referensi teknikal ATR (bukan ramalan pasti).\n" +
         "- Berikan action_trigger yang jelas: kapan aksi dilakukan dan kondisi batalnya.\n\n" +
@@ -419,8 +431,8 @@ export function buildJudgePromptAndSchema({
       "- Hanya boleh 'long' atau 'no trade' (IDX ritel long-only).\n" +
       `- Pakai hanya angka dari data di atas. Last close = ${market.metrics?.last_close} (${market.metrics?.date}), ATR14 = ${market.metrics?.atr14}.\n` +
       "- Level entry/stop/target hanyalah batas teknikal ATR terstruktur (bukan ramalan pasti). Pertimbangkan kas RDN & bobot portofolio user.\n" +
-      "- Bersikap objektif & seimbang: pilih verdict 'GO' atau 'GO SMALLER' dengan decision 'long' bila tren sehat (Close >= SMA50 atau pullback support kuat), likuiditas >= Rp 5M/hr, R:R >= 1.5R, dan kas RDN memadai.\n" +
-      "- Pilih verdict 'NO-GO' dan decision 'no trade' hanya bila tren patah, likuiditas tipis, fundamental/berita kritis bermasalah, atau R:R tidak sepadan.\n\n" +
+      `- Sesuai profil risiko (${riskMode}): pilih verdict 'GO' atau 'GO SMALLER' dengan decision 'long' bila setup memenuhi syarat (${riskMode === "aggressive" ? "early reversal, pullback support kuat, atau momentum breakout" : "tren sehat Close >= SMA50 atau pullback support kuat"}), likuiditas >= Rp 5M/hr, R:R >= ${minRrLabel}, dan kas RDN memadai.\n` +
+      `- Pilih verdict 'NO-GO' dan decision 'no trade' hanya bila tren patah tanpa support, likuiditas tipis, fundamental/berita kritis bermasalah, Stop Loss tidak jelas, atau R:R < ${minRrLabel}.\n\n` +
       "Kembalikan SATU JSON object valid Bahasa Indonesia dengan key persis:\n" +
       "- bull_case, bear_case, risk_officer_note, committee_text (string)\n" +
       "- action_trigger (1-2 kalimat langkah berikutnya & syarat harga/kondisi eksekusi)\n" +
@@ -461,7 +473,13 @@ export function buildJudgePromptAndSchema({
   };
 }
 
-export function aggregateJudgeViewsLocal(judgeViews, isAudit, marketMetrics, strategistViews) {
+export function aggregateJudgeViewsLocal(
+  judgeViews,
+  isAudit,
+  marketMetrics,
+  strategistViews,
+  riskProfile = "moderate"
+) {
   const claimCatalog = extractClaimCatalog(strategistViews);
   const panelResults = (judgeViews || []).map((jv) => ({
     brain: jv.brain,
@@ -521,12 +539,25 @@ export function aggregateJudgeViewsLocal(judgeViews, isAudit, marketMetrics, str
     else verdictCounts["NO-GO"]++;
   }
   const n = okBrains.length;
+  const riskMode = String(riskProfile || "moderate").toLowerCase().trim();
   let consensusVerdict = "GO SMALLER";
-  if (verdictCounts["NO-GO"] > n / 2) consensusVerdict = "NO-GO";
-  else if (verdictCounts["NO-GO"] >= n / 2 && verdictCounts.GO === 0) consensusVerdict = "NO-GO";
-  else if (verdictCounts["NO-GO"] > 0) consensusVerdict = "GO SMALLER";
-  else if (verdictCounts.GO >= Math.ceil(n / 2) && verdictCounts["GO SMALLER"] === 0) consensusVerdict = "GO";
-  else if (verdictCounts.GO > verdictCounts["GO SMALLER"]) consensusVerdict = "GO";
+  if (riskMode === "aggressive") {
+    if (verdictCounts["NO-GO"] > n / 2) consensusVerdict = "NO-GO";
+    else if (verdictCounts.GO === 0 && verdictCounts["GO SMALLER"] === 0) consensusVerdict = "NO-GO";
+    else if (verdictCounts.GO > verdictCounts["NO-GO"] + verdictCounts["GO SMALLER"]) consensusVerdict = "GO";
+    else consensusVerdict = "GO SMALLER";
+  } else if (riskMode === "conservative") {
+    if (verdictCounts["NO-GO"] >= Math.ceil(n / 2)) consensusVerdict = "NO-GO";
+    else if (verdictCounts["NO-GO"] > 0) consensusVerdict = "GO SMALLER";
+    else if (verdictCounts.GO >= Math.ceil(n / 2) && verdictCounts["GO SMALLER"] === 0) consensusVerdict = "GO";
+    else if (verdictCounts.GO > verdictCounts["GO SMALLER"]) consensusVerdict = "GO";
+  } else {
+    if (verdictCounts["NO-GO"] > n / 2) consensusVerdict = "NO-GO";
+    else if (verdictCounts["NO-GO"] >= n / 2 && verdictCounts.GO === 0) consensusVerdict = "NO-GO";
+    else if (verdictCounts["NO-GO"] > 0) consensusVerdict = "GO SMALLER";
+    else if (verdictCounts.GO >= Math.ceil(n / 2) && verdictCounts["GO SMALLER"] === 0) consensusVerdict = "GO";
+    else if (verdictCounts.GO > verdictCounts["GO SMALLER"]) consensusVerdict = "GO";
+  }
 
   const joinField = (k) =>
     okBrains.map((r) => (r.data[k] ? `[${r.label}] ${r.data[k]}` : "")).filter(Boolean).join(" • ");

@@ -33,25 +33,29 @@ export function roundToBeiTick(price, mode = "nearest") {
   return Math.max(tick, Math.round(p / tick) * tick);
 }
 
-export function getIdxMandate() {
+export function getIdxMandate(riskProfile = "moderate") {
+  const mode = String(riskProfile || "moderate").toLowerCase().trim();
+  const isAggressive = mode === "aggressive";
+  const isConservative = mode === "conservative";
   return {
+    riskProfile: isAggressive ? "aggressive" : isConservative ? "conservative" : "moderate",
     longOnly: true,
-    maxRiskPct: 1.0,
-    maxPositionPct: 20.0,
-    minRewardRisk: 1.5,
+    maxRiskPct: isAggressive ? 2.0 : isConservative ? 0.75 : 1.0,
+    maxPositionPct: isAggressive ? 25.0 : isConservative ? 15.0 : 20.0,
+    minRewardRisk: isAggressive ? 1.25 : isConservative ? 1.8 : 1.5,
     minStopAtr: 0.5,
-    maxEntryGapPct: 3.0,
-    maxEntryAtr: 1.0,
+    maxEntryGapPct: isAggressive ? 4.5 : 3.0,
+    maxEntryAtr: isAggressive ? 1.4 : 1.0,
     minDailyTurnoverRp: 5_000_000_000,
     maxAdvPct: 1.0,
     feeBps: 40.0, // ~0.40% round-trip IDX (~0.15% beli + ~0.25% jual)
     slippageAtr: 0.1,
     pMargin: 0.02,
-    kellyFraction: 0.25,
+    kellyFraction: isAggressive ? 0.4 : isConservative ? 0.2 : 0.25,
     gapAtr: 2.0,
-    maxGapLossPct: 3.0,
+    maxGapLossPct: isAggressive ? 4.5 : isConservative ? 2.5 : 3.0,
     maxDataAgeDays: 5.0,
-    unpaidRiskCut: 0.75,
+    unpaidRiskCut: isAggressive ? 0.85 : isConservative ? 0.65 : 0.75,
     maxEdgeSentences: 5,
     halfCut: 0.5,
     decayRatio: 0.5,
@@ -67,9 +71,10 @@ export function computeIdxSizing({
   metrics = {},
   capital = 20_000_000,
   existingPositionRp = 0,
-  cashRdn = null
+  cashRdn = null,
+  riskProfile = "moderate"
 }) {
-  const m = getIdxMandate();
+  const m = getIdxMandate(riskProfile);
   const cap = Math.max(0, Number(capital) || 0);
   const lastClose = Number(metrics?.last_close) || 0;
   const atr = Number(metrics?.atr14) || 0;
@@ -182,9 +187,10 @@ export function evaluateIdxDeskLaws({
   sizing = null,
   capital = 20_000_000,
   journalStats = null,
-  today = new Date()
+  today = new Date(),
+  riskProfile = "moderate"
 }) {
-  const k = getIdxMandate();
+  const k = getIdxMandate(riskProfile);
   const results = [];
   let verdict = "GO";
   let factor = 1.0;
@@ -700,10 +706,11 @@ export function computeExistingPositionAudit({
   verdict = {},
   metrics = {},
   capital = 20_000_000,
-  cashRdn = null
+  cashRdn = null,
+  riskProfile = "moderate"
 }) {
   if (!existingHolding) return null;
-  const m = getIdxMandate();
+  const m = getIdxMandate(riskProfile);
   const cap = Math.max(0, Number(capital) || 0);
   const shares = Math.max(0, Math.round(Number(existingHolding.qty) || 0));
   const lots = Math.floor(shares / m.lotSize);
@@ -812,10 +819,11 @@ export function evaluatePositionAuditLaws({
   metrics = {},
   macro = null,
   posAudit = null,
-  capital = 20_000_000
+  capital = 20_000_000,
+  riskProfile = "moderate"
 }) {
   if (!posAudit) return null;
-  const k = getIdxMandate();
+  const k = getIdxMandate(riskProfile);
   const results = [];
   let addFactor = 1.0;
   let blockAddReason = "";

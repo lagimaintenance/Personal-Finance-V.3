@@ -287,6 +287,22 @@ export default function IdxTradingDeskPanel({
       return false;
     }
   });
+  const [riskProfile, setRiskProfile] = useState(() => {
+    try {
+      const saved = window.localStorage.getItem("pf_td_risk_profile_v1");
+      return saved === "conservative" || saved === "aggressive" || saved === "moderate"
+        ? saved
+        : "moderate";
+    } catch {
+      return "moderate";
+    }
+  });
+  const handleChangeRiskProfile = (nextProfile) => {
+    setRiskProfile(nextProfile);
+    try {
+      window.localStorage.setItem("pf_td_risk_profile_v1", nextProfile);
+    } catch {}
+  };
 
   function updatePreferGasProxy(nextVal) {
     const val = Boolean(nextVal);
@@ -880,7 +896,8 @@ export default function IdxTradingDeskPanel({
                     existingPosition: activeMode === "audit_position" ? existingPosPayload : null,
                     portfolioContext: portfolioContextPayload,
                     personalProfile,
-                    brainId: brain
+                    brainId: brain,
+                    riskProfile
                   });
             const edgeRes = await callEdgeBrain({
               workerUrl: IDX_EDGE_WORKER_URL,
@@ -1212,7 +1229,8 @@ export default function IdxTradingDeskPanel({
               collectedJudgeViews,
               isAuditRun,
               mData.metrics,
-              strategistViews
+              strategistViews,
+              riskProfile
             )
           };
         } else {
@@ -1311,9 +1329,10 @@ export default function IdxTradingDeskPanel({
       metrics: marketData.metrics,
       capital: capitalNum,
       existingPositionRp: existingHoldingRp,
-      cashRdn: cashRdnValue
+      cashRdn: cashRdnValue,
+      riskProfile
     });
-  }, [runAnalysisMode, judge, marketData, capitalNum, existingHoldingRp, cashRdnValue]);
+  }, [runAnalysisMode, judge, marketData, capitalNum, existingHoldingRp, cashRdnValue, riskProfile]);
 
   const lawsEval = useMemo(() => {
     if (runAnalysisMode !== "new_trade" || !judge || !marketData?.metrics) return null;
@@ -1326,9 +1345,10 @@ export default function IdxTradingDeskPanel({
       macro: marketData.macro || null,
       sizing,
       capital: capitalNum,
-      journalStats: journalData?.stats || null
+      journalStats: journalData?.stats || null,
+      riskProfile
     });
-  }, [runAnalysisMode, judge, marketData, plan, sizing, capitalNum, journalData]);
+  }, [runAnalysisMode, judge, marketData, plan, sizing, capitalNum, journalData, riskProfile]);
 
   // --- EXISTING POSITION AUDIT EVALUATION ---
   const posAudit = useMemo(() => {
@@ -1340,9 +1360,10 @@ export default function IdxTradingDeskPanel({
       verdict: judge,
       metrics: marketData.metrics,
       capital: capitalNum,
-      cashRdn: cashRdnValue
+      cashRdn: cashRdnValue,
+      riskProfile
     });
-  }, [runAnalysisMode, judge, marketData, existingHolding, capitalNum, cashRdnValue]);
+  }, [runAnalysisMode, judge, marketData, existingHolding, capitalNum, cashRdnValue, riskProfile]);
 
   const posLawsEval = useMemo(() => {
     if (runAnalysisMode !== "audit_position" || !judge || !marketData?.metrics || !posAudit) {
@@ -1354,9 +1375,10 @@ export default function IdxTradingDeskPanel({
       metrics: marketData.metrics,
       macro: marketData.macro || null,
       posAudit,
-      capital: capitalNum
+      capital: capitalNum,
+      riskProfile
     });
-  }, [runAnalysisMode, judge, marketData, posAudit, capitalNum]);
+  }, [runAnalysisMode, judge, marketData, posAudit, capitalNum, riskProfile]);
 
   const finalVerdict = useMemo(() => {
     if (!judge) return null;
@@ -2969,6 +2991,28 @@ export default function IdxTradingDeskPanel({
                   >
                     Rencana Beli Baru
                   </button>
+                </div>
+              </div>
+
+              <div className="td-field">
+                <span>Profil Risiko</span>
+                <div className="td-mode-pills">
+                  {[
+                    { id: "conservative", label: "Konservatif", tip: "Ketat: R:R min 1.8R · max risk 0.75% · max bobot 15%" },
+                    { id: "moderate", label: "Moderat", tip: "Seimbang: R:R min 1.5R · max risk 1% · max bobot 20%" },
+                    { id: "aggressive", label: "Agresif", tip: "Terukur: R:R min 1.25R · max risk 2% · max bobot 25%" }
+                  ].map((rp) => (
+                    <button
+                      key={rp.id}
+                      type="button"
+                      className={"td-mode-pill" + (riskProfile === rp.id ? " is-active" : "")}
+                      onClick={() => handleChangeRiskProfile(rp.id)}
+                      disabled={running}
+                      title={rp.tip}
+                    >
+                      {rp.label}
+                    </button>
+                  ))}
                 </div>
               </div>
             </div>
