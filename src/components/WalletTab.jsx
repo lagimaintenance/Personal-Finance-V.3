@@ -776,27 +776,33 @@ export default function WalletTab({
                 {cashTransfers.length > 0 && (
                   <div className="wl-recent-cf">
                     <div className="wl-recent-cf-title">Mutasi Internal Terakhir</div>
-                    {cashTransfers.slice(0, 4).map((cf, i) => (
-                      <div key={cf._id || cf.ref_no || i} className="wl-cf-row">
-                        <span>
-                          {cf.kind === "CC_PAYMENT" ? "Bayar CC" : "Tarik RDN"} ·{" "}
-                          <small className="muted">{cf.date_str || "-"}</small>
-                        </span>
-                        <div className="wl-cf-right">
-                          <strong className="num-cell">{mask(formatCompactRp(cf.amount))}</strong>
-                          {onDeleteCashTransfer && (cf.ref_no || cf.date_ms) && (
-                            <button
-                              type="button"
-                              className="btn-icon"
-                              onClick={() => onDeleteCashTransfer(cf)}
-                              title="Hapus mutasi"
-                            >
-                              <Trash2 size={12} />
-                            </button>
-                          )}
+                    {[...cashTransfers]
+                      .sort((a, b) => (Number(b.date_ms) || 0) - (Number(a.date_ms) || 0))
+                      .slice(0, 12)
+                      .map((cf, i) => (
+                        <div key={cf._id || cf.ref_no || i} className="wl-cf-row">
+                          <span>
+                            {cf.kind === "CC_PAYMENT" ? "Bayar CC" : "Tarik RDN"} ·{" "}
+                            <small className="muted">
+                              {cf.date_str || "-"}
+                              {cf.source ? ` · ${cf.source}` : ""}
+                            </small>
+                          </span>
+                          <div className="wl-cf-right">
+                            <strong className="num-cell">{mask(formatCompactRp(cf.amount))}</strong>
+                            {onDeleteCashTransfer && (cf.ref_no || cf.date_ms) && (
+                              <button
+                                type="button"
+                                className="btn-icon"
+                                onClick={() => onDeleteCashTransfer(cf)}
+                                title="Hapus mutasi"
+                              >
+                                <Trash2 size={12} />
+                              </button>
+                            )}
+                          </div>
                         </div>
-                      </div>
-                    ))}
+                      ))}
                   </div>
                 )}
               </div>

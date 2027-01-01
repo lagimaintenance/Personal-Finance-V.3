@@ -1555,6 +1555,7 @@ export default function TransactionsTab({
         const minRdnAnchorMs = Number(anchors.RDN?.anchor_date_ms) || 0;
         const cfPool = (cashTransfers || []).map((cf) => ({
           kind: String(cf.kind || "").toUpperCase().trim(),
+          rawDateMs: Number(cf.date_ms) || 0,
           dayKey: Math.floor(((Number(cf.date_ms) || 0) + 7 * 3600 * 1000) / 86400000),
           amount: Math.round(Number(cf.amount) || 0),
           refNo: String(cf.ref_no || "").trim(),
@@ -1575,44 +1576,70 @@ export default function TransactionsTab({
           return false;
         };
 
-        const ccPayRows = parsedRows
-          .filter((r) => r.dupStatus === "EXCLUDED_CC" && Number(r.type) === 0 && Number(r.amount) > 0)
-          .filter((r) => {
-            const dtMs = Number(r.actual_date || r.date) || 0;
-            const amt = Math.round(Number(r.amount) || 0);
-            if (minBcaAnchorMs > 0 && dtMs <= minBcaAnchorMs) return false;
-            return !consumeExistingTransfer("CC_PAYMENT", dtMs, amt, r.ref_no);
-          })
-          .map((r) => ({
-            date_ms: r.actual_date || r.date,
-            kind: "CC_PAYMENT",
-            amount: Math.round(Number(r.amount) || 0),
-            desc: r.desc || "Pelunasan Kartu Kredit BCA",
-            ref_no: r.ref_no || "",
-            source: "BCA PDF Import"
-          }));
-        const rdnWdRows = parsedRows
-          .filter(
-            (r) =>
-              r.dupStatus === "EXCLUDED_RDN_WD" &&
-              !r.matchedExisting &&
-              Number(r.type) === 1 &&
-              Number(r.amount) > 0
-          )
-          .filter((r) => {
-            const dtMs = Number(r.actual_date || r.date) || 0;
-            const amt = Math.round(Number(r.amount) || 0);
-            if (minRdnAnchorMs > 0 && dtMs <= minRdnAnchorMs) return false;
-            return !consumeExistingTransfer("RDN_WITHDRAW", dtMs, amt, r.ref_no);
-          })
-          .map((r) => ({
-            date_ms: r.actual_date || r.date,
-            kind: "RDN_WITHDRAW",
-            amount: Math.round(Number(r.amount) || 0),
-            desc: r.desc || "Withdraw RDN Stockbit -> BCA",
-            ref_no: r.ref_no || "",
-            source: "BCA PDF Import"
-          }));
+        const winStart = Number(closingAudit?.windowStartMs) || 0;
+        const winEnd = Number(closingAudit?.windowEndMs) || 0;
+        const bufMs = 3 * 86400000;
+        const inPeriod = (ms) => {
+          if (!winStart || !winEnd) return true;
+          return ms >= winStart - bufMs && ms <= winEnd + bufMs;
+        };
+        const existingCcInPeriod = cfPool
+          .filter((ex) => ex.kind === "CC_PAYMENT" && inPeriod(Number(ex.rawDateMs) || 0))
+          .reduce((a, b) => a + b.amount, 0);
+        const existingRdnInPeriod = cfPool
+          .filter((ex) => ex.kind === "RDN_WITHDRAW" && inPeriod(Number(ex.rawDateMs) || 0))
+          .reduce((a, b) => a + b.amount, 0);
+
+        const allCcPdfRows = parsedRows.filter(
+          (r) => r.dupStatus === "EXCLUDED_CC" && Number(r.type) === 0 && Number(r.amount) > 0
+        );
+        const totalCcPdf = allCcPdfRows.reduce((a, b) => a + Math.round(Number(b.amount) || 0), 0);
+        const ccAlreadyCovered = existingCcInPeriod >= totalCcPdf - 500;
+
+        const allRdnPdfRows = parsedRows.filter(
+          (r) =>
+            r.dupStatus === "EXCLUDED_RDN_WD" &&
+            !r.matchedExisting &&
+            Number(r.type) === 1 &&
+            Number(r.amount) > 0
+        );
+        const totalRdnPdf = allRdnPdfRows.reduce((a, b) => a + Math.round(Number(b.amount) || 0), 0);
+        const rdnAlreadyCovered = existingRdnInPeriod >= totalRdnPdf - 500;
+
+        const ccPayRows = ccAlreadyCovered
+          ? []
+          : allCcPdfRows
+              .filter((r) => {
+                const dtMs = Number(r.actual_date || r.date) || 0;
+                const amt = Math.round(Number(r.amount) || 0);
+                if (minBcaAnchorMs > 0 && dtMs <= minBcaAnchorMs) return false;
+                return !consumeExistingTransfer("CC_PAYMENT", dtMs, amt, r.ref_no);
+              })
+              .map((r) => ({
+                date_ms: r.actual_date || r.date,
+                kind: "CC_PAYMENT",
+                amount: Math.round(Number(r.amount) || 0),
+                desc: r.desc || "Pelunasan Kartu Kredit BCA",
+                ref_no: r.ref_no || "",
+                source: "BCA PDF Import"
+              }));
+        const rdnWdRows = rdnAlreadyCovered
+          ? []
+          : allRdnPdfRows
+              .filter((r) => {
+                const dtMs = Number(r.actual_date || r.date) || 0;
+                const amt = Math.round(Number(r.amount) || 0);
+                if (minRdnAnchorMs > 0 && dtMs <= minRdnAnchorMs) return false;
+                return !consumeExistingTransfer("RDN_WITHDRAW", dtMs, amt, r.ref_no);
+              })
+              .map((r) => ({
+                date_ms: r.actual_date || r.date,
+                kind: "RDN_WITHDRAW",
+                amount: Math.round(Number(r.amount) || 0),
+                desc: r.desc || "Withdraw RDN Stockbit -> BCA",
+                ref_no: r.ref_no || "",
+                source: "BCA PDF Import"
+              }));
         const transferRows = [...ccPayRows, ...rdnWdRows];
         if (transferRows.length > 0) {
           try {
