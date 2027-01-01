@@ -194,7 +194,7 @@ export function isRdnWithdrawalRow(item) {
   ) {
     return true;
   }
-  return /\bwithdraw\s*rdn\b|\btarik\s*dana\s*rdn\b|\bpencairan\s*rdn\b/.test(desc);
+  return /\bwithdraw\s*rdn\b|\btarik\s*dana\s*rdn\b|\bpencairan\s*rdn\b|\bwd\s*(?:bca|rdn)\b/.test(desc);
 }
 
 function classifyDedupSourceGroup(row) {

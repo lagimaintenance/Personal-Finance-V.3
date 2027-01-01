@@ -167,10 +167,11 @@ function buildCleanBcaDescription(headWithoutAmounts, extraLines, txType = 0, ac
   const isBiFastFee = /^BI-FAST/i.test(String(headWithoutAmounts || "").trim()) && /BIAYA/i.test(String(headWithoutAmounts || ""));
   const rdnAcc = String(accountSettings?.rdn_account_no || "").replace(/\D/g, "");
 
-  // 1. Transfer ke / dari RDN Stockbit (dari SETTINGS.rdn_account_no atau kata kunci Stockbit)
+  // 1. Transfer ke / dari RDN Stockbit (dari SETTINGS.rdn_account_no, kata kunci Stockbit, atau CR "WD BCA" / "WD RDN")
   if (
     !isBiFastFee &&
     ((rdnAcc && rawJoined.replace(/[\s-]/g, "").includes(rdnAcc)) ||
+      (txType === 1 && /\bwd\s*(?:bca|rdn)\b/i.test(rawJoined)) ||
       (/\bstockbit\b/i.test(rawJoined) &&
         !/\b(dividen|dividend|kupon|bunga|interest|bibit|reksa\s*dana)\b/i.test(rawJoined)))
   ) {

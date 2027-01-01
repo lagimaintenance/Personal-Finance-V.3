@@ -206,6 +206,7 @@ export function isInternalRdnWithdrawTx(tx, accountSettings = null) {
   if (
     !/\bbibit\b|\bbareksa\b|\breksa\s*dana\b|\brdpu\b|\brdpt\b|\bobligasi\b|\bsbn\b|\bdividen\b|\bdividend\b|\bkupon\b|\bbunga\b|\binterest\b/.test(descLower) &&
     (/\bstockbit\b/.test(descLower) ||
+      /\bwd\s*(?:bca|rdn)\b/.test(descLower) ||
       (Number(tx.id_category) === 6 &&
         (/\bwithdraw\b|\btarik\s*dana\b|\bpencairan\b/.test(descLower) || /\brdn\b/.test(descLower))))
   ) {
