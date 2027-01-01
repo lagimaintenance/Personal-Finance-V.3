@@ -54,7 +54,8 @@ import {
   ALLOCATION_OPTIONS,
   resolveTxAllocation,
   isInternalRdnWithdrawTx,
-  normalizeCashAnchors
+  normalizeCashAnchors,
+  computeLiveCashState
 } from "../utils/liveCashEngine";
 import {
   computeBudgetAndBurnRate,
@@ -1459,6 +1460,163 @@ export default function TransactionsTab({
       ? closingAudit.verifiableMatches.length
       : 0;
 
+  const closingBalancePreview = useMemo(() => {
+    if (!parsedRows.length) return null;
+    const fxChecked =
+      closingMode && closingAudit
+        ? closingAudit.fxMismatches.filter((f) =>
+            closingFxChecks[f._id] !== undefined ? closingFxChecks[f._id] : f.selected
+          )
+        : [];
+    const fxPdfSet = new Set(fxChecked.map((f) => f.pdfIndex));
+    const fxPatchMap = new Map(fxChecked.map((f) => [Number(f._id), f.pdfAmount]));
+    const orphanDeleteSet = new Set(
+      closingMode && closingAudit
+        ? closingAudit.orphanExisting
+            .filter((o) => Boolean(closingOrphanChecks[o._id]))
+            .map((o) => Number(o._id))
+        : []
+    );
+    const toAdd = parsedRows
+      .map((r, idx) => ({ r, idx }))
+      .filter(
+        ({ r, idx }) =>
+          r.selected &&
+          !fxPdfSet.has(idx) &&
+          r.dupStatus !== "EXCLUDED_CC" &&
+          r.dupStatus !== "EXCLUDED_RDN_WD" &&
+          !isCreditCardPayment(r) &&
+          !isRdnWithdrawalRow(r)
+      )
+      .map(({ r }, i) => ({
+        _id: -(900000 + i),
+        date: r.date,
+        type: Number(r.type) || 0,
+        id_category: Number(r.id_category) || 39,
+        desc: r.desc,
+        amount: Number(r.amount) || 0,
+        source: r.source
+      }));
+
+    const simTxs = [
+      ...(transactions || [])
+        .filter((tx) => !orphanDeleteSet.has(Number(tx._id)))
+        .map((tx) =>
+          fxPatchMap.has(Number(tx._id)) ? { ...tx, amount: fxPatchMap.get(Number(tx._id)) } : tx
+        ),
+      ...toAdd
+    ];
+
+    const anchors = normalizeCashAnchors(cashAnchors);
+    const beforeState = computeLiveCashState({
+      cashAnchors,
+      cashPosition,
+      transactions,
+      cashTransfers,
+      accountSettings
+    });
+
+    let simTransfers = [...(cashTransfers || [])];
+    if (parseMeta?.statementType !== "BCA_CC") {
+      const minBcaAnchorMs = Math.max(
+        Number(anchors.BCA?.anchor_date_ms) || 0,
+        Number(anchors.CC?.anchor_date_ms) || 0
+      );
+      const minRdnAnchorMs = Number(anchors.RDN?.anchor_date_ms) || 0;
+      const winStart = Number(closingAudit?.windowStartMs) || 0;
+      const winEnd = Number(closingAudit?.windowEndMs) || 0;
+      const bufMs = 3 * 86400000;
+      const inPeriod = (ms) => (!winStart || !winEnd ? true : ms >= winStart - bufMs && ms <= winEnd + bufMs);
+      const pool = simTransfers.map((cf) => ({
+        kind: String(cf.kind || "").toUpperCase().trim(),
+        rawDateMs: Number(cf.date_ms) || 0,
+        dayKey: Math.floor(((Number(cf.date_ms) || 0) + 7 * 3600 * 1000) / 86400000),
+        amount: Math.round(Number(cf.amount) || 0),
+        refNo: String(cf.ref_no || "").trim(),
+        consumed: false
+      }));
+      const consumeCf = (kind, dtMs, amt, refStr) => {
+        const dayKey = Math.floor(((Number(dtMs) || 0) + 7 * 3600 * 1000) / 86400000);
+        const cleanRef = String(refStr || "").trim();
+        const hit = pool.find((ex) => {
+          if (ex.consumed || ex.kind !== kind) return false;
+          if (cleanRef && ex.refNo && cleanRef === ex.refNo) return true;
+          return Math.abs(ex.amount - amt) < 500 && Math.abs(ex.dayKey - dayKey) <= 3;
+        });
+        if (hit) {
+          hit.consumed = true;
+          return true;
+        }
+        return false;
+      };
+      const existingCc = pool
+        .filter((ex) => ex.kind === "CC_PAYMENT" && inPeriod(ex.rawDateMs))
+        .reduce((a, b) => a + b.amount, 0);
+      const ccRows = parsedRows.filter(
+        (r) => r.dupStatus === "EXCLUDED_CC" && Number(r.type) === 0 && Number(r.amount) > 0
+      );
+      const totalCc = ccRows.reduce((a, b) => a + Math.round(Number(b.amount) || 0), 0);
+      if (existingCc < totalCc - 500) {
+        ccRows.forEach((r) => {
+          const dtMs = Number(r.actual_date || r.date) || 0;
+          const amt = Math.round(Number(r.amount) || 0);
+          if (minBcaAnchorMs > 0 && dtMs <= minBcaAnchorMs) return;
+          if (!consumeCf("CC_PAYMENT", dtMs, amt, r.ref_no)) {
+            simTransfers.push({ date_ms: dtMs, kind: "CC_PAYMENT", amount: amt });
+          }
+        });
+      }
+      const existingRdn = pool
+        .filter((ex) => ex.kind === "RDN_WITHDRAW" && inPeriod(ex.rawDateMs))
+        .reduce((a, b) => a + b.amount, 0);
+      const rdnRows = parsedRows.filter(
+        (r) =>
+          r.dupStatus === "EXCLUDED_RDN_WD" &&
+          !r.matchedExisting &&
+          Number(r.type) === 1 &&
+          Number(r.amount) > 0
+      );
+      const totalRdn = rdnRows.reduce((a, b) => a + Math.round(Number(b.amount) || 0), 0);
+      if (existingRdn < totalRdn - 500) {
+        rdnRows.forEach((r) => {
+          const dtMs = Number(r.actual_date || r.date) || 0;
+          const amt = Math.round(Number(r.amount) || 0);
+          if (minRdnAnchorMs > 0 && dtMs <= minRdnAnchorMs) return;
+          if (!consumeCf("RDN_WITHDRAW", dtMs, amt, r.ref_no)) {
+            simTransfers.push({ date_ms: dtMs, kind: "RDN_WITHDRAW", amount: amt });
+          }
+        });
+      }
+    }
+
+    const afterState = computeLiveCashState({
+      cashAnchors,
+      cashPosition,
+      transactions: simTxs,
+      cashTransfers: simTransfers,
+      accountSettings
+    });
+
+    return {
+      beforeBca: beforeState.saldo_bca,
+      afterBca: afterState.saldo_bca,
+      beforeCc: beforeState.tagihan_cc,
+      afterCc: afterState.tagihan_cc
+    };
+  }, [
+    parsedRows,
+    closingMode,
+    closingAudit,
+    closingFxChecks,
+    closingOrphanChecks,
+    transactions,
+    cashAnchors,
+    cashPosition,
+    cashTransfers,
+    accountSettings,
+    parseMeta
+  ]);
+
   async function handleCommitImport() {
     const fxCheckedList =
       closingMode && closingAudit
@@ -2792,6 +2950,35 @@ export default function TransactionsTab({
 
           {parsedRows.length > 0 && (
             <div className="mt-2">
+              {closingBalancePreview && (
+                <div
+                  className="recon-box mb-2"
+                  style={{
+                    padding: "0.55rem 0.75rem",
+                    fontSize: "0.78rem",
+                    display: "flex",
+                    flexWrap: "wrap",
+                    gap: "0.45rem 1rem",
+                    alignItems: "center"
+                  }}
+                >
+                  <strong style={{ fontSize: "0.75rem" }}>Estimasi Saldo Setelah Simpan:</strong>
+                  <span className="num-cell">
+                    RK BCA:{" "}
+                    <span className="muted">{formatRp(closingBalancePreview.beforeBca)}</span> →{" "}
+                    <strong className={closingBalancePreview.afterBca < 0 ? "text-danger" : ""}>
+                      {formatRp(closingBalancePreview.afterBca)}
+                    </strong>
+                  </span>
+                  <span className="num-cell">
+                    CC BCA:{" "}
+                    <span className="muted">{formatRp(closingBalancePreview.beforeCc)}</span> →{" "}
+                    <strong className={closingBalancePreview.afterCc < 0 ? "text-danger" : ""}>
+                      {formatRp(closingBalancePreview.afterCc)}
+                    </strong>
+                  </span>
+                </div>
+              )}
               <div className="card-header">
                 <div className="segmented-mini">
                   <button
