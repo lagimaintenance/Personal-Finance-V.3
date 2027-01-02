@@ -1,0 +1,111 @@
+name: Apps Script
+on:
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/apps-script.yml'
+      - 'scripts/deploy-gas.mjs'
+      - 'backend/*.gs'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: apps-script-production
+  cancel-in-progress: false
+
+jobs:
+  verify:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    outputs:
+      deploy: ${{ steps.changes.outputs.deploy }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - id: changes
+        if: github.event_name == 'push'
+        env:
+          BEFORE: ${{ github.event.before }}
+        run: |
+          set -eu
+          # Installing or editing automation always runs in read-only mode.
+          git diff --name-only "$BEFORE" "$GITHUB_SHA" > "$RUNNER_TEMP/changes"
+          if grep -Eq '^backend/[^/]+\.gs$' "$RUNNER_TEMP/changes" &&
+             ! grep -Eq '^(\.github/workflows/apps-script\.yml|scripts/deploy-gas\.mjs)$' "$RUNNER_TEMP/changes"; then
+            echo "deploy=true" >> "$GITHUB_OUTPUT"
+          fi
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: node scripts/deploy-gas.mjs --check-only
+      - run: npm install --global --ignore-scripts @google/clasp@3.4.1
+      - name: Verify both projects without publishing
+        env:
+          CLASPRC_JSON: ${{ secrets.CLASPRC_JSON }}
+        run: |
+          set -eu
+          umask 077
+          export HOME="$(mktemp -d)"
+          trap 'rm -f "$HOME/.clasprc.json"' EXIT
+          test -n "$CLASPRC_JSON" || { echo "::error::Missing CLASPRC_JSON"; exit 1; }
+          printf '%s' "$CLASPRC_JSON" > "$HOME/.clasprc.json"
+          unset CLASPRC_JSON
+          failed=0
+          for target in primary secondary; do
+            if node scripts/deploy-gas.mjs --dry-run --target="$target" >/dev/null 2>&1; then
+              echo "$target passed"
+            else
+              echo "::error::$target failed. Check clasp login, Apps Script API and project access."
+              failed=1
+            fi
+          done
+          exit "$failed"
+
+  tests:
+    needs: verify
+    if: needs.verify.outputs.deploy == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm ci
+      - run: npm run check
+
+  deploy:
+    needs: [verify, tests]
+    if: needs.verify.outputs.deploy == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm install --global --ignore-scripts @google/clasp@3.4.1
+      - name: Update existing deployments
+        env:
+          CLASPRC_JSON: ${{ secrets.CLASPRC_JSON }}
+        run: |
+          set -eu
+          umask 077
+          export HOME="$(mktemp -d)"
+          trap 'rm -f "$HOME/.clasprc.json"' EXIT
+          printf '%s' "${CLASPRC_JSON:?Missing CLASPRC_JSON}" > "$HOME/.clasprc.json"
+          unset CLASPRC_JSON
+          for target in primary secondary; do
+            node scripts/deploy-gas.mjs --skip-check --target="$target" --desc="GitHub $GITHUB_SHA" >/dev/null 2>&1 ||
+              { echo "::error::Deployment failed for $target. Check live versions before retrying."; exit 1; }
+            echo "$target deployed"
+          done
