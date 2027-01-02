@@ -2565,3 +2565,39 @@
   color: var(--text);
   font-weight: 600;
 }
+
+.ov-summary-toggle {
+  display: none;
+}
+
+@media (max-width: 768px) {
+  .ov-summary-toggle {
+    display: inline-flex;
+    align-self: center;
+    align-items: center;
+    justify-content: center;
+    gap: .4rem;
+    min-height: 44px;
+    padding: 0 .85rem;
+    margin-block: -.65rem;
+    border: 0;
+    background: transparent;
+    color: var(--text-secondary);
+    font: inherit;
+    font-size: .82rem;
+    font-weight: 600;
+    cursor: pointer;
+  }
+
+  .ov-summary-toggle svg {
+    color: var(--accent-green);
+  }
+
+  .ov-summary-toggle[aria-expanded="true"] svg {
+    transform: rotate(180deg);
+  }
+
+  .ov-summary-toggle[aria-expanded="false"] + .ov-kpi-trio {
+    display: none;
+  }
+}

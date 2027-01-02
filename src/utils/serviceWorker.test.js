@@ -20,7 +20,7 @@ function harness() {
     },
     caches: {
       open: async () => cache,
-      keys: async () => ["other-app", "personal-finance-shell-v391", "personal-finance-shell-v3103"],
+      keys: async () => ["other-app", "personal-finance-shell-v391", "personal-finance-shell-v3104"],
       delete: async key => deleted.push(key)
     },
     fetch: async r => { calls.push(r); throw Error("offline"); },

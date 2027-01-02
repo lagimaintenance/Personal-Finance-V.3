@@ -4,6 +4,7 @@ import {
   Check,
   Pencil,
   ArrowUpRight,
+  ChevronDown,
   ChevronRight,
   X,
   Eye,
@@ -238,6 +239,7 @@ export default function OverviewTab({
   const [spendDim, setSpendDim] = useState("category"); // "category" | "source" | "allocation"
   const [calendarMonth, setCalendarMonth] = useState(() => selectedMonth);
   const [storyOpen, setStoryOpen] = useState(false);
+  const [summaryExpanded, setSummaryExpanded] = useState(false);
   const [creatorExpanded, setCreatorExpanded] = useState(false);
   const [showAllCats, setShowAllCats] = useState(false);
   const [hoveredCatId, setHoveredCatId] = useState(null);
@@ -979,6 +981,7 @@ export default function OverviewTab({
                   className="ed-icon-ghost"
                   onClick={() => {
                     playVaultLock();
+                    setSummaryExpanded(false);
                     onRelockZen();
                   }}
                   title="Kunci kembali ke mode Fullscreen Zen"
@@ -1422,7 +1425,17 @@ export default function OverviewTab({
 
       {/* ==================== STAGE 2: UNIFIED ANALYTICAL BENTO (KPIs + TWINS + BREAKDOWN + INSIGHTS) ==================== */}
       <div className="ov-visual-stage">
-        <div className="ov-kpi-trio" aria-label="Ringkasan Saldo dan Investasi">
+        <button
+          type="button"
+          className="ov-summary-toggle"
+          aria-expanded={summaryExpanded}
+          aria-controls="overview-summary"
+          onClick={() => setSummaryExpanded((expanded) => !expanded)}
+        >
+          {summaryExpanded ? "Tutup rincian" : "Lihat saldo & investasi"}
+          <ChevronDown size={16} aria-hidden="true" />
+        </button>
+        <div id="overview-summary" className="ov-kpi-trio" aria-label="Ringkasan Saldo dan Investasi">
           {/* Cash Bersih — Klik untuk buka Dompet & Multi-Rekening */}
           <div className="ov-kpi-tile is-wallet-link">
             <div className="ed-metric-top">
