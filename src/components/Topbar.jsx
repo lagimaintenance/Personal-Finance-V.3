@@ -59,28 +59,20 @@ function BrandSilhouette({ size = 20, idSuffix = "main" }) {
   );
 }
 
-function getSyncTone(syncStatus, syncing) {
-  if (syncing) return "syncing";
-  const lower = String(syncStatus || "").toLowerCase();
-  if (lower.includes("offline") || lower.includes("gagal") || lower.includes("error")) {
-    return "warn";
-  }
-  return "ok";
-}
-
-function getShortSyncLabel(syncStatus, syncing) {
-  if (syncing) return "Sync...";
-  const lower = String(syncStatus || "").toLowerCase();
-  if (lower.includes("demo")) return "Demo";
-  if (lower.includes("offline") || lower.includes("gagal") || lower.includes("error")) return "Offline";
-  return "Live";
-}
+const syncLabels = {
+  loading: "Sync…",
+  history: "Riwayat…",
+  failed: "Cek data",
+  demo: "Demo",
+  live: "Live"
+};
 
 export default function Topbar({
   tabs,
   activeTab,
   onSelectTab,
   syncStatus,
+  syncPhase,
   syncing,
   theme,
   soundEnabled = true,
@@ -97,8 +89,8 @@ export default function Topbar({
 }) {
   const [menuOpen, setMenuOpen] = useState(false);
   const pillRef = useRef(null);
-  const syncTone = getSyncTone(syncStatus, syncing);
-  const shortSyncLabel = getShortSyncLabel(syncStatus, syncing);
+  const syncTone = syncPhase === "failed" ? "warn" : syncing ? "syncing" : "ok";
+  const shortSyncLabel = syncLabels[syncPhase];
 
   useEffect(() => {
     if (zenLocked) setMenuOpen(false);

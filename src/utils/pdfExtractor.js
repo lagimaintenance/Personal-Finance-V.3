@@ -1,17 +1,9 @@
-function ensurePdfWorker() {
-  if (!window.pdfjsLib) {
-    throw new Error("Library PDF.js belum termuat. Periksa koneksi internet lalu refresh halaman.");
-  }
-  if (!window.pdfjsLib.GlobalWorkerOptions.workerSrc) {
-    window.pdfjsLib.GlobalWorkerOptions.workerSrc =
-      "https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js";
-  }
-}
-
+import { loadImportLibrary } from "./importLibraries.js";
 export async function extractTextFromPdfFile(file, onProgress) {
-  ensurePdfWorker();
+  const pdfjs = await loadImportLibrary("pdfjsLib");
+  pdfjs.GlobalWorkerOptions.workerSrc ||= "https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js";
   const buf = await file.arrayBuffer();
-  const pdf = await window.pdfjsLib.getDocument({ data: buf }).promise;
+  const pdf = await pdfjs.getDocument({ data: buf, isEvalSupported: false }).promise;
   const pageTexts = [];
 
   for (let p = 1; p <= pdf.numPages; p++) {

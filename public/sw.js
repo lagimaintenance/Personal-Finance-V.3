@@ -1,69 +1,51 @@
-const CACHE_NAME = "personal-finance-shell-v391";
-const SHELL_ASSETS = [
-  "/",
-  "/index.html",
-  "/manifest.webmanifest",
-  "/favicon.svg",
-  "/icons/icon-192.png",
-  "/icons/icon-512.png"
-];
+const PREFIX = "personal-finance-shell-v";
+const CACHE_NAME = PREFIX + "392";
+const SHELL = ["/index.html", "/manifest.webmanifest", "/favicon.svg",
+  "/icons/icon-192.png", "/icons/icon-512.png"];
 
-self.addEventListener("install", (event) => {
-  event.waitUntil(
-    caches
-      .open(CACHE_NAME)
-      .then((cache) => cache.addAll(SHELL_ASSETS))
-      .then(() => self.skipWaiting())
-      .catch(() => self.skipWaiting())
-  );
+self.addEventListener("install", event => {
+  event.waitUntil((async () => {
+    const cache = await caches.open(CACHE_NAME);
+    // Keep the last installed worker if a new shell or its entry bundle fails.
+    await cache.addAll(SHELL.map(path => new Request(new URL(path, self.location.origin), { cache: "reload" })));
+    const html = await (await cache.match("/index.html")).text();
+    const entries = [...html.matchAll(/(?:src|href)="(\/assets\/[^"]+\.(?:js|css))"/g)].map(m => m[1]);
+    if (entries.length) await cache.addAll([...new Set(entries)]);
+  })());
 });
 
-self.addEventListener("activate", (event) => {
-  event.waitUntil(
-    caches
-      .keys()
-      .then((keys) =>
-        Promise.all(
-          keys.filter((k) => k !== CACHE_NAME).map((k) => caches.delete(k))
-        )
-      )
-      .then(() => self.clients.claim())
-  );
+self.addEventListener("activate", event => {
+  event.waitUntil((async () => {
+    const old = (await caches.keys()).filter(key => key.startsWith(PREFIX) && key !== CACHE_NAME);
+    await Promise.all(old.map(key => caches.delete(key)));
+    await self.clients.claim();
+  })());
 });
 
-self.addEventListener("fetch", (event) => {
-  const req = event.request;
-  // Never intercept non-GET requests (e.g. Google Apps Script POST / AI calls)
-  if (req.method !== "GET") return;
-
-  const url = new URL(req.url);
-  // Only handle same-origin app shell & static assets
-  if (url.origin !== self.location.origin) return;
-
-  // Navigation requests: Network-first with offline index.html fallback
-  if (req.mode === "navigate") {
-    event.respondWith(
-      fetch(req)
-        .then((res) => {
-          const copy = res.clone();
-          caches.open(CACHE_NAME).then((cache) => cache.put(req, copy)).catch(() => {});
-          return res;
-        })
-        .catch(() => caches.match("/index.html"))
-    );
-    return;
+async function staticAsset(request) {
+  const cache = await caches.open(CACHE_NAME).catch(() => null);
+  const hit = await cache?.match(request).catch(() => null);
+  if (hit) return hit;
+  const response = await fetch(request);
+  // Firebase can return the SPA HTML fallback for an expired chunk URL.
+  if (cache && response.status === 200 && response.type === "basic" &&
+      !response.headers.get("Content-Type")?.includes("text/html")) {
+    await cache.put(request, response.clone()).catch(() => {});
   }
+  return response;
+}
 
-  // Static assets: Network-first with cache fallback
-  event.respondWith(
-    fetch(req)
-      .then((res) => {
-        if (res && res.status === 200 && res.type === "basic") {
-          const copy = res.clone();
-          caches.open(CACHE_NAME).then((cache) => cache.put(req, copy)).catch(() => {});
-        }
-        return res;
-      })
-      .catch(() => caches.match(req))
-  );
+self.addEventListener("fetch", event => {
+  const req = event.request;
+  if (req.method !== "GET") return;
+  const url = new URL(req.url);
+  if (url.origin !== self.location.origin) return;
+  if (req.mode === "navigate") {
+    event.respondWith(fetch(req).catch(async () => {
+      const cache = await caches.open(CACHE_NAME);
+      return (await cache.match("/index.html")) || Response.error();
+    }));
+  } else if (url.pathname.startsWith("/assets/") || SHELL.slice(1).includes(url.pathname)) {
+    event.respondWith(staticAsset(req));
+  }
 });

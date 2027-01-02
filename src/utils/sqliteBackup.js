@@ -1,10 +1,9 @@
+import { loadImportLibrary } from "./importLibraries.js";
 import { parseNumberLoose, formatPeriodDisplay, parseAnyPeriodToTimestamp } from "./formatters.js";
 
 async function getSqlEngine() {
-  if (!window.initSqlJs) {
-    throw new Error("Library sql.js belum termuat. Periksa koneksi internet lalu refresh.");
-  }
-  return await window.initSqlJs({
+  const initSqlJs = await loadImportLibrary("initSqlJs");
+  return initSqlJs({
     locateFile: (file) => `https://cdnjs.cloudflare.com/ajax/libs/sql.js/1.10.3/${file}`
   });
 }

@@ -1,3 +1,4 @@
+import { indexLedger, searchLedger } from "../utils/ledgerSearch.js";
 import React, { useMemo, useState, useEffect, useRef } from "react";
 import { createPortal } from "react-dom";
 import { motion } from "motion/react";
@@ -882,8 +883,7 @@ export default function TransactionsTab({
     );
   };
 
-  const filteredAndSortedTx = useMemo(() => {
-    const q = searchQuery.trim().toLowerCase();
+  const ledgerIndex = useMemo(() => {
     const list = transactions.filter((tx) => {
       if (filterMonth !== "all" && getMonthKey(tx.date) !== filterMonth) return false;
       if (filterDate && toIsoDateInputValue(tx.date) !== filterDate) return false;
@@ -895,22 +895,22 @@ export default function TransactionsTab({
         return false;
       }
       if (filterCategory !== "all" && String(tx.id_category) !== filterCategory) return false;
-      if (q) {
-        const hay = `${tx._id} ${tx.desc} ${tx.ref_no || ""} ${tx.source || ""}`.toLowerCase();
-        if (!hay.includes(q)) return false;
-      }
       return true;
     });
 
-    const sorted = [...list];
-    sorted.sort((a, b) => {
+    list.sort((a, b) => {
       if (sortBy === "date_asc") return a.date - b.date || a._id - b._id;
       if (sortBy === "amount_desc") return b.amount - a.amount || b.date - a.date;
       if (sortBy === "amount_asc") return a.amount - b.amount || b.date - a.date;
       return b.date - a.date || b._id - a._id;
     });
-    return sorted;
-  }, [transactions, filterMonth, filterDate, filterType, filterSource, filterAllocation, filterCategory, searchQuery, sortBy]);
+    return indexLedger(list);
+  }, [transactions, filterMonth, filterDate, filterType, filterSource, filterAllocation, filterCategory, sortBy]);
+
+  const filteredAndSortedTx = useMemo(
+    () => searchLedger(ledgerIndex, searchQuery),
+    [ledgerIndex, searchQuery]
+  );
 
   useEffect(() => {
     setCurrentPage(1);
@@ -3211,11 +3211,12 @@ export default function TransactionsTab({
         <div className="ed-search-wrap">
           <Search size={14} className="ed-search-icon" />
           <input
-            type="text"
+            type="search"
             value={searchQuery}
             onChange={(e) => setSearchQuery(e.target.value)}
-            placeholder="Cari..."
-            aria-label="Cari transaksi"
+            placeholder="Cari transaksi atau Rp 50.000"
+            aria-label="Cari transaksi, referensi, atau nominal tepat dengan awalan Rp"
+            onKeyDown={e => { if (e.key === "Escape") setSearchQuery(""); }}
           />
         </div>
 

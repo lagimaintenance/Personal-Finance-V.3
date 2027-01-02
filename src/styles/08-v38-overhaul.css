@@ -1,13 +1,13 @@
 /* ==========================================================================
    08 — v3.8 COHESIVE VISUAL OVERHAUL
-   1. Geometric Display Typography (Montserrat / Century Gothic) + Subtle Rp Prefix
+   1. Tabular system numerals + Subtle Rp Prefix
    2. De-Boxed 3-Level Surfaces, Whitespace Rhythm & Single Ambient Focal Glow
    3. Strict 3-Tier Radii (8px / 14px / 999px) & Soft-Tinted Status Pills
    4. Segmented Control Rails for Filters, Modes & Sub-Tabs
    5. Mobile-First Touch Comfort (44px Rows) & Native-Feel Bottom Sheet Modals
    ========================================================================== */
 
-/* 1. TYPOGRAPHY: Plus Jakarta Sans body + Montserrat/Century Gothic headings & numbers */
+/* 1. TYPOGRAPHY: UI headings and system numerals */
 body {
   font-family: var(--font-sans);
   background-color: var(--bg);
@@ -32,7 +32,9 @@ h1, h2, h3,
 .ed-val,
 .mini-stat-val,
 .kpi-val,
-.dnw-hero-val {
+.dnw-hero-val,
+.ms-big-num {
+  font-family: system-ui, -apple-system, sans-serif;
   font-variant-numeric: tabular-nums lining-nums;
 }
 

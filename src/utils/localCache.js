@@ -1,3 +1,4 @@
+import { isCompleteSnapshot } from "./syncSnapshot.js";
 /**
  * IndexedDB Stale-While-Revalidate Local Cache (v2.15)
  * Memuat snapshot data keuangan terakhir dalam < 100ms saat web / APK dibuka,
@@ -55,7 +56,7 @@ export async function readCachedSnapshot(apiUrl) {
 }
 
 export async function writeCachedSnapshot(apiUrl, payload) {
-  if (!apiUrl || !payload) return;
+  if (!apiUrl || !isCompleteSnapshot(payload)) return;
   try {
     const db = await openCacheDb();
     if (!db) return;

@@ -1,3 +1,4 @@
+import { validateCore, joinHistory, isCompleteSnapshot } from "./utils/syncSnapshot.js";
 import React, { useState, useEffect, useCallback, useMemo, useRef, lazy, Suspense } from "react";
 import { AnimatePresence, motion } from "motion/react";
 import { LayoutGrid, ArrowLeftRight, TrendingUp, ArrowLeft, ShieldCheck } from "lucide-react";
@@ -169,6 +170,9 @@ export default function App() {
   const aiMemorySeqRef = useRef(0);
   const validFromSeqRef = useRef(0);
   const loadSeqRef = useRef(0);
+  const [syncPhase, setSyncPhase] = useState("loading");
+  const completeAccount = useRef(null);
+  const changeRevision = useRef(0);
   const [historyPartial, setHistoryPartial] = useState(false);
 
   useEffect(() => {
@@ -228,6 +232,10 @@ export default function App() {
         );
       }
       const activeCreds = overrideCreds || creds;
+      // A read started before a local edit must not roll that edit back.
+      if (/^(add|update|delete|batch|upsert|save|clear|setContext|nw_backfill)/.test(payload.action)) {
+        changeRevision.current++;
+      }
       return await apiPost({
         apiUrl: activeCreds.apiUrl,
         password: activeCreds.password,
@@ -243,7 +251,7 @@ export default function App() {
     const preserveOlder = Boolean(
       options?.preserveOlderTx || (isPartial && options?.mergeRecentOnly)
     );
-    const sortedCats = (d.categories || []).sort((a, b) =>
+    const sortedCats = [...(d.categories || [])].sort((a, b) =>
       String(a.NAME || "").localeCompare(String(b.NAME || ""))
     );
     const normalizeRows = (rows) =>
@@ -336,9 +344,13 @@ export default function App() {
 
       const loadSeq = ++loadSeqRef.current;
 
+      let receivedCore = false;
+      const revision = changeRevision.current;
+      const keepSnapshot = completeAccount.current?.url === activeCreds.apiUrl;
+      setSyncing(true);
+      setSyncPhase("loading");
       if (!silent) {
-        setSyncing(true);
-        setSyncStatus(hasWarmCache ? "Memperbarui..." : "Sync...");
+        setSyncStatus(hasWarmCache ? "Cache lokal · Memperbarui…" : "Sync...");
       }
 
       try {
@@ -354,7 +366,13 @@ export default function App() {
           }
         }
         if (loadSeq !== loadSeqRef.current) return false;
-        const d = res.data || {};
+        // getCore omits the optional mutualFunds field on some deployments.
+        // Only inherit it from a confirmed snapshot for this exact endpoint.
+        const d = keepSnapshot && res.data && res.data.mutualFunds === undefined
+          ? { ...res.data, mutualFunds: completeAccount.current.mutualFunds }
+          : res.data;
+        validateCore(d);
+        if (revision !== changeRevision.current) throw new Error("Data berubah saat sinkronisasi.");
         const isPartial = Boolean(d.partialHistory);
 
         saveCredentials(activeCreds.apiUrl, activeCreds.password);
@@ -362,110 +380,59 @@ export default function App() {
         setLoginVisible(false);
         setLoginError("");
 
-        const { normalizedTx } = applyDatasetToState(d, isAutoLogin, {
-          mergeRecentOnly: isPartial,
-          preserveOlderTx: isPartial
-        });
-
-        const nowStr = new Date().toLocaleTimeString("id-ID", {
-          hour: "2-digit",
-          minute: "2-digit"
-        });
-
+        // On a cold start keep the recent view interactive. On refresh keep
+        // the last complete view together until both reads succeed.
+        if (!isPartial || !keepSnapshot) {
+          applyDatasetToState(d, isAutoLogin, {
+            mergeRecentOnly: isPartial,
+            preserveOlderTx: isPartial
+          });
+        }
+        receivedCore = true;
+        let finalCount = d.transactions.length;
         if (!isPartial) {
           // Simpan snapshot lengkap ke IndexedDB untuk Instant Load pada kunjungan berikutnya
           writeCachedSnapshot(activeCreds.apiUrl, d);
-          setSyncStatus(`${normalizedTx.length.toLocaleString("id-ID")} trx · ${nowStr}`);
         } else {
-          const totalHint = Number(d.totalTxCount) || normalizedTx.length;
-          const labelCount =
-            totalHint > normalizedTx.length
-              ? `${normalizedTx.length.toLocaleString("id-ID")}/${totalHint.toLocaleString("id-ID")}`
-              : normalizedTx.length.toLocaleString("id-ID");
-          setSyncStatus(`${labelCount} trx · ${nowStr} (Histori...)`);
-
-          // Stage 2: hydrate full history in background without blocking initial interactive render
-          post({ action: "getHistory" }, activeCreds)
-            .then((hRes) => {
-              if (loadSeq !== loadSeqRef.current) return;
-              const h = hRes?.data || {};
-              const fullTx = Array.isArray(h.transactions)
-                ? h.transactions
-                    .map((tx) => ({
-                      ...tx,
-                      _id: Number(tx._id),
-                      id_category: Number(tx.id_category),
-                      type: Number(tx.type),
-                      date: Number(tx.date),
-                      amount: Number(tx.amount) || 0,
-                      desc: String(tx.desc || "")
-                    }))
-                    .sort((a, b) => b.date - a.date || b._id - a._id)
-                : null;
-              if (fullTx) {
-                setTransactions((prev) => {
-                  const inFlightOptimistic = prev.filter((t) => Number(t._id) < 0);
-                  if (!inFlightOptimistic.length) return fullTx;
-                  return [...inFlightOptimistic, ...fullTx].sort(
-                    (a, b) => b.date - a.date || b._id - a._id
-                  );
-                });
-              }
-              if (Array.isArray(h.stockTransactions)) {
-                setStockTransactions(h.stockTransactions);
-              }
-              if (Array.isArray(h.netWorthDaily)) {
-                setNetWorthDaily(h.netWorthDaily);
-              }
-              setHistoryPartial(false);
-              const fullDataset = {
-                ...d,
-                partialHistory: false,
-                transactions: fullTx || d.transactions,
-                stockTransactions: Array.isArray(h.stockTransactions)
-                  ? h.stockTransactions
-                  : d.stockTransactions,
-                netWorthDaily: Array.isArray(h.netWorthDaily)
-                  ? h.netWorthDaily
-                  : d.netWorthDaily
-              };
-              writeCachedSnapshot(activeCreds.apiUrl, fullDataset);
-              const doneStr = new Date().toLocaleTimeString("id-ID", {
-                hour: "2-digit",
-                minute: "2-digit"
-              });
-              const finalCount = fullTx ? fullTx.length : normalizedTx.length;
-              setSyncStatus(`${finalCount.toLocaleString("id-ID")} trx · ${doneStr}`);
-            })
-            .catch(() => {
-              if (loadSeq !== loadSeqRef.current) return;
-              // Keep core data interactive and keep historyPartial=true so partial rows never overwrite full cache
-              setSyncStatus(`${normalizedTx.length.toLocaleString("id-ID")} trx · ${nowStr} (Core)`);
-            });
+          setSyncPhase("history");
+          setSyncStatus(keepSnapshot ? "Memperbarui riwayat…" : "Memuat riwayat…");
+          const hRes = await post({ action: "getHistory" }, activeCreds);
+          if (loadSeq !== loadSeqRef.current) return false;
+          if (revision !== changeRevision.current) throw new Error("Data berubah saat sinkronisasi.");
+          const fullDataset = joinHistory(d, hRes.data);
+          applyDatasetToState(fullDataset, false);
+          finalCount = fullDataset.transactions.length;
+          writeCachedSnapshot(activeCreds.apiUrl, fullDataset);
         }
-
+        completeAccount.current = { url: activeCreds.apiUrl, mutualFunds: d.mutualFunds, at: Date.now() };
+        const time = new Date().toLocaleTimeString("id-ID", { hour: "2-digit", minute: "2-digit" });
+        setSyncStatus(`${finalCount.toLocaleString("id-ID")} trx · ${time}`);
+        setSyncPhase("live");
         if (!isAutoLogin && !silent) showToast("Tersinkron.", "success");
         return true;
       } catch (err) {
         if (loadSeq !== loadSeqRef.current) return false;
         const isAuthErr = /password|unauthorized|tidak valid/i.test(String(err?.message || ""));
-        if (silent && !isAuthErr) {
-          return false;
-        }
-        if (hasWarmCache && !isAuthErr) {
-          setSyncStatus("Mode Cache (Offline)");
-          showToast("Menampilkan cache lokal (gagal sync live).", "info");
+        setSyncPhase("failed");
+        if (!isAuthErr && (receivedCore || keepSnapshot || silent)) {
+          const at = completeAccount.current?.at;
+          const stamp = at ? new Date(at).toLocaleString("id-ID", {
+            day: "numeric", month: "short", hour: "2-digit", minute: "2-digit"
+          }) : "";
+          setSyncStatus(keepSnapshot
+            ? `${navigator.onLine === false ? "Offline" : "Pembaruan gagal"} · Data terakhir ${stamp}`
+            : "Riwayat belum lengkap · Saldo sementara");
         } else {
           setSyncStatus("Offline");
           showToast(err.message, "error");
-          if (isAutoLogin) {
+          if (isAutoLogin || isAuthErr) {
             setLoginError(err.message);
             setLoginVisible(true);
           }
         }
         return false;
       } finally {
-        if (!silent && loadSeq === loadSeqRef.current) setSyncing(false);
+        if (loadSeq === loadSeqRef.current) setSyncing(false);
       }
     },
     [creds, post, showToast, applyDatasetToState]
@@ -474,6 +441,9 @@ export default function App() {
   const enterDemoMode = useCallback(
     (unlockImmediately = false) => {
       loadSeqRef.current += 1;
+      completeAccount.current = null;
+      setSyncPhase("demo");
+      setSyncing(false);
       const demo = buildDemoDataset();
       setDemoMode(true);
       setLoginVisible(false);
@@ -508,14 +478,11 @@ export default function App() {
       setCreds(saved);
       let warmed = false;
       const cached = await readCachedSnapshot(saved.apiUrl);
-      if (!cancelled && cached && Array.isArray(cached.transactions)) {
+      if (!cancelled && isCompleteSnapshot(cached)) {
+        completeAccount.current = { url: saved.apiUrl, mutualFunds: cached.mutualFunds, at: cached.cachedAt };
         applyDatasetToState(cached, true);
         setLoginVisible(false);
         warmed = true;
-        const tStr = cached.cachedAt
-          ? new Date(cached.cachedAt).toLocaleTimeString("id-ID", { hour: "2-digit", minute: "2-digit" })
-          : "";
-        setSyncStatus(`Cache ${tStr} · Sync...`);
       }
 
       if (!cancelled) {
@@ -532,6 +499,7 @@ export default function App() {
   // Keep local IndexedDB snapshot warm whenever user edits/saves data
   useEffect(() => {
     if (demoMode || historyPartial || !creds.apiUrl || loginVisible || transactions.length === 0) return;
+    if (syncPhase !== "live") return;
     const timer = setTimeout(() => {
       writeCachedSnapshot(creds.apiUrl, {
         settings: accountSettings,
@@ -557,6 +525,7 @@ export default function App() {
   }, [
     demoMode,
     historyPartial,
+    syncPhase,
     creds.apiUrl,
     loginVisible,
     accountSettings,
@@ -581,6 +550,9 @@ export default function App() {
   function clearInMemoryAccountState() {
     loadSeqRef.current += 1;
     setHistoryPartial(false);
+    completeAccount.current = null;
+    setSyncing(false);
+    setSyncPhase("loading");
     resetSesiAgen();
     setAiOpen(false);
     setTransactions([]);
@@ -2161,6 +2133,7 @@ export default function App() {
         }}
         zenLocked={effectiveZenLocked}
         hiddenOnScroll={topbarHidden}
+        syncPhase={syncPhase}
         syncStatus={syncStatus}
         syncing={syncing}
         theme={theme}
@@ -2188,6 +2161,14 @@ export default function App() {
       />
 
       <main className="container">
+        {!loginVisible && !demoMode && (syncPhase === "failed" || syncPhase === "history") && (
+          <div className={`sync-notice ${syncPhase}`} role="status">
+            <span>{syncStatus}{historyPartial && syncPhase === "history" ? " Saldo sementara." : ""}</span>
+            {syncPhase === "failed" && (
+              <button type="button" onClick={() => loadAllData(false)}>Coba lagi</button>
+            )}
+          </div>
+        )}
         <AnimatePresence mode="wait">
           {activeTab === "overview" && (
             <motion.div
