@@ -1,5 +1,5 @@
 const PREFIX = "personal-finance-shell-v";
-const CACHE_NAME = PREFIX + "3101";
+const CACHE_NAME = PREFIX + "3102";
 const SHELL = ["/index.html", "/manifest.webmanifest", "/favicon.svg",
   "/icons/icon-192.png", "/icons/icon-512.png"];
 
