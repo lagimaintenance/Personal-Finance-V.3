@@ -555,7 +555,6 @@
   font-size: 0.82rem;
   font-weight: 600;
   color: var(--text-muted);
-  text-transform: uppercase;
   letter-spacing: 0.06em;
 }
 
@@ -1086,7 +1085,6 @@
   padding: 0.65rem 0.55rem;
   font-size: 0.7rem;
   font-weight: 600;
-  text-transform: uppercase;
   letter-spacing: 0.05em;
   color: var(--text-muted);
 }
@@ -2168,7 +2166,6 @@ body,
 .ai-council-sec-lbl {
   font-size: 0.61rem;
   font-weight: 700;
-  text-transform: uppercase;
   letter-spacing: 0.04em;
   color: var(--text-muted);
   margin-top: 0.25rem;
@@ -2238,7 +2235,6 @@ body,
   font-size: 0.6rem;
   font-weight: 600;
   letter-spacing: 0.04em;
-  text-transform: uppercase;
   background: rgba(34, 197, 94, 0.14);
   color: var(--success);
   vertical-align: middle;
@@ -2957,7 +2953,6 @@ body,
 
 .nw-sim-field span {
   font-size: 0.67rem;
-  text-transform: uppercase;
   letter-spacing: 0.05em;
   color: var(--text-muted);
 }
@@ -2979,7 +2974,6 @@ body,
 
 .nw-sim-result span {
   font-size: 0.66rem;
-  text-transform: uppercase;
   letter-spacing: 0.05em;
 }
 

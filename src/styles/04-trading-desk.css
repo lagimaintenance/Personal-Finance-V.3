@@ -77,7 +77,6 @@
 .td-field span {
   font-size: 0.68rem;
   font-weight: 700;
-  text-transform: uppercase;
   letter-spacing: 0.05em;
   color: var(--text-muted);
 }
@@ -354,7 +353,6 @@
   font-weight: 700;
   padding: 0.08rem 0.34rem;
   border-radius: 4px;
-  text-transform: uppercase;
   letter-spacing: 0.03em;
 }
 

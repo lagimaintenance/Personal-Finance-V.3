@@ -814,8 +814,8 @@ export default function DeskRoundtable({
                       : jv.isBilling
                       ? "BILLING 402"
                       : jv.isQuota
-                      ? "QUOTA"
-                      : "SKIP";
+                      ? "Quota"
+                      : "Skip";
                     return (
                       <div key={`jv-${jv.brain}`} className={`rt-msg is-${m.id}`}>
                         <div className="rt-msg-head">

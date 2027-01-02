@@ -439,7 +439,6 @@ textarea:focus {
   text-align: left;
   font-size: 0.71rem;
   font-weight: 600;
-  text-transform: uppercase;
   letter-spacing: 0.04em;
   color: var(--text-muted);
   background: var(--bg-elevated);
@@ -1234,7 +1233,6 @@ textarea:focus {
   align-items: center;
   font-size: 0.69rem;
   font-weight: 600;
-  text-transform: uppercase;
   letter-spacing: 0.05em;
   color: var(--text-muted);
 }

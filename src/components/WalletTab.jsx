@@ -576,7 +576,7 @@ export default function WalletTab({
                   </div>
                   <div className="wl-card-badges">
                     <span className={`wl-mode-badge ${card.auto ? "is-auto" : "is-manual"}`}>
-                      {card.auto ? "AUTO" : "MANUAL"}
+                      {card.auto ? "Auto" : "Manual"}
                     </span>
                     <Wifi size={14} className="wl-nfc-icon" />
                   </div>

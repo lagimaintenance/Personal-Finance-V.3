@@ -2261,7 +2261,7 @@ export default function IdxTradingDeskPanel({
                       <div className="muted">{displayMsg}</div>
                     </div>
                     <span className={"rule-pill " + (tr.ok ? "rule-profit" : tr.isQuota ? "rule-warn" : "rule-danger")}>
-                      {tr.ok ? "OK · " + tr.latencyMs + "ms" : tr.isQuota ? "QUOTA 429" : "GAGAL"}
+                      {tr.ok ? "OK · " + tr.latencyMs + "ms" : tr.isQuota ? "Quota 429" : "Gagal"}
                     </span>
                   </div>
                 );
@@ -4147,7 +4147,7 @@ export default function IdxTradingDeskPanel({
                                   : "rule-danger")
                               }
                             >
-                              {lr.status.toUpperCase()}
+                              {lr.status.charAt(0).toUpperCase() + lr.status.slice(1).toLowerCase()}
                             </span>
                           </div>
                         ))}

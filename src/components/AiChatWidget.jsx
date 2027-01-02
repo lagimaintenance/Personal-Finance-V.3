@@ -28,6 +28,21 @@ import {
   getOwnerFirstName
 } from "./AdvisorCast";
 
+const memoryLabels = {
+  LARANGAN: "Larangan",
+  IDE: "Ide / Strategi",
+  KOREKSI: "Koreksi AI",
+  TARGET: "Target",
+  POLA: "Pola",
+  INVESTASI: "Investasi",
+  BELANJA: "Belanja",
+  UMUM: "Umum",
+};
+
+function memoryLabel(code) {
+  return memoryLabels[String(code).toUpperCase()] ?? code;
+}
+
 function getProviderLabel(provider) {
   if (provider === "council") return "4 AI Debat";
   if (provider === "deepseek") return "DeepSeek";
@@ -128,7 +143,7 @@ function ActionConfirmationCard({ action, status, categories, transactions = [],
     <div className={`ai-action-card status-${status} ${isDeleteAction ? "ai-action-danger" : ""}`}>
       <div className="ai-action-header">
         <span className={`mono-badge ${isDeleteAction ? "rule-danger" : ""}`}>
-          {isDeleteAction ? "HAPUS" : "AKSI"}
+          {isDeleteAction ? "Hapus" : "Aksi"}
         </span>
         <span className="ai-action-title">{action.summary || action.type}</span>
       </div>
@@ -282,8 +297,8 @@ function ActionConfirmationCard({ action, status, categories, transactions = [],
                 <div key={idx} className="ai-action-item">
                   <div className="ai-action-item-top">
                     <span className="ai-action-cat">
-                      {String(mem.kind || "LARANGAN").toUpperCase()} ·{" "}
-                      {String(mem.scope || "UMUM").toUpperCase()}
+                      {memoryLabel(mem.kind || "LARANGAN")} ·{" "}
+                      {memoryLabel(mem.scope || "UMUM")}
                     </span>
                     {mem.confidence && <span className="muted">{mem.confidence}</span>}
                   </div>
@@ -1541,7 +1556,7 @@ export default function AiChatWidget({
                     {personalDna.suggestedMemories.slice(0, 3).map((sg, idx) => (
                       <div key={idx} className="ai-mem-item is-suggest">
                         <div className="ai-mem-item-body">
-                          <span className="ai-mem-pill">{sg.kind} · {sg.scope}</span>
+                          <span className="ai-mem-pill">{memoryLabel(sg.kind)} · {memoryLabel(sg.scope)}</span>
                           <span>{sg.text}</span>
                           {sg.evidence && <small className="muted">{sg.evidence}</small>}
                         </div>
@@ -1563,16 +1578,16 @@ export default function AiChatWidget({
               <form onSubmit={handleAddManualMemory} className="ai-mem-form">
                 <div className="ai-mem-selects">
                   <select value={memKind} onChange={(e) => setMemKind(e.target.value)} aria-label="Jenis memori">
-                    <option value="LARANGAN">LARANGAN</option>
-                    <option value="IDE">IDE / STRATEGI</option>
-                    <option value="KOREKSI">KOREKSI AI</option>
-                    <option value="TARGET">TARGET</option>
-                    <option value="POLA">POLA</option>
+                    <option value="LARANGAN">{memoryLabels.LARANGAN}</option>
+                    <option value="IDE">{memoryLabels.IDE}</option>
+                    <option value="KOREKSI">{memoryLabels.KOREKSI}</option>
+                    <option value="TARGET">{memoryLabels.TARGET}</option>
+                    <option value="POLA">{memoryLabels.POLA}</option>
                   </select>
                   <select value={memScope} onChange={(e) => setMemScope(e.target.value)} aria-label="Cakupan">
-                    <option value="INVESTASI">INVESTASI</option>
-                    <option value="BELANJA">BELANJA</option>
-                    <option value="UMUM">UMUM</option>
+                    <option value="INVESTASI">{memoryLabels.INVESTASI}</option>
+                    <option value="BELANJA">{memoryLabels.BELANJA}</option>
+                    <option value="UMUM">{memoryLabels.UMUM}</option>
                   </select>
                 </div>
                 <div className="ai-mem-input-row">
@@ -1603,7 +1618,7 @@ export default function AiChatWidget({
                     <div key={m.id} className="ai-mem-item">
                       <div className="ai-mem-item-body">
                         <span className={`ai-mem-pill ${m.kind === "LARANGAN" ? "danger" : ""}`}>
-                          {m.kind} · {m.scope}
+                          {memoryLabel(m.kind)} · {memoryLabel(m.scope)}
                         </span>
                         <span>{m.text}</span>
                         {m.evidence && <small className="muted">{m.evidence}</small>}

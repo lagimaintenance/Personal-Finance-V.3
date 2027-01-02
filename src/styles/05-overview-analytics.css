@@ -653,7 +653,6 @@
 
 .td-m-card-grid .muted {
   font-size: 0.66rem;
-  text-transform: uppercase;
   letter-spacing: 0.04em;
 }
 
@@ -1575,7 +1574,6 @@
   font-weight: 600;
   color: var(--text-muted);
   letter-spacing: 0.03em;
-  text-transform: uppercase;
 }
 
 .hm-dow.is-weekend {
@@ -1781,7 +1779,6 @@
   font-size: 0.74rem;
   font-weight: 700;
   letter-spacing: 0.03em;
-  text-transform: uppercase;
 }
 
 .rs-tier-txt.tone-ok,
@@ -2207,7 +2204,6 @@
   font-size: 0.78rem;
   font-weight: 700;
   letter-spacing: 0.04em;
-  text-transform: uppercase;
   color: var(--text-muted);
 }
 
@@ -2568,9 +2564,4 @@
 .ov-asset-key b {
   color: var(--text);
   font-weight: 600;
-}
-
-.ov-zen-stage .ed-lbl,
-.ov-kpi-trio .ed-lbl {
-  text-transform: none;
 }

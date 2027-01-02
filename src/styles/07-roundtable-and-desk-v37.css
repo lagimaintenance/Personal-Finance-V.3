@@ -934,7 +934,6 @@ textarea:hover:not(:disabled) {
 .data-table th {
   font-size: 0.7rem;
   letter-spacing: 0.05em;
-  text-transform: uppercase;
   font-weight: 700;
 }
 
@@ -1068,7 +1067,6 @@ textarea:hover:not(:disabled) {
 .td-qcheck-lbl {
   font-size: 0.67rem;
   font-weight: 700;
-  text-transform: uppercase;
   letter-spacing: 0.06em;
   color: var(--text-muted);
 }

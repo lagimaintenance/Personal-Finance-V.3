@@ -1030,7 +1030,7 @@ export default function OverviewTab({
               {isMasked && (
                 <span className="ov-crypto-pill" title="Saldo terenkripsi — klik 2x untuk membuka">
                   <Lock size={12} />
-                  <span>ENCRYPTED</span>
+                  <span>Encrypted</span>
                 </span>
               )}
             </div>

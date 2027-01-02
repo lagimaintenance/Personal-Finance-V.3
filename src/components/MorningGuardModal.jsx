@@ -168,7 +168,7 @@ export default function MorningGuardModal({
                         {item.action}
                       </span>
                       {item.stopBreached && (
-                        <span className="rule-pill rule-danger">TEMBUS BATAS</span>
+                        <span className="rule-pill rule-danger">Tembus Batas</span>
                       )}
                     </div>
                     <span className="mg-loss-rp num-cell text-danger">

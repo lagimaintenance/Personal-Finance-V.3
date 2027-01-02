@@ -42,7 +42,7 @@ export default function LoginOverlay({
   return (
     <div className="login-overlay">
       <div className="login-card">
-        <div className="login-brand-row"><img src="/favicon.svg" alt="" width="28" height="28" className="brand-logo-img" /><div className="login-kicker">PERSONAL FINANCE</div></div>
+        <div className="login-brand-row"><img src="/favicon.svg" alt="" width="28" height="28" className="brand-logo-img" /><div className="login-kicker">Personal Finance</div></div>
         <h1>Masuk</h1>
         <p className="muted">
           Hubungkan sekali ke Google Sheets Web App. Sesi otomatis tersimpan di perangkat ini.
