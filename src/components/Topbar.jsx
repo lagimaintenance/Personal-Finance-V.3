@@ -84,34 +84,10 @@ export default function Topbar({
   onOpenAi,
   onOpenMorningGuard,
   morningAlertCount = 0,
-  zenLocked = false
+  zenLocked = false,
+  hiddenOnScroll = false
 }) {
   const [menuOpen, setMenuOpen] = useState(false);
-  const [hiddenOnScroll, setHidden] = useState(false);
-
-  // Keep scroll updates inside the navigation. Accumulate small trackpad moves.
-  useEffect(() => {
-    setHidden(false);
-    if (zenLocked || menuOpen) return;
-    let last = Math.max(0, window.scrollY);
-    let frame = 0;
-    function update() {
-      frame = 0;
-      const y = Math.max(0, window.scrollY);
-      if (y <= 30 || y < last - 8) setHidden(false);
-      else if (y > last + 10 && y > 60) setHidden(true);
-      else return;
-      last = y;
-    }
-    function scroll() {
-      if (!frame) frame = requestAnimationFrame(update);
-    }
-    window.addEventListener("scroll", scroll, { passive: true });
-    return () => {
-      window.removeEventListener("scroll", scroll);
-      cancelAnimationFrame(frame);
-    };
-  }, [activeTab, zenLocked, menuOpen]);
   const pillRef = useRef(null);
   const syncTone = syncPhase === "failed" ? "warn" : syncing ? "syncing" : "ok";
   const shortSyncLabel = syncLabels[syncPhase];
@@ -150,7 +126,6 @@ export default function Topbar({
     <>
       {/* Desktop: Floating Glass Pill (Mobile uses Zero Topbar) */}
       <header
-        inert={zenLocked}
         className={`topbar ${zenLocked ? "is-zen-hidden" : ""} ${
           !zenLocked && hiddenOnScroll && !menuOpen ? "is-scroll-hidden" : ""
         }`}
@@ -407,8 +382,7 @@ export default function Topbar({
 
       {/* Mobile-only Floating Glass Bottom Navigation Dock (3 Tabs + Menu) */}
       <nav
-        className={`mobile-bottom-dock ${zenLocked ? "is-zen-hidden" : ""} ${hiddenOnScroll && !menuOpen ? "dock-away" : ""}`}
-        inert={zenLocked}
+        className={`mobile-bottom-dock ${zenLocked ? "is-zen-hidden" : ""}`}
         aria-label="Navigasi Mobile"
       >
         <div className="mobile-dock-inner">
@@ -431,9 +405,6 @@ export default function Topbar({
             );
           })}
 
-          <button type="button" className="dock-item" onClick={() => runAction(onOpenAi)} aria-label="AI Assistant">
-            <Sparkles size={18} /><span>Advisor</span>
-          </button>
           <button
             type="button"
             className={`dock-item dock-item-menu ${menuOpen ? "active" : ""}`}

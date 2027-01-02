@@ -1,5 +1,6 @@
 import { validateCore, joinHistory, isCompleteSnapshot } from "./utils/syncSnapshot.js";
 import React, { useState, useEffect, useCallback, useMemo, useRef, lazy, Suspense } from "react";
+import { AnimatePresence, motion } from "motion/react";
 import { Sparkles, LayoutGrid, ArrowLeftRight, TrendingUp, ArrowLeft, ShieldCheck } from "lucide-react";
 import { STORAGE_KEYS } from "./config";
 import {
@@ -114,8 +115,9 @@ export default function App() {
   const [deskVerdictBadge, setDeskVerdictBadge] = useState(null);
   const [zenLocked, setZenLocked] = useState(true);
 
-
-
+  const [topbarHidden, setTopbarHidden] = useState(false);
+  const lastScrollYRef = useRef(0);
+  const ambientBgRef = useRef(null);
   const [creds, setCreds] = useState(() => getSavedCredentials());
   const [loginVisible, setLoginVisible] = useState(false);
   const [loginError, setLoginError] = useState("");
@@ -2038,23 +2040,97 @@ export default function App() {
     window.scrollTo?.(0, 0);
   }
 
-  React.useLayoutEffect(() => {
-    window.scrollTo(0, 0);
-  }, [activeTab]);
+  useEffect(() => {
+    setTopbarHidden(false);
+    lastScrollYRef.current = window.scrollY || 0;
+  }, [activeTab, effectiveZenLocked]);
+
+  useEffect(() => {
+    if (effectiveZenLocked) {
+      setTopbarHidden(false);
+      return;
+    }
+    let ticking = false;
+    function onScroll() {
+      if (ticking) return;
+      ticking = true;
+      window.requestAnimationFrame(() => {
+        const y = Math.max(0, window.scrollY || 0);
+        const prev = lastScrollYRef.current;
+        const delta = y - prev;
+        if (y <= 24) {
+          setTopbarHidden(false);
+        } else if (delta > 6 && y > 44) {
+          setTopbarHidden(true);
+        } else if (delta < -12) {
+          setTopbarHidden(false);
+        }
+        lastScrollYRef.current = y;
+        ticking = false;
+      });
+    }
+    window.addEventListener("scroll", onScroll, { passive: true });
+    return () => window.removeEventListener("scroll", onScroll);
+  }, [effectiveZenLocked]);
+
+  useEffect(() => {
+    const updateAmbientScroll = () => {
+      const el = ambientBgRef.current;
+      if (!el) return;
+      const y = Math.max(0, window.scrollY || 0);
+      const docMax = Math.max(
+        480,
+        (document.documentElement?.scrollHeight || 0) - window.innerHeight
+      );
+      const progress = Math.min(1, y / docMax);
+      el.style.setProperty("--pf-scroll", progress.toFixed(4));
+    };
+
+    updateAmbientScroll();
+    let rafId = 0;
+    const onAmbientScroll = () => {
+      if (rafId) return;
+      rafId = window.requestAnimationFrame(() => {
+        rafId = 0;
+        updateAmbientScroll();
+      });
+    };
+    window.addEventListener("scroll", onAmbientScroll, { passive: true });
+    window.addEventListener("resize", onAmbientScroll, { passive: true });
+    return () => {
+      window.removeEventListener("scroll", onAmbientScroll);
+      window.removeEventListener("resize", onAmbientScroll);
+      if (rafId) window.cancelAnimationFrame(rafId);
+    };
+  }, [activeTab, effectiveZenLocked]);
 
   function handleUnlockZen() {
     setZenLocked(false);
+    setTopbarHidden(false);
   }
 
   function handleRelockZen() {
     setAiOpen(false);
     setActiveTab("overview");
     setZenLocked(true);
+    setTopbarHidden(false);
     window.scrollTo({ top: 0, behavior: "smooth" });
   }
 
   return (
     <div className={`app-shell ${effectiveZenLocked ? "is-zen-locked" : ""}`}>
+      <div className="pf-ambient-bg" ref={ambientBgRef} aria-hidden="true">
+        <span className="pf-orb-track pf-track-1">
+          <span className="pf-orb pf-orb-1" />
+        </span>
+        <span className="pf-orb-track pf-track-2">
+          <span className="pf-orb pf-orb-2" />
+        </span>
+        <span className="pf-orb-track pf-track-3">
+          <span className="pf-orb pf-orb-3" />
+        </span>
+        <span className="pf-ambient-sheen" />
+      </div>
       <LoginOverlay
         visible={loginVisible}
         initialUrl={creds.apiUrl}
@@ -2073,6 +2149,7 @@ export default function App() {
           setActiveTab(tabId);
         }}
         zenLocked={effectiveZenLocked}
+        hiddenOnScroll={topbarHidden}
         syncPhase={syncPhase}
         syncStatus={syncStatus}
         syncing={syncing}
@@ -2101,7 +2178,6 @@ export default function App() {
       />
 
       <main className="container">
-        <PanelBoundary key={activeTab} label="Halaman" onClose={() => setActiveTab("overview")}>
         {!loginVisible && !demoMode && (syncPhase === "failed" || syncPhase === "history") && (
           <div className={`sync-notice ${syncPhase}`} role="status">
             <span>{syncStatus}{historyPartial && syncPhase === "history" ? " Saldo sementara." : ""}</span>
@@ -2110,22 +2186,21 @@ export default function App() {
             )}
           </div>
         )}
-
-          {activeTab === "overview" && !loginVisible && !demoMode && !accountSettings && (
-            <div className="balance-skeleton" role="status" aria-label="Memuat saldo">
-              <span>Aset Bersih</span><i /><div /><div />
-            </div>
-          )}
-          {activeTab === "overview" && !loginVisible && (demoMode || accountSettings) && (
-            <div className="workspace-view" key="tab-overview">
+        <AnimatePresence mode="wait">
+          {activeTab === "overview" && (
+            <motion.div
+              key="tab-overview"
+              initial={{ opacity: 0, y: 8 }}
+              animate={{ opacity: 1, y: 0 }}
+              exit={{ opacity: 0, y: -6 }}
+              transition={{ duration: 0.18, ease: [0.16, 1, 0.3, 1] }}
+            >
               <OverviewTab
                 transactions={transactions}
                 categories={categories}
                 accountSettings={accountSettings}
                 cashPosition={effectiveCashPosition}
                 liveCashState={liveCashState}
-                syncPhase={syncPhase}
-                walletSummary={walletSummary}
                 cashTransfers={cashTransfers}
                 monthlyBudgets={monthlyBudgets}
                 budgetConfig={budgetConfig}
@@ -2174,6 +2249,7 @@ export default function App() {
                   setZenLocked(false);
                   setActiveTab("networth");
                 }}
+                walletSummary={walletSummary}
                 onOpenWallet={() => {
                   playSoftClick();
                   setZenLocked(false);
@@ -2184,11 +2260,17 @@ export default function App() {
                   openAdvisor();
                 }}
               />
-            </div>
+            </motion.div>
           )}
 
           {activeTab === "transactions" && (
-            <div className="workspace-view" key="tab-transactions">
+            <motion.div
+              key="tab-transactions"
+              initial={{ opacity: 0, y: 8 }}
+              animate={{ opacity: 1, y: 0 }}
+              exit={{ opacity: 0, y: -6 }}
+              transition={{ duration: 0.18, ease: [0.16, 1, 0.3, 1] }}
+            >
               <Suspense fallback={<ViewFallback label="Memuat Transaksi..." />}>
               <TransactionsTab
                 demoMode={demoMode}
@@ -2222,11 +2304,17 @@ export default function App() {
                 showToast={showToast}
               />
               </Suspense>
-            </div>
+            </motion.div>
           )}
 
           {activeTab === "portfolio" && (
-            <div className="workspace-view" key="tab-portfolio">
+            <motion.div
+              key="tab-portfolio"
+              initial={{ opacity: 0, y: 8 }}
+              animate={{ opacity: 1, y: 0 }}
+              exit={{ opacity: 0, y: -6 }}
+              transition={{ duration: 0.18, ease: [0.16, 1, 0.3, 1] }}
+            >
               <Suspense fallback={<ViewFallback label="Memuat Portofolio..." />}>
               <PortfolioTab
                 demoMode={demoMode}
@@ -2264,11 +2352,17 @@ export default function App() {
                 showToast={showToast}
               />
               </Suspense>
-            </div>
+            </motion.div>
           )}
 
           {activeTab === "desk" && (
-            <div className="workspace-view" key="desk">
+            <motion.div
+              key="desk"
+              initial={{ opacity: 0, y: 6 }}
+              animate={{ opacity: 1, y: 0 }}
+              exit={{ opacity: 0, y: -6 }}
+              transition={{ duration: 0.16 }}
+            >
               <section className="td-fullpage" aria-label="Halaman IDX AI Trading Desk">
                 <div className="dnw-page-top">
                   <div className="dnw-top-left">
@@ -2311,7 +2405,6 @@ export default function App() {
 
                 <Suspense fallback={<ViewFallback label="Memuat IDX Trading Desk..." />}>
                 <IdxTradingDeskPanel
-                  key={demoMode ? "demo" : creds.apiUrl}
                   demoMode={demoMode}
                   apiPassword={demoMode ? "" : creds.password}
                   stockHoldings={deskPortfolioInfo?.stockHoldings || []}
@@ -2336,11 +2429,17 @@ export default function App() {
                 />
                 </Suspense>
               </section>
-            </div>
+            </motion.div>
           )}
 
           {activeTab === "wallet" && (
-            <div className="workspace-view" key="wallet">
+            <motion.div
+              key="wallet"
+              initial={{ opacity: 0, y: 8 }}
+              animate={{ opacity: 1, y: 0 }}
+              exit={{ opacity: 0, y: -6 }}
+              transition={{ duration: 0.18, ease: [0.16, 1, 0.3, 1] }}
+            >
               <Suspense fallback={<ViewFallback label="Memuat Dompet..." />}>
               <WalletTab
                 cashPosition={effectiveCashPosition}
@@ -2357,11 +2456,17 @@ export default function App() {
                 isMasked={effectiveZenLocked}
               />
               </Suspense>
-            </div>
+            </motion.div>
           )}
 
           {activeTab === "networth" && (
-            <div className="workspace-view" key="networth">
+            <motion.div
+              key="networth"
+              initial={{ opacity: 0, y: 6 }}
+              animate={{ opacity: 1, y: 0 }}
+              exit={{ opacity: 0, y: -6 }}
+              transition={{ duration: 0.16 }}
+            >
               <Suspense fallback={<ViewFallback label="Memuat Histori Aset Bersih..." />}>
               <DailyNetWorthPage
                 dailyData={dailyNetWorthData}
@@ -2380,10 +2485,9 @@ export default function App() {
                 }
               />
               </Suspense>
-            </div>
+            </motion.div>
           )}
-
-        </PanelBoundary>
+        </AnimatePresence>
       </main>
 
       {morningGuardOpen && !effectiveZenLocked && !loginVisible && (

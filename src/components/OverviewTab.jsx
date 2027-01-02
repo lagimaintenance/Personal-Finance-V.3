@@ -1,5 +1,5 @@
 import React, { useMemo, useEffect, useState, useRef } from "react";
-
+import { AnimatePresence } from "motion/react";
 import {
   Check,
   Pencil,
@@ -11,7 +11,7 @@ import {
   Lock,
   Plus,
   Trash2,
-  Landmark, CreditCard, BriefcaseBusiness, ChartNoAxesCombined, Layers, ScrollText,
+  RefreshCw,
   Sparkles,
   Flame,
   TrendingUp,
@@ -38,7 +38,6 @@ import {
   isCreditCardTx
 } from "../utils/liveCashEngine";
 import { isCreditCardPayment } from "../utils/deduplicator";
-
 import {
   computeWalletMood,
   computeCashflowSankeyData,
@@ -52,10 +51,10 @@ import {
   playSoftClick,
   playCelebrateChime
 } from "../utils/soundFx";
-
+import RollingNumber from "./RollingNumber";
+import CashflowSankey from "./CashflowSankey";
+import DailySpendHeatmap from "./DailySpendHeatmap";
 import PanelBoundary from "./PanelBoundary";
-const CashflowSankey = React.lazy(() => import("./CashflowSankey"));
-const DailySpendHeatmap = React.lazy(() => import("./DailySpendHeatmap"));
 const MonthlyStoryModal = React.lazy(() => import("./MonthlyStoryModal"));
 
 const PRIVACY_KEY = "rifqi_fin_privacy_mode";
@@ -82,6 +81,92 @@ function scrambleToCrypto(rawStr, tick = 0, useSymbols = false) {
   return out;
 }
 const SHADE_CLASSES = ["sh-0", "sh-1", "sh-2", "sh-3", "sh-4", "sh-5"];
+
+const BUDGET_QUOTES = {
+  INVEST_GOAL: [
+    "Invest 100%, jajan aman. Panutan!",
+    "Warren Buffett cabang lokal nih",
+    "Portofolio nambah, cashflow adem"
+  ],
+  SAFE_EARLY: [
+    "Masih adem, dompet senyum",
+    "Kalem dulu, iman masih kuat",
+    "Calon sultan nih kalau tahan promo",
+    "Aman sentosa, belum makan mie"
+  ],
+  FAST_PACE: [
+    "Eitsss ngebut banget tuh",
+    "Rem dikit bos, masih awal bulan",
+    "Laju jajan ngalahin kalender nih",
+    "Tarik napas, tutup keranjang dulu"
+  ],
+  ON_TRACK: [
+    "Masih di jalur waras",
+    "Boleh ngopi, jangan beli kedainya",
+    "Ritme sehat, awas godaan self-reward",
+    "Rapi jali, dompet tidur nyenyak"
+  ],
+  WARNING: [
+    "Lampu kuning! Aktifkan mode hemat",
+    "Tipis banget, setipis nunggu gajian",
+    "Air putih itu sehat & gratis lho",
+    "Sejengkal lagi, jauhi flash sale"
+  ],
+  OVER: [
+    "Waduh, plafon resmi jebol!",
+    "Bulan depan kita mulai hidup baru",
+    "Dompet menatap penuh kecewa...",
+    "Mode puasa jajan diaktifkan"
+  ],
+  NO_BUDGET: [
+    "Belum ada plafon — klik buat atur",
+    "Hidup tanpa batas, awas saldo nguap"
+  ]
+};
+
+function getBudgetPulseQuote(budgetData, seedOffset = 0) {
+  if (!budgetData || !budgetData.hasAnyBudget) {
+    const list = BUDGET_QUOTES.NO_BUDGET;
+    return {
+      tone: "muted",
+      text: list[Math.abs(seedOffset) % list.length]
+    };
+  }
+
+  const usedPct = budgetData.masterCapActive
+    ? budgetData.masterUsedPct
+    : budgetData.totalUsedPct;
+  const pacingPct = budgetData.pacingPct || 0;
+  const investHit =
+    budgetData.masterCapActive &&
+    budgetData.investTargetAmount > 0 &&
+    budgetData.investProgressPct >= 100;
+
+  let key = "ON_TRACK";
+  let tone = "ok";
+
+  if (usedPct > 100) {
+    key = "OVER";
+    tone = "danger";
+  } else if (usedPct >= 80) {
+    key = "WARNING";
+    tone = "warn";
+  } else if (investHit && usedPct <= 75) {
+    key = "INVEST_GOAL";
+    tone = "ok";
+  } else if (budgetData.isCurrentMonth && usedPct >= 35 && usedPct > pacingPct + 14) {
+    key = "FAST_PACE";
+    tone = "warn";
+  } else if (usedPct < 35) {
+    key = "SAFE_EARLY";
+    tone = "ok";
+  }
+
+  const list = BUDGET_QUOTES[key];
+  const daySeed = new Date().getDate();
+  const idx = (daySeed + Math.abs(seedOffset)) % list.length;
+  return { tone, text: list[idx] };
+}
 
 function SubtleSparkline({ values = [] }) {
   if (!values || values.length < 2) return null;
@@ -135,7 +220,6 @@ export default function OverviewTab({
   onAddCashTransfer,
   onDeleteCashTransfer,
   zenLocked = false,
-  syncPhase,
   onUnlockZen,
   onRelockZen,
   onNavigateToBudget,
@@ -157,7 +241,9 @@ export default function OverviewTab({
   const [creatorExpanded, setCreatorExpanded] = useState(false);
   const [showAllCats, setShowAllCats] = useState(false);
   const [hoveredCatId, setHoveredCatId] = useState(null);
+  const [quoteOffset, setQuoteOffset] = useState(0);
   const [barHoverZone, setBarHoverZone] = useState(null); // null | 'spent' | 'remain'
+  const [barPointerPct, setBarPointerPct] = useState(50);
   const [barDetailOpen, setBarDetailOpen] = useState(false);
   const celebratedRef = useRef(false);
 
@@ -182,7 +268,7 @@ export default function OverviewTab({
     setKeterangan(cashPosition.keterangan || "");
   }, [cashPosition]);
 
-  const [cryptoTick] = useState(() => Math.floor(Math.random() * 997));
+  const [cryptoTick, setCryptoTick] = useState(1);
   const [cryptoPhase, setCryptoPhase] = useState("idle"); // "idle" | "decoding" | "encoding"
   const [heroDisplayOverride, setHeroDisplayOverride] = useState(null);
   const [hintPulse, setHintPulse] = useState(false);
@@ -193,6 +279,15 @@ export default function OverviewTab({
 
   const isMasked = zenLocked || privacyMode;
 
+  // Ambient subtle cryptographic shimmer while masked (slow, calm, 1-2 glyphs shifting every 1.4s)
+  useEffect(() => {
+    if (!isMasked || cryptoPhase !== "idle") return;
+    const id = window.setInterval(() => {
+      setCryptoTick((t) => (t + 1) % 997);
+    }, 1400);
+    return () => window.clearInterval(id);
+  }, [isMasked, cryptoPhase]);
+
   useEffect(() => {
     return () => {
       if (animRafRef.current) window.cancelAnimationFrame(animRafRef.current);
@@ -202,7 +297,7 @@ export default function OverviewTab({
 
   function runCryptoTransition(realText, direction, onDone) {
     if (animRafRef.current) window.cancelAnimationFrame(animRafRef.current);
-    const duration = window.matchMedia("(prefers-reduced-motion: reduce)").matches ? 1 : 200;
+    const duration = direction === "decode" ? 520 : 320;
     const startTs = performance.now();
     setCryptoPhase(direction === "decode" ? "decoding" : "encoding");
 
@@ -304,7 +399,6 @@ export default function OverviewTab({
   const mask = (str) => (isMasked ? scrambleToCrypto(str, cryptoTick, false) : str);
 
   const availableMonths = useMemo(() => {
-    if (zenLocked) return [];
     const set = new Set();
     const currentMk = getMonthKey(Date.now());
     if (currentMk !== "Unknown") set.add(currentMk);
@@ -313,10 +407,10 @@ export default function OverviewTab({
       if (mk !== "Unknown") set.add(mk);
     });
     return Array.from(set).sort((a, b) => b.localeCompare(a));
-  }, [transactions, zenLocked]);
+  }, [transactions]);
 
   const metrics = useMemo(() => {
-    const txs = zenLocked ? [] :
+    const txs =
       selectedMonth === "all"
         ? transactions
         : transactions.filter((tx) => getMonthKey(tx.date) === selectedMonth);
@@ -417,10 +511,12 @@ export default function OverviewTab({
     let totalInvestasi = 0;
     let investUnrealizedRp = 0;
     let investUnrealizedPct = "0.0";
+    let topStocks = [];
+    let stockCount = 0;
     const sparklineValues = [];
 
     if (periods.length > 0) {
-      if (!zenLocked) periods.slice(-10).forEach((p) => {
+      periods.slice(-10).forEach((p) => {
         const s = computePeriodPortfolioSummary(stockPortfolio, p.key, mutualFunds);
         if (s.totalAset > 0) sparklineValues.push(s.totalAset);
       });
@@ -434,6 +530,14 @@ export default function OverviewTab({
       totalInvestasi = summary.totalAset;
       investUnrealizedRp = summary.totalUnrealized;
       investUnrealizedPct = summary.pctTotal;
+      stockCount = summary.stockHoldings.length;
+
+      topStocks = summary.stockHoldings.slice(0, 5).map((h) => ({
+        symbol: h.symbol,
+        marketValue: h.market_value,
+        weight: summary.stockAset > 0 ? (h.market_value / summary.stockAset) * 100 : 0,
+        pct: h.unrealized_pct
+      }));
     }
 
     const totalKas = Math.max(0, walletSummary.totalAssets);
@@ -471,6 +575,8 @@ export default function OverviewTab({
       totalInvestasi,
       investUnrealizedRp,
       investUnrealizedPct,
+      topStocks,
+      stockCount,
       sparklineValues,
       totalKas,
       totalAsetBersih,
@@ -479,11 +585,18 @@ export default function OverviewTab({
       mfPct,
       bondPct
     };
-  }, [transactions, categories, accountSettings, walletSummary, stockPortfolio, mutualFunds, selectedMonth, zenLocked]);
+  }, [transactions, categories, accountSettings, cashPosition, walletSummary, stockPortfolio, mutualFunds, selectedMonth]);
+
+  const allocation = isMasked ? [] : [
+    ["Kas", metrics.kasPct, "sh-2"],
+    ["IDX", metrics.stockPct, "sh-0"],
+    ["RD", metrics.mfPct, "sh-4"],
+    ["Obligasi", metrics.bondPct, "sh-1"]
+  ].filter(([, share]) => share > 0);
 
   const budgetData = useMemo(
     () =>
-      zenLocked ? {} : computeBudgetAndBurnRate({
+      computeBudgetAndBurnRate({
         transactions,
         categories,
         budgets: monthlyBudgets,
@@ -491,19 +604,25 @@ export default function OverviewTab({
         accountSettings,
         selectedMonth
       }),
-    [transactions, categories, monthlyBudgets, budgetConfig, accountSettings, selectedMonth, zenLocked]
+    [transactions, categories, monthlyBudgets, budgetConfig, accountSettings, selectedMonth]
+  );
+
+  const budgetQuote = useMemo(
+    () => getBudgetPulseQuote(budgetData, quoteOffset),
+    [budgetData, quoteOffset]
   );
 
   const walletMood = useMemo(() => computeWalletMood(budgetData), [budgetData]);
 
   const sankeyData = useMemo(
-    () => !zenLocked && computeCashflowSankeyData({
+    () =>
+      computeCashflowSankeyData({
         transactions,
         categories,
         accountSettings,
         selectedMonth
       }),
-    [zenLocked, transactions, categories, accountSettings, selectedMonth]
+    [transactions, categories, accountSettings, selectedMonth]
   );
 
   useEffect(() => {
@@ -511,15 +630,17 @@ export default function OverviewTab({
   }, [selectedMonth]);
 
   const heatmapData = useMemo(
-    () => !zenLocked && computeDailySpendHeatmap({
+    () =>
+      computeDailySpendHeatmap({
         transactions,
         selectedMonth: calendarMonth
       }),
-    [zenLocked, transactions, calendarMonth]
+    [transactions, calendarMonth]
   );
 
   const storyData = useMemo(
-    () => storyOpen && computeMonthlyStory({
+    () =>
+      computeMonthlyStory({
         transactions,
         categories,
         stockPortfolio,
@@ -528,11 +649,12 @@ export default function OverviewTab({
         accountSettings,
         selectedMonth
       }),
-    [storyOpen, transactions, categories, stockPortfolio, mutualFunds, budgetData, accountSettings, selectedMonth]
+    [transactions, categories, stockPortfolio, mutualFunds, budgetData, accountSettings, selectedMonth]
   );
 
   const structuredInsights = useMemo(
-    () => !zenLocked && computeStructuredWealthInsights({
+    () =>
+      computeStructuredWealthInsights({
         transactions,
         categories,
         cashPosition,
@@ -542,7 +664,7 @@ export default function OverviewTab({
         accountSettings,
         selectedMonth
       }),
-    [zenLocked, transactions, categories, cashPosition, stockPortfolio, mutualFunds, budgetData, accountSettings, selectedMonth]
+    [transactions, categories, cashPosition, stockPortfolio, mutualFunds, budgetData, accountSettings, selectedMonth]
   );
 
   useEffect(() => {
@@ -768,20 +890,6 @@ export default function OverviewTab({
     });
   }
 
-  const money = value => isMasked ? "Rp ••••••" : formatRpWhole(value);
-  const allocation = [
-    { label: "Kas", color: "var(--accent-green)", share: metrics.kasPct },
-    { label: "IDX", color: "var(--accent-blue)", share: metrics.stockPct },
-    { label: "RD", color: "var(--accent-amber)", share: metrics.mfPct },
-    { label: "Obligasi", color: "var(--text-secondary)", share: metrics.bondPct }
-  ];
-  function balanceRow(Icon, label, value, tone = "cash") {
-    return <div className={`balance-row ${tone}`}>
-      <span><Icon size={16} strokeWidth={1.65} />{label}</span>
-      <b>{money(value)}</b>
-    </div>;
-  }
-
   const heroBudgetPct = budgetData.masterCapActive
     ? budgetData.masterUsedPct
     : budgetData.hasBudgets
@@ -795,6 +903,13 @@ export default function OverviewTab({
         className={`ov-zen-stage tone-${walletMood.tone} ${zenLocked ? "is-fullscreen-locked" : ""}`}
         data-wallet-mood={walletMood.key}
       >
+        {/* Ambient Wallet Mood Radial Glow */}
+        <div
+          className={`ov-mood-glow tone-${walletMood.tone}`}
+          style={{ "--mood-glow": walletMood.glowColor }}
+          aria-hidden="true"
+        />
+
         {/* 1. QUIET BORDERLESS CONTROL ROW (TERSEMBUNYI SAAT FULLSCREEN AWAL) */}
         {!zenLocked && (
           <div className="ed-bar ov-zen-topbar">
@@ -844,7 +959,7 @@ export default function OverviewTab({
                   playSoftClick();
                   setStoryOpen(true);
                 }}
-                title="Buka Monthly Story"
+                title={`Buka Monthly Story (${storyData.monthLabel})`}
               >
                 <Sparkles size={14} />
                 <span>Story</span>
@@ -877,12 +992,27 @@ export default function OverviewTab({
         )}
 
         {/* 2. CENTERED ZEN FOCUS: CRYPTO ASET BERSIH + BUDGET % */}
-        <div className="wealth-layout">
-          <div className="wealth-banner">
+        <div className="ov-zen-center">
           <div className="ov-hero-wealth">
             <div className="ov-hero-eyebrow">
               <span className="ed-lbl">Aset Bersih</span>
-              {syncPhase === "loading" && <span className="balance-sync">Memperbarui…</span>}
+              <span className="muted" aria-hidden="true">·</span>
+              <span
+                className={`ov-mood-label tone-${walletMood.tone}`}
+                title={walletMood.sublabel}
+                data-testid="wallet-mood-label"
+              >
+                {walletMood.celebrate && <Sparkles size={12} aria-hidden="true" />}
+                <span>{walletMood.label}</span>
+              </span>
+              {liveCashState?.anyAnchored && (
+                <>
+                  <span className="muted" aria-hidden="true">·</span>
+                  <span className="ed-live-chip" title="Kas dihitung otomatis dari Anchor + transaksi live">
+                    Live
+                  </span>
+                </>
+              )}
               {!zenLocked && onOpenDailyNetWorth && (
                 <button
                   type="button"
@@ -898,9 +1028,9 @@ export default function OverviewTab({
                 </button>
               )}
               {isMasked && (
-                <span className="ov-crypto-pill" title="Saldo disamarkan">
+                <span className="ov-crypto-pill" title="Saldo terenkripsi — klik 2x untuk membuka">
                   <Lock size={12} />
-                  <span>Terkunci</span>
+                  <span>ENCRYPTED</span>
                 </span>
               )}
             </div>
@@ -956,7 +1086,7 @@ export default function OverviewTab({
                         ? "Klik 2× untuk dekripsi saldo"
                         : "Klik 2× untuk enkripsi saldo"
                     }
-                    aria-label={isMasked ? "Aset Bersih — ketuk dua kali untuk membuka" : `Aset Bersih ${realHeroStr} — ketuk dua kali untuk menyamarkan`}
+                    aria-label="Aset Bersih — ketuk dua kali untuk dekripsi atau enkripsi"
                   >
                     {(() => {
                       const rpHero =
@@ -977,71 +1107,29 @@ export default function OverviewTab({
                   {zenLocked && (
                     <div className={`ov-crypto-hint ${hintPulse ? "is-pulsing" : ""}`}>
                       <span className="ov-crypto-dot" aria-hidden="true" />
-                      <span>Ketuk angka 2× untuk membuka</span>
+                      <span>Ketuk 2× angka untuk dekripsi &amp; buka navigasi</span>
                     </div>
                   )}
                 </>
               );
             })()}
-          </div>
-          <div className="wealth-allocation" aria-label="Komposisi aset bruto">
-            {!isMasked && metrics.totalKas + metrics.totalInvestasi > 0 && (
-              <>
-                <div className="allocation-heading"><span>Komposisi aset bruto</span><small>{metrics.latestPeriodLabel !== "-" && metrics.latestPeriodLabel}</small></div>
-                <div className="allocation-line" aria-hidden="true">
-                  {allocation.map(({label, color, share}) => share > 0 &&
-                    <i key={label} style={{ flex: share, background: color }} />)}
-                </div>
-                <div className="allocation-key">
-                  {allocation.map(({label, color, share}) => share > 0 &&
-                    <span key={label}><i style={{ background: color }} />{label} <b>{share.toLocaleString("id-ID", { maximumFractionDigits: 1 })}%</b></span>)}
-                </div>
-              </>
+            <div className="ed-micro-bar ov-hero-bar" aria-hidden="true">
+              {allocation.map(([label, share, shade]) => (
+                <i key={label} className={shade} style={{ flex: share }} />
+              ))}
+            </div>
+            {allocation.length > 0 && (
+              <div className="ov-asset-key" role="group" aria-label="Komposisi aset bruto">
+                {allocation.map(([label, share, shade]) => (
+                  <span key={label}>
+                    <i className={shade} aria-hidden="true" />
+                    {label} <b>{share.toLocaleString("id-ID", { maximumFractionDigits: 1 })}%</b>
+                  </span>
+                ))}
+              </div>
             )}
           </div>
-          </div>
 
-          <div className="wealth-ledgers">
-            <section className="wealth-ledger" aria-label="Kas dan tagihan">
-              <button type="button" className="ov-kpi-tile-main" onClick={onOpenWallet} disabled={zenLocked}>
-                <span>Cash Bersih {!zenLocked && <ArrowUpRight size={15}/>}</span>
-                <strong className={!isMasked && metrics.aktualCash < 0 ? "text-danger" : ""}>{money(metrics.aktualCash)}</strong>
-              </button>
-              {balanceRow(Landmark, "Saldo BCA", metrics.saldoBcaNum)}
-              {balanceRow(Wallet, "Cash RDN", metrics.cashRdnNum)}
-              {balanceRow(CreditCard, "Tagihan CC", metrics.tagihanCcNum, isMasked ? "bond" : metrics.tagihanCcNum > 0 ? "due" : "credit")}
-              {metrics.manualWalletNet !== 0 && <>
-                {balanceRow(Landmark, "Kas bank bersih", cashPosition.aktual_cash, "bank-subtotal")}
-                {balanceRow(BriefcaseBusiness, "Dompet lainnya", metrics.manualWalletNet)}
-              </>}
-            </section>
-            <section className="wealth-ledger" aria-label="Rincian investasi">
-              <button type="button" className="ov-kpi-tile-main" onClick={onNavigateToPortfolio} disabled={zenLocked}>
-                <span>Investasi {!zenLocked && <ArrowUpRight size={15}/>}</span>
-                <strong>{metrics.latestPeriodLabel === "-" ? "—" : money(metrics.totalInvestasi)}</strong>
-              </button>
-              {balanceRow(ChartNoAxesCombined, "Saham IDX", metrics.stockAset, "stock")}
-              {balanceRow(Layers, "Reksa dana", metrics.mfAset, "fund")}
-              {balanceRow(ScrollText, "Obligasi", metrics.bondAset, "bond")}
-              {!zenLocked && <div className="investment-note">
-                <span>{metrics.latestPeriodLabel === "-" ? "Belum ada periode" : metrics.latestPeriodLabel}</span>
-                {!isMasked && metrics.latestPeriodLabel !== "-" && <>
-                  <SubtleSparkline values={metrics.sparklineValues} />
-                  <span className={metrics.investUnrealizedRp >= 0 ? "text-success" : "text-danger"}>
-                    {metrics.investUnrealizedRp > 0 ? "+" : ""}{formatRpWhole(metrics.investUnrealizedRp)} ({metrics.investUnrealizedPct}%)
-                  </span>
-                </>}
-              </div>}
-            </section>
-          </div>
-          {!zenLocked && <div className="wealth-month">
-          <button type="button" className="wealth-flow" onClick={scrollToSankey}>
-            <span>Arus kas bersih <ArrowUpRight size={14} /></span>
-            <strong className={metrics.net >= 0 ? "text-success" : "text-danger"}>
-              {metrics.net > 0 && !isMasked ? "+" : ""}{money(metrics.net)}
-            </strong>
-            <small>Masuk {money(metrics.realIncome)} · Konsumsi {money(metrics.konsumsiExpense)}</small>
-          </button>
           <div className="ov-hero-budget">
             <div className="ov-hero-budget-head">
               <div className="ov-hero-budget-title">
@@ -1107,7 +1195,7 @@ export default function OverviewTab({
               const rect = e.currentTarget.getBoundingClientRect();
               if (!rect.width) return;
               const pctX = Math.max(0, Math.min(100, ((e.clientX - rect.left) / rect.width) * 100));
-
+              setBarPointerPct(pctX);
               setBarHoverZone(pctX <= clampedPct ? "spent" : "remain");
             }
 
@@ -1117,6 +1205,12 @@ export default function OverviewTab({
                 return;
               }
               setBarDetailOpen((v) => !v);
+            }
+
+            function handleShuffleQuote(e) {
+              e.stopPropagation();
+              playSoftClick();
+              setQuoteOffset((n) => n + 1);
             }
 
             // Dynamic bottom-left & bottom-right caption on desktop hover
@@ -1173,16 +1267,65 @@ export default function OverviewTab({
               );
             }
 
+            const shuffleOnFill = clampedPct >= 86;
+
             return (
               <div className="ed-subblock ed-min-budget">
-                <button type="button" className={`budget-meter ${barTone}`}
-                  aria-label="Detail anggaran" aria-expanded={barDetailOpen}
-                  onPointerMove={handleBarPointerMove} onPointerLeave={() => setBarHoverZone(null)}
-                  onClick={handleBarClick}>
-                  <span><i style={{ width: clampedPct + "%" }} />
-                    {showPacingTick && <b style={{ left: budgetData.pacingPct + "%" }} />}
+                <div
+                  className={`ed-mb-bar ${barTone} ${barHoverZone ? "is-hovering" : ""}`}
+                  style={{
+                    "--bp-pct": `${clampedPct}%`,
+                    "--bp-mouse": `${barPointerPct}%`
+                  }}
+                  onPointerMove={handleBarPointerMove}
+                  onPointerLeave={() => setBarHoverZone(null)}
+                  onClick={handleBarClick}
+                  role="button"
+                  tabIndex={0}
+                  onKeyDown={(e) => {
+                    if (e.key === "Enter" || e.key === " ") {
+                      e.preventDefault();
+                      handleBarClick();
+                    }
+                  }}
+                  title={
+                    budgetData.hasAnyBudget
+                      ? "Klik untuk lihat detail plafon & progres invest · Klik ↻ untuk ganti quote"
+                      : "Klik untuk mengatur budget bulanan"
+                  }
+                >
+                  {/* Layer 1: Base track + text (readable on remaining side) */}
+                  <span key={`b-${quoteOffset}`} className="ed-mb-quote ed-mb-quote-base">
+                    {budgetQuote.text}
                   </span>
-                </button>
+
+                  {/* Layer 2: Clipped filled overlay + inverted text (readable on filled side) */}
+                  <div className="ed-mb-fill" aria-hidden="true">
+                    <span key={`f-${quoteOffset}`} className="ed-mb-quote ed-mb-quote-fill">
+                      {budgetQuote.text}
+                    </span>
+                  </div>
+
+                  {/* Subtle today pacing hairline (appears gently on desktop hover) */}
+                  {showPacingTick && (
+                    <span
+                      className="ed-mb-tick"
+                      style={{ left: `${budgetData.pacingPct}%` }}
+                      aria-hidden="true"
+                    />
+                  )}
+
+                  {/* Dedicated Quote Shuffle Icon Button */}
+                  <button
+                    type="button"
+                    className={`ed-mb-shuffle-btn ${shuffleOnFill ? "on-fill" : ""}`}
+                    onClick={handleShuffleQuote}
+                    title="Ganti quote"
+                    aria-label="Ganti quote"
+                  >
+                    <RefreshCw size={12} />
+                  </button>
+                </div>
 
                 {/* Single clean footer line matching Pengeluaran/budget  |  % */}
                 <button
@@ -1273,13 +1416,161 @@ export default function OverviewTab({
             );
           })()}
           </div>
-          </div>}
         </div>
 
       </div>
 
       {/* ==================== STAGE 2: UNIFIED ANALYTICAL BENTO (KPIs + TWINS + BREAKDOWN + INSIGHTS) ==================== */}
-      {!zenLocked && <div className="ov-visual-stage">
+      <div className="ov-visual-stage">
+        <div className="ov-kpi-trio" aria-label="Ringkasan Saldo dan Investasi">
+          {/* Cash Bersih — Klik untuk buka Dompet & Multi-Rekening */}
+          <div className="ov-kpi-tile is-wallet-link">
+            <div className="ed-metric-top">
+              <span className="ed-lbl">
+                Cash Bersih
+                {liveCashState?.anyAnchored && (
+                  <span className="ed-live-chip" title="Dihitung otomatis dari Anchor + transaksi setelahnya">
+                    Live
+                  </span>
+                )}
+              </span>
+              <span style={{ display: "inline-flex", alignItems: "center", gap: "0.35rem" }}>
+                <button
+                  type="button"
+                  className="ed-inline-icon"
+                  onClick={() => openLiquidityEditor()}
+                  title="Edit BCA, RDN & CC"
+                  aria-label="Edit Cash Bersih"
+                >
+                  {editingCash ? <X size={13} /> : <Pencil size={12} />}
+                </button>
+                {onOpenWallet && (
+                  <button
+                    type="button"
+                    className="ed-inline-icon"
+                    onClick={() => onOpenWallet()}
+                    title="Buka Dompet & Multi-Rekening"
+                    aria-label="Buka Dompet & Multi-Rekening"
+                  >
+                    <Wallet size={13} />
+                  </button>
+                )}
+              </span>
+            </div>
+            {onOpenWallet ? (
+              <button
+                type="button"
+                className="ov-kpi-tile-main"
+                onClick={() => onOpenWallet()}
+                title="Buka Dompet & Multi-Rekening"
+                style={{
+                  all: "unset",
+                  display: "block",
+                  width: "100%",
+                  cursor: "pointer",
+                  textAlign: "left"
+                }}
+              >
+                <div className={`ed-val num-cell ${metrics.aktualCash < 0 ? "text-danger" : ""}`}>
+                  <RollingNumber
+                    value={metrics.aktualCash}
+                    formatter={formatRpWhole}
+                    masked={isMasked}
+                    maskFn={mask}
+                  />
+                </div>
+                <div className="ed-sub num-cell">
+                  BCA {mask(formatCompactRp(metrics.saldoBcaNum))}
+                  {metrics.cashRdnNum > 0 ? ` · RDN ${mask(formatCompactRp(metrics.cashRdnNum))}` : ""} · CC{" "}
+                  {mask(formatCompactRp(metrics.tagihanCcNum))}
+                  {metrics.manualWalletNet !== 0
+                    ? ` · Lain ${mask(formatCompactRp(metrics.manualWalletNet))}`
+                    : ""}
+                </div>
+              </button>
+            ) : (
+              <>
+                <div className={`ed-val num-cell ${metrics.aktualCash < 0 ? "text-danger" : ""}`}>
+                  <RollingNumber
+                    value={metrics.aktualCash}
+                    formatter={formatRpWhole}
+                    masked={isMasked}
+                    maskFn={mask}
+                  />
+                </div>
+                <div className="ed-sub num-cell">
+                  BCA {mask(formatCompactRp(metrics.saldoBcaNum))}
+                  {metrics.cashRdnNum > 0 ? ` · RDN ${mask(formatCompactRp(metrics.cashRdnNum))}` : ""} · CC{" "}
+                  {mask(formatCompactRp(metrics.tagihanCcNum))}
+                  {metrics.manualWalletNet !== 0
+                    ? ` · Lain ${mask(formatCompactRp(metrics.manualWalletNet))}`
+                    : ""}
+                </div>
+              </>
+            )}
+          </div>
+
+          {/* Arus Kas */}
+          <button
+            type="button"
+            className="ov-kpi-tile ed-metric-link"
+            onClick={scrollToSankey}
+            title="Lihat peta aliran Arus Kas"
+          >
+            <div className="ed-metric-top">
+              <span className="ed-lbl">Arus Kas</span>
+              <span className="ed-lbl-muted num-cell" title={`Savings rate: ${metrics.savingsRate}%`}>
+                {metrics.savingsRateDisplay} ↘
+              </span>
+            </div>
+            <div className={`ed-val num-cell ${metrics.net >= 0 ? "text-success" : "text-danger"}`}>
+              <RollingNumber
+                value={metrics.net}
+                prefix={metrics.net >= 0 ? "+" : ""}
+                formatter={formatRpWhole}
+                masked={isMasked}
+                maskFn={mask}
+              />
+            </div>
+            <div className="ed-sub num-cell" title={metrics.investExpense > 0 ? `Keluar Investasi (#42): ${formatRpWhole(metrics.investExpense)}` : undefined}>
+              ↑ {mask(formatCompactRp(metrics.realIncome))} · ↓ {mask(formatCompactRp(metrics.konsumsiExpense))}
+              {metrics.investExpense > 0 ? ` · Inv ${mask(formatCompactRp(metrics.investExpense))}` : ""}
+            </div>
+          </button>
+
+          {/* Investasi */}
+          <button
+            type="button"
+            className="ov-kpi-tile ed-metric-link"
+            onClick={onNavigateToPortfolio}
+            title={`Buka tab Portofolio (${metrics.latestPeriodLabel})`}
+          >
+            <div className="ed-metric-top">
+              <span className="ed-lbl">Investasi {metrics.latestPeriodLabel !== "-" ? `· ${metrics.latestPeriodLabel}` : ""}</span>
+              <ArrowUpRight size={14} className="ed-arrow" />
+            </div>
+            <div className="ed-val num-cell">
+              <RollingNumber
+                value={metrics.totalInvestasi}
+                formatter={formatRpWhole}
+                masked={isMasked}
+                maskFn={mask}
+              />
+            </div>
+            <div className="ed-sub-spark">
+              <span
+                className={`ed-sub num-cell ${
+                  metrics.investUnrealizedRp >= 0 ? "text-success" : "text-danger"
+                }`}
+              >
+                {metrics.investUnrealizedRp >= 0 ? "+" : ""}
+                {mask(formatCompactRp(metrics.investUnrealizedRp))} ({metrics.investUnrealizedPct}%)
+              </span>
+              <SubtleSparkline values={metrics.sparklineValues} />
+            </div>
+          </button>
+        </div>
+
         {/* OPTIONAL INLINE ANCHOR EDITOR (ONLY WHEN EDITING) */}
         {editingCash && (
           <div ref={cashEditorRef} className="ed-edit-strip ed-anchor-panel">
@@ -1554,8 +1845,6 @@ export default function OverviewTab({
         </div>
       )}
 
-        <PanelBoundary label="Grafik">
-        <React.Suspense fallback={<div className="chart-wait" role="status">Memuat grafik…</div>}>
         <div className="ov-twin-grid">
           {/* Twin 1: Arus Kas Sankey Flow */}
           <section className="ov-twin-card" ref={sankeySectionRef} aria-label="Diagram Aliran Arus Kas">
@@ -1643,8 +1932,6 @@ export default function OverviewTab({
           </section>
         </div>
 
-        </React.Suspense>
-        </PanelBoundary>
         {/* Full-Width Compact Expense Breakdown Card */}
         <section className="ov-breakdown-card" aria-label="Rincian Pengeluaran">
           <div className="ed-sec-head ed-spend-head">
@@ -1851,7 +2138,7 @@ export default function OverviewTab({
             </div>
           </section>
         )}
-      </div>}
+      </div>
 
       {/* CREATOR CREDIT TOGGLE WIDGET (Bottom of Dashboard) */}
       {!zenLocked && (
@@ -1901,8 +2188,10 @@ export default function OverviewTab({
         </div>
       )}
 
-      {storyOpen && <PanelBoundary label="Story" onClose={() => setStoryOpen(false)}>
-      <React.Suspense fallback={<div className="story-loading" role="status">Memuat cerita…</div>}>
+      <PanelBoundary label="Story">
+      <React.Suspense fallback={null}>
+      <AnimatePresence>
+        {storyOpen && (
           <MonthlyStoryModal
             open={storyOpen}
             onClose={() => setStoryOpen(false)}
@@ -1911,8 +2200,10 @@ export default function OverviewTab({
             maskFn={mask}
             accountSettings={accountSettings}
           />
+        )}
+      </AnimatePresence>
       </React.Suspense>
-      </PanelBoundary>}
+      </PanelBoundary>
     </section>
   );
 }

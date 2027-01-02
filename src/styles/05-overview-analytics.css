@@ -2543,3 +2543,29 @@
   }
 }
 
+
+.ov-asset-key {
+  display: flex;
+  flex-wrap: wrap;
+  gap: .35rem .9rem;
+  color: var(--text-secondary);
+  font-size: .75rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.ov-asset-key span {
+  display: inline-flex;
+  align-items: center;
+  gap: .3rem;
+}
+
+.ov-asset-key i {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+}
+
+.ov-asset-key b {
+  color: var(--text);
+  font-weight: 600;
+}
