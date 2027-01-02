@@ -226,7 +226,7 @@ export default function IdxTradingDeskPanel({
 
   useEffect(() => {
     if (focusSymbolRequest && focusSymbolRequest.symbol) {
-      setSymbolInput(normalizeIdxTicker(focusSymbolRequest.symbol).base);
+      selectSymbol(normalizeIdxTicker(focusSymbolRequest.symbol).base);
       setActiveView("desk");
     }
   }, [focusSymbolRequest]);
@@ -373,30 +373,54 @@ export default function IdxTradingDeskPanel({
     if (d.mode) setCfgMode(d.mode);
   }
 
-  async function refreshConfigAndJournal(silent = true) {
+  // Each feed settles independently. A slow health probe cannot hold the
+  // journal hostage, and a new save invalidates any older read of that feed.
+  const revisions = useRef({ journal: 0, config: 0, edge: 0 });
+  const [feedErrors, setFeedErrors] = useState({});
+  const journalFetchedAt = useRef(0);
+
+  function acceptJournal(data) {
+    revisions.current.journal++;
+    journalFetchedAt.current = Date.now();
+    setJournalData(data);
+    setLoadingJournal(false);
+    setFeedErrors(prev => ({ ...prev, journal: false }));
+  }
+
+  async function refreshFeed(feed) {
     if (demoMode || !onRunDeskAction) return;
-    setLoadingJournal(true);
+    const ticket = ++revisions.current[feed];
+    const current = () => ticket === revisions.current[feed];
+    if (feed === "journal") setLoadingJournal(true);
     try {
-      const [cRes, jRes, eHealth] = await Promise.all([
-        onRunDeskAction({ action: "td_get_config" }),
-        onRunDeskAction({ action: "td_get_journal" }),
-        checkEdgeProxyHealth(IDX_EDGE_WORKER_URL)
-      ]);
-      if (cRes?.data) hydrateConfigFields(cRes.data);
-      if (jRes?.data) setJournalData(jRes.data);
-      if (eHealth) setEdgeHealth(eHealth);
-    } catch (err) {
-      if (!silent && showToast) {
-        showToast(err.message || "Gagal memuat status IDX Desk.", "error");
+      if (feed === "edge") {
+        const health = await checkEdgeProxyHealth(IDX_EDGE_WORKER_URL);
+        if (current()) setEdgeHealth(health);
+        return;
       }
+      const action = feed === "journal" ? "td_get_journal" : "td_get_config";
+      const res = await onRunDeskAction({ action });
+      if (!current()) return;
+      if (!res?.data || (feed === "journal" && !Array.isArray(res.data.rows))) {
+        throw new Error("Respons tidak lengkap");
+      }
+      if (feed === "journal") acceptJournal(res.data);
+      else {
+        hydrateConfigFields(res.data);
+        setFeedErrors(prev => ({ ...prev, config: false }));
+      }
+    } catch {
+      if (current() && feed !== "edge") setFeedErrors(prev => ({ ...prev, [feed]: true }));
     } finally {
-      setLoadingJournal(false);
+      if (feed === "journal" && current()) setLoadingJournal(false);
     }
   }
 
   useEffect(() => {
-    refreshConfigAndJournal(true);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+    for (const feed of ["journal", "config", "edge"]) refreshFeed(feed);
+    return () => {
+      for (const feed of Object.keys(revisions.current)) revisions.current[feed]++;
+    };
   }, []);
 
   function blockDemoDeskAction() {
@@ -413,6 +437,7 @@ export default function IdxTradingDeskPanel({
   async function handleSaveConfig(e) {
     e.preventDefault();
     if (blockDemoDeskAction() || !onRunDeskAction) return;
+    revisions.current.config++;
     setSavingCfg(true);
     try {
       const res = await onRunDeskAction({
@@ -433,7 +458,11 @@ export default function IdxTradingDeskPanel({
       const savedNewKey = Boolean(
         cfgDeepseekKey.trim() || cfgNvidiaKey.trim() || cfgGeminiKey.trim() || cfgZaiKey.trim()
       );
-      if (res?.data) hydrateConfigFields(res.data);
+      if (res?.data) {
+        revisions.current.config++;
+        hydrateConfigFields(res.data);
+        setFeedErrors(prev => ({ ...prev, config: false }));
+      }
       setCfgDeepseekKey("");
       setCfgNvidiaKey("");
       setCfgGeminiKey("");
@@ -500,7 +529,7 @@ export default function IdxTradingDeskPanel({
     setResolvingJournal(true);
     try {
       const res = await onRunDeskAction({ action: "td_resolve_journal" });
-      if (res?.data) setJournalData(res.data);
+      if (res?.data) acceptJournal(res.data);
       if (showToast) showToast(res?.message || "Auto-Resolve jurnal selesai.", "success");
     } catch (err) {
       if (showToast) showToast(err.message || "Gagal auto-resolve jurnal.", "error");
@@ -579,8 +608,24 @@ export default function IdxTradingDeskPanel({
     }
   }
 
-  function handleJumpToDesk(ticker) {
+  function selectSymbol(ticker) {
+    if (running || savingJournal) return;
+    // A verdict, price or journal payload must never migrate to another ticker.
+    if (!ticker.trim() || normalizeIdxTicker(ticker).base !== symInfo.base) {
+      setMarketData(null);
+      setJudge(null);
+      setJudgeMeta(null);
+      setPlan(null);
+      setPlanMeta(null);
+      setStepLabel("");
+      setResultTab("exec");
+    }
     setSymbolInput(ticker);
+  }
+
+  function handleJumpToDesk(ticker) {
+    if (running || savingJournal) return;
+    selectSymbol(ticker);
     setActiveView("desk");
     if (showToast) {
       showToast(
@@ -598,6 +643,11 @@ export default function IdxTradingDeskPanel({
       return;
     }
 
+    if (running || savingJournal) return;
+    if (!/[A-Z0-9]/i.test(symbolInput.trim().replace(/^IDX:/i, "").replace(/\.JK$/i, ""))) {
+      showToast?.("Gunakan kode emiten IDX, misalnya BBCA.", "error");
+      return;
+    }
     const activeSym = normalizeIdxTicker(symbolInput);
     const activeCap = Math.max(100_000, Number(capitalInput) || totalTradingEquity);
     const activeMode =
@@ -606,6 +656,7 @@ export default function IdxTradingDeskPanel({
     setSymbolInput(activeSym.base);
     setRunAnalysisMode(activeMode);
     setRunning(true);
+    setMarketData(null);
     setResultTab("exec");
     setShowFullAiDetail(false);
     setPlan(null);
@@ -1555,6 +1606,7 @@ export default function IdxTradingDeskPanel({
 
   async function handleSaveJournal() {
     if (blockDemoDeskAction() || !onRunDeskAction || !judge || !finalVerdict) return;
+    if (savingJournal || running) return;
     setSavingJournal(true);
     try {
       const isAudit = runAnalysisMode === "audit_position" && posAudit && posLawsEval;
@@ -1601,7 +1653,7 @@ export default function IdxTradingDeskPanel({
         action: "td_save_journal",
         entry: entryPayload
       });
-      if (res?.data) setJournalData(res.data);
+      if (res?.data) acceptJournal(res.data);
       if (showToast) showToast(res?.message || "Tersimpan ke TRADING_JOURNAL.", "success");
     } catch (err) {
       if (showToast) showToast(err.message || "Gagal menyimpan jurnal.", "error");
@@ -1706,7 +1758,7 @@ export default function IdxTradingDeskPanel({
             onClick={() => {
               const next = !journalOpen;
               setJournalOpen(next);
-              if (next) refreshConfigAndJournal(false);
+              if (next && !loadingJournal && Date.now() - journalFetchedAt.current > 60000) refreshFeed("journal");
             }}
             title="Riwayat TRADING_JOURNAL, Auto-Resolve & Kalibrasi Brier"
           >
@@ -1726,6 +1778,12 @@ export default function IdxTradingDeskPanel({
         </div>
       </div>
 
+      {["config", "journal"].map(feed => feedErrors[feed] && (
+        <div className="sync-notice failed" key={feed} role="status">
+          <span>{feed === "config" ? "Konfigurasi" : "Jurnal"} gagal diperbarui.</span>
+          <button type="button" onClick={() => refreshFeed(feed)}>Coba lagi</button>
+        </div>
+      ))}
       {/* QUAD-BRAIN MODEL & API SETTINGS DRAWER */}
       {cfgOpen && (
         <form onSubmit={handleSaveConfig} className="td-subbox">
@@ -2247,7 +2305,7 @@ export default function IdxTradingDeskPanel({
               <button
                 type="button"
                 className="btn btn-ghost btn-sm"
-                onClick={() => refreshConfigAndJournal(false)}
+                onClick={() => refreshFeed("journal")}
                 disabled={loadingJournal}
               >
                 <RefreshCw size={12} className={loadingJournal ? "spin" : ""} />
@@ -2256,7 +2314,9 @@ export default function IdxTradingDeskPanel({
             </div>
           </div>
 
-          {!journalData.rows.length ? (
+          {loadingJournal && !journalData.rows.length ? (
+            <div className="muted" role="status">Memuat jurnal…</div>
+          ) : feedErrors.journal && !journalData.rows.length ? null : !journalData.rows.length ? (
             <div className="muted">
               Belum ada catatan di sheet <strong>TRADING_JOURNAL</strong>. Jalankan IDX Desk lalu
               klik <strong>Simpan Jurnal</strong> untuk mulai melacak win-rate &amp; kalibrasi Brier.
@@ -2941,7 +3001,9 @@ export default function IdxTradingDeskPanel({
                   type="text"
                   className="td-ticker-input"
                   value={symbolInput}
-                  onChange={(e) => setSymbolInput(e.target.value)}
+                  disabled={running || savingJournal}
+                  autoComplete="off" spellCheck={false}
+                  onChange={(e) => selectSymbol(e.target.value.toUpperCase())}
                   placeholder="BBCA"
                   maxLength={8}
                   required
@@ -3041,7 +3103,7 @@ export default function IdxTradingDeskPanel({
                   key={tk}
                   type="button"
                   className={"td-ticker-chip" + (symInfo.base === tk ? " is-active" : "")}
-                  onClick={() => setSymbolInput(tk)}
+                  onClick={() => selectSymbol(tk)}
                   disabled={running}
                   title={isHeld ? "Ada di portofolio kamu (otomatis Mode Audit Posisi)" : "Watchlist"}
                 >

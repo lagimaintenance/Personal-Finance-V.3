@@ -746,9 +746,6 @@
     z-index: 95;
   }
 
-  .mobile-dock-inner {
-    grid-template-columns: repeat(4, minmax(0, 1fr)) !important;
-  }
 
   .mobile-utility-backdrop {
     position: fixed;

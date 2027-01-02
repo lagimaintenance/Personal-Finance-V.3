@@ -1,7 +1,6 @@
 import { validateCore, joinHistory, isCompleteSnapshot } from "./utils/syncSnapshot.js";
 import React, { useState, useEffect, useCallback, useMemo, useRef, lazy, Suspense } from "react";
-import { AnimatePresence, motion } from "motion/react";
-import { LayoutGrid, ArrowLeftRight, TrendingUp, ArrowLeft, ShieldCheck } from "lucide-react";
+import { Sparkles, LayoutGrid, ArrowLeftRight, TrendingUp, ArrowLeft, ShieldCheck } from "lucide-react";
 import { STORAGE_KEYS } from "./config";
 import {
   getSavedCredentials,
@@ -38,7 +37,7 @@ import { isSoundEnabled, setSoundEnabled, playSoftClick } from "./utils/soundFx"
 import LoginOverlay from "./components/LoginOverlay";
 import Topbar from "./components/Topbar";
 import OverviewTab from "./components/OverviewTab";
-import { resetSesiAgen } from "./services/aiAgent";
+
 import {
   buildDefaultManualWalletAccounts,
   loadManualWalletAccounts,
@@ -47,6 +46,7 @@ import {
   applyWalletDeltaFromTransactions,
   upsertManualWalletAccount
 } from "./utils/walletAccounts";
+import PanelBoundary from "./components/PanelBoundary";
 import Toast from "./components/Toast";
 
 const TransactionsTab = lazy(() => import("./components/TransactionsTab"));
@@ -82,6 +82,11 @@ export default function App() {
   const [openBudgetOnTx, setOpenBudgetOnTx] = useState(false);
   const [txInitialFilter, setTxInitialFilter] = useState(null);
   const [aiOpen, setAiOpen] = useState(false);
+  const [advisorMounted, setAdvisorMounted] = useState(false);
+  function openAdvisor() {
+    setAdvisorMounted(true);
+    setAiOpen(true);
+  }
   const [backupOpen, setBackupOpen] = useState(false);
   const [morningGuardOpen, setMorningGuardOpen] = useState(false);
   const [dailyNwReturnTab, setDailyNwReturnTab] = useState("overview");
@@ -108,9 +113,8 @@ export default function App() {
   const [focusDeskRequest, setFocusDeskRequest] = useState(null);
   const [deskVerdictBadge, setDeskVerdictBadge] = useState(null);
   const [zenLocked, setZenLocked] = useState(true);
-  const [topbarHidden, setTopbarHidden] = useState(false);
-  const lastScrollYRef = useRef(0);
-  const ambientBgRef = useRef(null);
+
+
 
   const [creds, setCreds] = useState(() => getSavedCredentials());
   const [loginVisible, setLoginVisible] = useState(false);
@@ -355,12 +359,28 @@ export default function App() {
 
       try {
         let res;
+        let tryingFull = keepSnapshot;
         try {
-          res = await post({ action: "getCore" }, activeCreds);
+          // A warm screen already has a complete view. One full read avoids
+          // two sequential Sheets scans and a mixed-time core/history pair.
+          if (keepSnapshot) {
+            res = await post({ action: "getAll" }, activeCreds);
+            if (loadSeq !== loadSeqRef.current) return false;
+            // Confirm a possible truncation via the counted core protocol.
+            if (!isCompleteSnapshot(res.data) ||
+                res.data.transactions.length < completeAccount.current.count) {
+              tryingFull = false;
+              res = await post({ action: "getCore" }, activeCreds);
+            }
+          } else {
+            res = await post({ action: "getCore" }, activeCreds);
+          }
         } catch (coreErr) {
           const coreMsg = String(coreErr?.message || "");
           if (/unknown action|aksi tidak dikenal|tidak dikenal|not supported|tidak didukung/i.test(coreMsg)) {
-            res = await post({ action: "getAll" }, activeCreds);
+            res = tryingFull
+              ? await post({ action: "getCore" }, activeCreds)
+              : await post({ action: "getAll" }, activeCreds);
           } else {
             throw coreErr;
           }
@@ -404,7 +424,7 @@ export default function App() {
           finalCount = fullDataset.transactions.length;
           writeCachedSnapshot(activeCreds.apiUrl, fullDataset);
         }
-        completeAccount.current = { url: activeCreds.apiUrl, mutualFunds: d.mutualFunds, at: Date.now() };
+        completeAccount.current = { url: activeCreds.apiUrl, mutualFunds: d.mutualFunds, count: finalCount, at: Date.now() };
         const time = new Date().toLocaleTimeString("id-ID", { hour: "2-digit", minute: "2-digit" });
         setSyncStatus(`${finalCount.toLocaleString("id-ID")} trx · ${time}`);
         setSyncPhase("live");
@@ -451,12 +471,12 @@ export default function App() {
       const { normalizedTx } = applyDatasetToState(demo, true);
       if (unlockImmediately) setZenLocked(false);
       setSyncStatus(`Demo · ${normalizedTx.length} trx`);
-      showToast("Mode Demo aktif (data simulasi lokal).", "info");
+
     },
     [applyDatasetToState, showToast]
   );
 
-  // Instant Stale-While-Revalidate Boot: muat cache lokal dalam <100ms, lalu sync live di background
+  // Hydrate a validated snapshot before the first server refresh.
   useEffect(() => {
     let cancelled = false;
     async function boot() {
@@ -479,7 +499,7 @@ export default function App() {
       let warmed = false;
       const cached = await readCachedSnapshot(saved.apiUrl);
       if (!cancelled && isCompleteSnapshot(cached)) {
-        completeAccount.current = { url: saved.apiUrl, mutualFunds: cached.mutualFunds, at: cached.cachedAt };
+        completeAccount.current = { url: saved.apiUrl, mutualFunds: cached.mutualFunds, count: cached.transactions.length, at: cached.cachedAt };
         applyDatasetToState(cached, true);
         setLoginVisible(false);
         warmed = true;
@@ -548,12 +568,18 @@ export default function App() {
   ]);
 
   function clearInMemoryAccountState() {
+    setActiveTab("overview");
+    setZenLocked(true);
+    setMorningGuardOpen(false);
+    setBackupOpen(false);
     loadSeqRef.current += 1;
     setHistoryPartial(false);
     completeAccount.current = null;
     setSyncing(false);
     setSyncPhase("loading");
-    resetSesiAgen();
+    setDeskVerdictBadge(null);
+    setFocusDeskRequest(null);
+    setAdvisorMounted(false);
     setAiOpen(false);
     setTransactions([]);
     setCashPosition({
@@ -652,7 +678,7 @@ export default function App() {
 
   const dailyNetWorthData = useMemo(
     () =>
-      computeDailyNetWorthSeries({
+      activeTab === "networth" && computeDailyNetWorthSeries({
         netWorthDaily,
         transactions,
         stockPortfolio,
@@ -670,7 +696,7 @@ export default function App() {
       stockTransactions,
       effectiveCashPosition,
       accountSettings,
-      dailyNwWindowDays
+      dailyNwWindowDays, activeTab
     ]
   );
 
@@ -732,9 +758,10 @@ export default function App() {
     [demoMode, post, showToast]
   );
 
+  const needsProfile = aiOpen || activeTab === "desk";
   const personalDna = useMemo(
     () =>
-      computePersonalDna({
+      needsProfile && computePersonalDna({
         transactions,
         categories,
         stockPortfolio,
@@ -752,13 +779,13 @@ export default function App() {
       stockTransactions,
       effectiveCashPosition,
       accountSettings,
-      aiMemory
+      aiMemory, needsProfile
     ]
   );
 
   const personalDeskProfile = useMemo(
-    () => buildCompactPersonalProfileForDesk(personalDna, aiMemory),
-    [personalDna, aiMemory]
+    () => activeTab === "desk" ? buildCompactPersonalProfileForDesk(personalDna, aiMemory) : null,
+    [personalDna, aiMemory, activeTab]
   );
 
   async function handleSaveCashPosition({ saldo_bca, cash_rdn, tagihan_cc, keterangan }) {
@@ -1895,18 +1922,19 @@ export default function App() {
 
   const effectiveZenLocked = zenLocked && activeTab === "overview" && !loginVisible;
 
-  const latestStockHoldings = useMemo(() => {
+  const latestPortfolio = useMemo(() => {
     const periods = getUniqueStockPeriods(stockPortfolio, mutualFunds);
     const latestKey = periods.length ? periods[periods.length - 1].key : "";
-    if (!latestKey) return [];
+    if (!latestKey) return null;
     const summary = computePeriodPortfolioSummary(stockPortfolio, latestKey, mutualFunds);
-    return summary?.stockHoldings || [];
+    return { ...summary, latestPeriodLabel: periods.at(-1).label };
   }, [stockPortfolio, mutualFunds]);
 
+  const latestStockHoldings = latestPortfolio?.stockHoldings;
   const morningGuard = useMemo(
     () =>
       evaluateMorningPortfolioGuard({
-        stockHoldings: latestStockHoldings,
+        stockHoldings: latestStockHoldings || [],
         cashRdn: Number(effectiveCashPosition?.cash_rdn) || 0,
         cashBca: Number(effectiveCashPosition?.saldo_bca) || 0,
         lossThresholdPct: morningLossPct,
@@ -1916,7 +1944,7 @@ export default function App() {
   );
 
   useEffect(() => {
-    if (loginVisible || effectiveZenLocked || demoMode || !latestStockHoldings.length) return;
+    if (loginVisible || effectiveZenLocked || demoMode || !latestStockHoldings?.length) return;
 
     const tryAutoOpenMorningGuard = () => {
       try {
@@ -1944,7 +1972,7 @@ export default function App() {
     tryAutoOpenMorningGuard();
     const timer = setInterval(tryAutoOpenMorningGuard, 5 * 60 * 1000);
     return () => clearInterval(timer);
-  }, [loginVisible, effectiveZenLocked, demoMode, latestStockHoldings.length, morningGuard]);
+  }, [loginVisible, effectiveZenLocked, demoMode, latestStockHoldings?.length, morningGuard]);
 
   function handleCompleteMorningGuardToday() {
     try {
@@ -2000,20 +2028,7 @@ export default function App() {
     });
   }
 
-  const deskPortfolioInfo = useMemo(() => {
-    if (activeTab !== "desk") return null;
-    const allPeriods = getUniqueStockPeriods(stockPortfolio, mutualFunds);
-    const latestP = allPeriods.length ? allPeriods[allPeriods.length - 1] : null;
-    const sum = latestP
-      ? computePeriodPortfolioSummary(stockPortfolio, latestP.key, mutualFunds)
-      : { stockHoldings: [], defensiveAset: 0, totalAset: 0 };
-    return {
-      stockHoldings: sum.stockHoldings || [],
-      latestPeriodLabel: latestP?.label || "",
-      defensiveAset: sum.defensiveAset || 0,
-      totalAset: sum.totalAset || 0
-    };
-  }, [activeTab, stockPortfolio, mutualFunds]);
+  const deskPortfolioInfo = latestPortfolio;
 
   function handleAnalyzeInDeskFromGuard(symbol) {
     setMorningGuardOpen(false);
@@ -2023,97 +2038,23 @@ export default function App() {
     window.scrollTo?.(0, 0);
   }
 
-  useEffect(() => {
-    setTopbarHidden(false);
-    lastScrollYRef.current = window.scrollY || 0;
-  }, [activeTab, effectiveZenLocked]);
-
-  useEffect(() => {
-    if (effectiveZenLocked) {
-      setTopbarHidden(false);
-      return;
-    }
-    let ticking = false;
-    function onScroll() {
-      if (ticking) return;
-      ticking = true;
-      window.requestAnimationFrame(() => {
-        const y = Math.max(0, window.scrollY || 0);
-        const prev = lastScrollYRef.current;
-        const delta = y - prev;
-        if (y <= 24) {
-          setTopbarHidden(false);
-        } else if (delta > 6 && y > 44) {
-          setTopbarHidden(true);
-        } else if (delta < -12) {
-          setTopbarHidden(false);
-        }
-        lastScrollYRef.current = y;
-        ticking = false;
-      });
-    }
-    window.addEventListener("scroll", onScroll, { passive: true });
-    return () => window.removeEventListener("scroll", onScroll);
-  }, [effectiveZenLocked]);
-
-  useEffect(() => {
-    const updateAmbientScroll = () => {
-      const el = ambientBgRef.current;
-      if (!el) return;
-      const y = Math.max(0, window.scrollY || 0);
-      const docMax = Math.max(
-        480,
-        (document.documentElement?.scrollHeight || 0) - window.innerHeight
-      );
-      const progress = Math.min(1, y / docMax);
-      el.style.setProperty("--pf-scroll", progress.toFixed(4));
-    };
-
-    updateAmbientScroll();
-    let rafId = 0;
-    const onAmbientScroll = () => {
-      if (rafId) return;
-      rafId = window.requestAnimationFrame(() => {
-        rafId = 0;
-        updateAmbientScroll();
-      });
-    };
-    window.addEventListener("scroll", onAmbientScroll, { passive: true });
-    window.addEventListener("resize", onAmbientScroll, { passive: true });
-    return () => {
-      window.removeEventListener("scroll", onAmbientScroll);
-      window.removeEventListener("resize", onAmbientScroll);
-      if (rafId) window.cancelAnimationFrame(rafId);
-    };
-  }, [activeTab, effectiveZenLocked]);
+  React.useLayoutEffect(() => {
+    window.scrollTo(0, 0);
+  }, [activeTab]);
 
   function handleUnlockZen() {
     setZenLocked(false);
-    setTopbarHidden(false);
   }
 
   function handleRelockZen() {
     setAiOpen(false);
     setActiveTab("overview");
     setZenLocked(true);
-    setTopbarHidden(false);
     window.scrollTo({ top: 0, behavior: "smooth" });
   }
 
   return (
     <div className={`app-shell ${effectiveZenLocked ? "is-zen-locked" : ""}`}>
-      <div className="pf-ambient-bg" ref={ambientBgRef} aria-hidden="true">
-        <span className="pf-orb-track pf-track-1">
-          <span className="pf-orb pf-orb-1" />
-        </span>
-        <span className="pf-orb-track pf-track-2">
-          <span className="pf-orb pf-orb-2" />
-        </span>
-        <span className="pf-orb-track pf-track-3">
-          <span className="pf-orb pf-orb-3" />
-        </span>
-        <span className="pf-ambient-sheen" />
-      </div>
       <LoginOverlay
         visible={loginVisible}
         initialUrl={creds.apiUrl}
@@ -2132,7 +2073,6 @@ export default function App() {
           setActiveTab(tabId);
         }}
         zenLocked={effectiveZenLocked}
-        hiddenOnScroll={topbarHidden}
         syncPhase={syncPhase}
         syncStatus={syncStatus}
         syncing={syncing}
@@ -2151,7 +2091,7 @@ export default function App() {
         onLogout={handleLogout}
         onOpenAi={() => {
           playSoftClick();
-          setAiOpen(true);
+          openAdvisor();
         }}
         onOpenMorningGuard={() => {
           playSoftClick();
@@ -2161,6 +2101,7 @@ export default function App() {
       />
 
       <main className="container">
+        <PanelBoundary key={activeTab} label="Halaman" onClose={() => setActiveTab("overview")}>
         {!loginVisible && !demoMode && (syncPhase === "failed" || syncPhase === "history") && (
           <div className={`sync-notice ${syncPhase}`} role="status">
             <span>{syncStatus}{historyPartial && syncPhase === "history" ? " Saldo sementara." : ""}</span>
@@ -2169,21 +2110,22 @@ export default function App() {
             )}
           </div>
         )}
-        <AnimatePresence mode="wait">
-          {activeTab === "overview" && (
-            <motion.div
-              key="tab-overview"
-              initial={{ opacity: 0, y: 8 }}
-              animate={{ opacity: 1, y: 0 }}
-              exit={{ opacity: 0, y: -6 }}
-              transition={{ duration: 0.18, ease: [0.16, 1, 0.3, 1] }}
-            >
+
+          {activeTab === "overview" && !loginVisible && !demoMode && !accountSettings && (
+            <div className="balance-skeleton" role="status" aria-label="Memuat saldo">
+              <span>Aset Bersih</span><i /><div /><div />
+            </div>
+          )}
+          {activeTab === "overview" && !loginVisible && (demoMode || accountSettings) && (
+            <div className="workspace-view" key="tab-overview">
               <OverviewTab
                 transactions={transactions}
                 categories={categories}
                 accountSettings={accountSettings}
                 cashPosition={effectiveCashPosition}
                 liveCashState={liveCashState}
+                syncPhase={syncPhase}
+                walletSummary={walletSummary}
                 cashTransfers={cashTransfers}
                 monthlyBudgets={monthlyBudgets}
                 budgetConfig={budgetConfig}
@@ -2232,7 +2174,6 @@ export default function App() {
                   setZenLocked(false);
                   setActiveTab("networth");
                 }}
-                manualWalletAccounts={manualWalletAccounts}
                 onOpenWallet={() => {
                   playSoftClick();
                   setZenLocked(false);
@@ -2240,20 +2181,14 @@ export default function App() {
                 }}
                 onOpenAi={() => {
                   playSoftClick();
-                  setAiOpen(true);
+                  openAdvisor();
                 }}
               />
-            </motion.div>
+            </div>
           )}
 
           {activeTab === "transactions" && (
-            <motion.div
-              key="tab-transactions"
-              initial={{ opacity: 0, y: 8 }}
-              animate={{ opacity: 1, y: 0 }}
-              exit={{ opacity: 0, y: -6 }}
-              transition={{ duration: 0.18, ease: [0.16, 1, 0.3, 1] }}
-            >
+            <div className="workspace-view" key="tab-transactions">
               <Suspense fallback={<ViewFallback label="Memuat Transaksi..." />}>
               <TransactionsTab
                 demoMode={demoMode}
@@ -2287,17 +2222,11 @@ export default function App() {
                 showToast={showToast}
               />
               </Suspense>
-            </motion.div>
+            </div>
           )}
 
           {activeTab === "portfolio" && (
-            <motion.div
-              key="tab-portfolio"
-              initial={{ opacity: 0, y: 8 }}
-              animate={{ opacity: 1, y: 0 }}
-              exit={{ opacity: 0, y: -6 }}
-              transition={{ duration: 0.18, ease: [0.16, 1, 0.3, 1] }}
-            >
+            <div className="workspace-view" key="tab-portfolio">
               <Suspense fallback={<ViewFallback label="Memuat Portofolio..." />}>
               <PortfolioTab
                 demoMode={demoMode}
@@ -2335,17 +2264,11 @@ export default function App() {
                 showToast={showToast}
               />
               </Suspense>
-            </motion.div>
+            </div>
           )}
 
           {activeTab === "desk" && (
-            <motion.div
-              key="desk"
-              initial={{ opacity: 0, y: 6 }}
-              animate={{ opacity: 1, y: 0 }}
-              exit={{ opacity: 0, y: -6 }}
-              transition={{ duration: 0.16 }}
-            >
+            <div className="workspace-view" key="desk">
               <section className="td-fullpage" aria-label="Halaman IDX AI Trading Desk">
                 <div className="dnw-page-top">
                   <div className="dnw-top-left">
@@ -2388,6 +2311,7 @@ export default function App() {
 
                 <Suspense fallback={<ViewFallback label="Memuat IDX Trading Desk..." />}>
                 <IdxTradingDeskPanel
+                  key={demoMode ? "demo" : creds.apiUrl}
                   demoMode={demoMode}
                   apiPassword={demoMode ? "" : creds.password}
                   stockHoldings={deskPortfolioInfo?.stockHoldings || []}
@@ -2412,17 +2336,11 @@ export default function App() {
                 />
                 </Suspense>
               </section>
-            </motion.div>
+            </div>
           )}
 
           {activeTab === "wallet" && (
-            <motion.div
-              key="wallet"
-              initial={{ opacity: 0, y: 8 }}
-              animate={{ opacity: 1, y: 0 }}
-              exit={{ opacity: 0, y: -6 }}
-              transition={{ duration: 0.18, ease: [0.16, 1, 0.3, 1] }}
-            >
+            <div className="workspace-view" key="wallet">
               <Suspense fallback={<ViewFallback label="Memuat Dompet..." />}>
               <WalletTab
                 cashPosition={effectiveCashPosition}
@@ -2439,17 +2357,11 @@ export default function App() {
                 isMasked={effectiveZenLocked}
               />
               </Suspense>
-            </motion.div>
+            </div>
           )}
 
           {activeTab === "networth" && (
-            <motion.div
-              key="networth"
-              initial={{ opacity: 0, y: 6 }}
-              animate={{ opacity: 1, y: 0 }}
-              exit={{ opacity: 0, y: -6 }}
-              transition={{ duration: 0.16 }}
-            >
+            <div className="workspace-view" key="networth">
               <Suspense fallback={<ViewFallback label="Memuat Histori Aset Bersih..." />}>
               <DailyNetWorthPage
                 dailyData={dailyNetWorthData}
@@ -2468,86 +2380,107 @@ export default function App() {
                 }
               />
               </Suspense>
-            </motion.div>
+            </div>
           )}
-        </AnimatePresence>
+
+        </PanelBoundary>
       </main>
 
-      <Suspense fallback={null}>
-      <MorningGuardModal
-        open={morningGuardOpen && !effectiveZenLocked && !loginVisible}
-        onClose={() => setMorningGuardOpen(false)}
-        onCompleteToday={handleCompleteMorningGuardToday}
-        guard={morningGuard}
-        reminderNumber={morningReminderNum}
-        lossThresholdPct={morningLossPct}
-        onChangeLossThreshold={handleChangeLossThreshold}
-        onSaveHoldCommitment={handleSaveHoldCommitment}
-        onClearHoldCommitment={handleClearHoldCommitment}
-        onAnalyzeInDesk={handleAnalyzeInDeskFromGuard}
-        accountSettings={accountSettings}
-      />
-      </Suspense>
+      {morningGuardOpen && !effectiveZenLocked && !loginVisible && (
+        <PanelBoundary label="Morning Guard" onClose={() => { setMorningGuardOpen(false); }}>
+        <Suspense fallback={null}>
+        <MorningGuardModal
+          open={morningGuardOpen && !effectiveZenLocked && !loginVisible}
+          onClose={() => setMorningGuardOpen(false)}
+          onCompleteToday={handleCompleteMorningGuardToday}
+          guard={morningGuard}
+          reminderNumber={morningReminderNum}
+          lossThresholdPct={morningLossPct}
+          onChangeLossThreshold={handleChangeLossThreshold}
+          onSaveHoldCommitment={handleSaveHoldCommitment}
+          onClearHoldCommitment={handleClearHoldCommitment}
+          onAnalyzeInDesk={handleAnalyzeInDeskFromGuard}
+          accountSettings={accountSettings}
+        />
+        </Suspense>
+        </PanelBoundary>
+      )}
 
-      <Suspense fallback={null}>
-      <BackupModal
-        open={backupOpen}
-        onClose={() => setBackupOpen(false)}
-        categories={categories}
-        transactions={transactions}
-        cashPosition={effectiveCashPosition}
-        manualWalletAccounts={manualWalletAccounts}
-        monthlyBudgets={monthlyBudgets}
-        budgetConfig={budgetConfig}
-        stockPortfolio={stockPortfolio}
-        stockTransactions={stockTransactions}
-        stockbitCashflow={stockbitCashflow}
-        mutualFunds={mutualFunds}
-        selectedOverviewMonth={selectedOverviewMonth}
-        showToast={showToast}
-      />
-      </Suspense>
+      {backupOpen && (
+        <PanelBoundary label="Backup" onClose={() => { setBackupOpen(false); }}>
+        <Suspense fallback={null}>
+        <BackupModal
+          open={backupOpen}
+          onClose={() => setBackupOpen(false)}
+          categories={categories}
+          transactions={transactions}
+          cashPosition={effectiveCashPosition}
+          manualWalletAccounts={manualWalletAccounts}
+          monthlyBudgets={monthlyBudgets}
+          budgetConfig={budgetConfig}
+          stockPortfolio={stockPortfolio}
+          stockTransactions={stockTransactions}
+          stockbitCashflow={stockbitCashflow}
+          mutualFunds={mutualFunds}
+          selectedOverviewMonth={selectedOverviewMonth}
+          showToast={showToast}
+        />
+        </Suspense>
+        </PanelBoundary>
+      )}
 
-      <Suspense fallback={null}>
-      <AiChatWidget
-        open={aiOpen}
-        onSetOpen={setAiOpen}
-        demoMode={demoMode}
-        accountKey={demoMode ? "demo-sandbox" : creds.apiUrl || ""}
-        aiConfig={aiConfig}
-        postFn={demoMode ? null : post}
-        onSaveAiConfig={handleSaveAiConfig}
-        contextSession={contextSession}
-        onClearContextSession={handleClearContextSession}
-        aiMemory={aiMemory}
-        personalDna={personalDna}
-        accountSettings={accountSettings}
-        onSaveAiMemory={handleSaveAiMemory}
-        onDeleteAiMemory={handleDeleteAiMemory}
-        onSaveAnalyticsValidFrom={handleSaveAnalyticsValidFrom}
-        liveState={{
-          transactions,
-          categories,
-          cashPosition: effectiveCashPosition,
-          manualWalletAccounts,
-          walletSummary,
-          monthlyBudgets,
-          budgetConfig,
-          contextSession,
-          stockPortfolio,
-          stockTransactions,
-          stockbitCashflow,
-          mutualFunds,
-          accountSettings: demoMode
-            ? { ...(accountSettings || {}), demoMode: true }
-            : accountSettings,
-          aiMemory,
-          personalDna,
-          activeOverviewMonth: selectedOverviewMonth
-        }}
-        onExecuteAction={handleExecuteAiAction}
-      />
-      </Suspense>
+      {!advisorMounted && !effectiveZenLocked && !loginVisible && (
+        <div className="ai-widget-anchor">
+          <button className="ai-fab" onClick={openAdvisor} title="AI Assistant" aria-label="AI Assistant">
+            <Sparkles size={16} />
+          </button>
+        </div>
+      )}
+      {advisorMounted && (
+        <PanelBoundary label="Advisor" onClose={() => { setAdvisorMounted(false); setAiOpen(false); }}>
+        <Suspense fallback={<div className="ai-widget-anchor"><span className="ai-fab" role="status" aria-label="Memuat Advisor"><Sparkles size={18} className="spin" /></span></div>}>
+        <AiChatWidget
+          key={demoMode ? "demo" : creds.apiUrl}
+          open={aiOpen}
+          onSetOpen={setAiOpen}
+          demoMode={demoMode}
+          accountKey={demoMode ? "demo-sandbox" : creds.apiUrl || ""}
+          aiConfig={aiConfig}
+          postFn={demoMode ? null : post}
+          onSaveAiConfig={handleSaveAiConfig}
+          contextSession={contextSession}
+          onClearContextSession={handleClearContextSession}
+          aiMemory={aiMemory}
+          personalDna={personalDna}
+          accountSettings={accountSettings}
+          onSaveAiMemory={handleSaveAiMemory}
+          onDeleteAiMemory={handleDeleteAiMemory}
+          onSaveAnalyticsValidFrom={handleSaveAnalyticsValidFrom}
+          liveState={{
+            transactions,
+            categories,
+            cashPosition: effectiveCashPosition,
+            manualWalletAccounts,
+            walletSummary,
+            monthlyBudgets,
+            budgetConfig,
+            contextSession,
+            stockPortfolio,
+            stockTransactions,
+            stockbitCashflow,
+            mutualFunds,
+            accountSettings: demoMode
+              ? { ...(accountSettings || {}), demoMode: true }
+              : accountSettings,
+            aiMemory,
+            personalDna,
+            activeOverviewMonth: selectedOverviewMonth
+          }}
+          onExecuteAction={handleExecuteAiAction}
+        />
+        </Suspense>
+        </PanelBoundary>
+      )}
 
       <Toast toast={toast} />
     </div>

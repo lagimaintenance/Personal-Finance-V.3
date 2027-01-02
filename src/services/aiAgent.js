@@ -137,7 +137,6 @@ Guardrail wajib:
 - Jika kandidat edit/hapus ambigu, sebutkan daftar kandidatnya dulu dan minta kepastian (tanpa blok action).
 - JANGAN menambahkan blok \`\`\`action\`\`\` jika pengguna hanya bertanya atau meminta analisis.`;
 
-let chatSession = null;
 let usingFallbackChat = false;
 let externalChatHistory = [];
 let activeSessionAccountKey = "";
@@ -173,7 +172,6 @@ async function generateParserContentWithFallback(prompt, onProgress) {
 }
 
 export function resetSesiAgen() {
-  chatSession = null;
   usingFallbackChat = false;
   externalChatHistory = [];
   activeSessionAccountKey = "";
@@ -900,13 +898,23 @@ export async function kirimPesanKeAgen(pesanUser, liveState, options = {}) {
     activeSessionAccountKey = normalizedKey;
   }
 
+  // Reset replaces the array. A late reply cannot enter a new owner's history.
+  const session = externalChatHistory;
+  function assertCurrent() {
+    if (session !== externalChatHistory) throw new Error("Sesi telah berubah.");
+  }
+  function remember(reply) {
+    assertCurrent();
+    session.push({ role: "user", content: pesanUser }, { role: "assistant", content: reply });
+    if (session.length > 10) session.splice(0, session.length - 10);
+  }
+
   const normalizedProvider =
     provider === "external" ? "nvidia" : String(provider || "gemini").toLowerCase();
 
   if (isDemo) {
     const demoResult = buildDemoChatReply(pesanUser, liveState, normalizedProvider);
-    externalChatHistory.push({ role: "user", content: pesanUser });
-    externalChatHistory.push({ role: "assistant", content: demoResult.replyText });
+    remember(demoResult.replyText);
     return demoResult;
   }
 
@@ -959,6 +967,7 @@ export async function kirimPesanKeAgen(pesanUser, liveState, options = {}) {
             : ["openrouter/free"];
         let lastErr = firstErr;
         for (const fbModel of fallbackChain) {
+          assertCurrent();
           try {
             res = await postFn({
               action: "aiChat",
@@ -997,8 +1006,7 @@ export async function kirimPesanKeAgen(pesanUser, liveState, options = {}) {
         };
       }
 
-      externalChatHistory.push({ role: "user", content: pesanUser });
-      externalChatHistory.push({ role: "assistant", content: parsed.replyText });
+      remember(parsed.replyText);
 
       return {
         ...parsed,
@@ -1038,15 +1046,15 @@ export async function kirimPesanKeAgen(pesanUser, liveState, options = {}) {
     role: m.role === "assistant" ? "model" : "user",
     parts: [{ text: m.content }]
   }));
-  chatSession = usingFallbackChat
+  assertCurrent();
+  let chatSession = usingFallbackChat
     ? chatModelFallback.startChat({ history: firebaseHistory })
     : chatModelPrimary.startChat({ history: firebaseHistory });
 
   try {
     const result = await chatSession.sendMessage(promptLengkap);
     const parsed = parseAgentResponse(result.response.text());
-    externalChatHistory.push({ role: "user", content: pesanUser });
-    externalChatHistory.push({ role: "assistant", content: parsed.replyText });
+    remember(parsed.replyText);
     return {
       ...parsed,
       usedProvider: "gemini",
@@ -1060,12 +1068,12 @@ export async function kirimPesanKeAgen(pesanUser, liveState, options = {}) {
       } catch (_) {
         prevHistory = [];
       }
+      assertCurrent();
       usingFallbackChat = true;
       chatSession = chatModelFallback.startChat({ history: prevHistory });
       const fallbackResult = await chatSession.sendMessage(promptLengkap);
       const parsed = parseAgentResponse(fallbackResult.response.text());
-      externalChatHistory.push({ role: "user", content: pesanUser });
-      externalChatHistory.push({ role: "assistant", content: parsed.replyText });
+      remember(parsed.replyText);
       return {
         ...parsed,
         usedProvider: "gemini",

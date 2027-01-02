@@ -1,0 +1,196 @@
+/* The main balance and both ledgers share a single alignment grid. */
+.wealth-layout, .balance-skeleton {
+  --gap: clamp(18px, 4vw, 56px);
+  --rule: 1px solid var(--border-strong);
+  font-variant-numeric: tabular-nums lining-nums;
+  width: 100%;
+  min-width: 0;
+}
+.wealth-banner, .wealth-ledgers, .wealth-month, .balance-skeleton {
+  display: grid;
+  grid-template-columns: repeat(2,minmax(0,1fr));
+  column-gap: var(--gap);
+}
+.wealth-banner {
+  align-items: center;
+  padding-block: 12px 28px;
+}
+.wealth-layout .ov-hero-wealth { min-width: 0; gap: 9px; container-type: inline-size; }
+.wealth-layout .ov-hero-amount {
+  padding: 0;
+  font-size: min(3.6rem, 11cqi);
+  letter-spacing: -.052em;
+  font-weight: 650;
+  min-height: 1.14em;
+  overflow-wrap: anywhere;
+}
+.wealth-layout .ov-hero-amount.is-crypto-locked {
+  font: 500 min(2.6rem, 8.7cqi)/1.44 var(--font-mono);
+  color: var(--text);
+  text-shadow: none;
+}
+.wealth-layout .ov-hero-eyebrow { min-height: 26px; }
+.wealth-layout .ov-hero-eyebrow .ed-lbl,
+.wealth-ledger button > span, .wealth-flow > span, .wealth-month .ed-lbl {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: .78rem;
+  color: var(--text-secondary);
+  text-transform: none;
+  font-weight: 550;
+  letter-spacing: .005em;
+}
+.wealth-layout .ov-hero-eyebrow .ed-lbl { font-size: .92rem; }
+.balance-sync, .investment-note, .wealth-flow small, .allocation-key {
+  font-size: .76rem;
+  color: var(--text-muted);
+  font-weight: 450;
+}
+.allocation-line, .allocation-key, .investment-note {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.allocation-line { height: 8px; margin-block: 14px; gap: 3px; }
+.allocation-line i { height: 100%; border-radius: 2px; }
+.allocation-key { flex-wrap: wrap; gap: 6px 18px; }
+.allocation-key span, .balance-row span { display: flex; align-items: center; gap: 6px; }
+.allocation-key i { width: 7px; height: 7px; border-radius: 50%; }
+.allocation-key b { font-weight: 550; color: var(--text); }
+.wealth-ledgers {
+  position: relative;
+  padding-block: 20px;
+  border-block: var(--rule);
+}
+.wealth-ledgers::before {
+  content:""; position:absolute; left:50%; inset-block: 22px;
+  border-left: 1px solid var(--border);
+}
+.wealth-ledger { min-width: 0; }
+.wealth-layout .ov-kpi-tile-main, .wealth-flow, .budget-meter {
+  display:flex;
+  width:100%;
+  background:none;
+  border:0;
+  color:var(--text);
+  font:inherit;
+  padding:0;
+  text-align:left;
+  cursor:pointer;
+}
+.wealth-layout .ov-kpi-tile-main, .balance-row {
+  align-items:center;
+  justify-content:space-between;
+  gap:8px;
+}
+.wealth-layout .ov-kpi-tile-main { min-height: 44px; margin-bottom: 5px; }
+.wealth-layout .ov-kpi-tile-main:disabled { opacity:1; cursor:default; }
+.wealth-layout button:focus-visible { outline:2px solid var(--accent-green); outline-offset:3px; }
+.wealth-layout button:not(:disabled):hover > span:first-child { color:var(--accent-green); }
+.wealth-layout .ov-kpi-tile-main strong, .wealth-flow strong {
+  font-size:clamp(1.08rem,1.8vw,1.48rem);
+  font-weight:620;
+  letter-spacing:-.035em;
+  text-align:right;
+  overflow-wrap:anywhere;
+}
+.balance-row {
+  display:flex;
+  min-height: 39px;
+  color:var(--text-secondary);
+  font-size:.85rem;
+}
+.balance-row span { gap:10px; white-space:nowrap; }
+.balance-row b { font-weight:510; color:var(--text); text-align:right; overflow-wrap:anywhere; }
+.balance-row svg, .credit b { color:var(--accent-green); }
+.due svg, .due b { color:var(--danger); }
+.stock svg { color:var(--accent-blue); }
+.fund svg { color:var(--accent-amber); }
+.bond svg { color:var(--text-muted); }
+.investment-note { min-height:26px; padding-top:6px; flex-wrap:wrap; }
+.investment-note > :last-child:not(:first-child) { margin-left:auto; }
+.wealth-month { align-items:start; margin-top:24px; }
+.wealth-flow { flex-direction:column; align-items:flex-start; gap:7px; }
+.wealth-flow strong { font-size:1.3rem; }
+.wealth-month .ov-hero-budget { gap:3px; }
+.wealth-month .ed-min-budget { margin:0; }
+.budget-meter { min-height:30px; align-items:center; }
+.budget-meter span { height:6px; border-radius:3px; background:var(--border-strong); width:100%; position:relative; }
+.budget-meter i { display:block; height:100%; background:var(--accent-green); border-radius:inherit; }
+.budget-meter.is-danger i { background:var(--danger); }
+.budget-meter.is-warn i { background:var(--accent-amber); }
+.budget-meter b { position:absolute; top:-3px; height:12px; width:2px; background:var(--text); }
+.wealth-month .ed-mb-caption { margin:0; min-height:24px; }
+.wealth-month .ed-mb-cap-right { display:none; }
+.wealth-month .ed-mb-cap-left { white-space:normal; }
+.balance-skeleton { margin-block:12vh; gap:22px; color:var(--text-muted); }
+.balance-skeleton i, .balance-skeleton div {
+  display:block; height:184px;
+  background:repeating-linear-gradient(transparent 0 23px,var(--bg-subtle) 23px 40px);
+}
+.balance-skeleton i { grid-column:1/-1; width:50%; height:54px; background:var(--bg-subtle); }
+.workspace-view, .story-loading { animation: arrive .14s ease-out; }
+@keyframes arrive { from { opacity: .55; } }
+@media(max-width:760px) {
+  .wealth-banner,.wealth-ledgers,.wealth-month { grid-template-columns:minmax(0,1fr); }
+  .wealth-banner { padding-block:0 17px; }
+  .allocation-key { font-size:.7rem; gap:5px 12px; }
+  .allocation-line { height:5px; margin-block:16px 9px; }
+  .wealth-ledgers { padding-block:9px 14px; }
+  .wealth-ledgers::before { display:none; }
+  .wealth-ledger + .wealth-ledger { margin-top:12px; padding-top:8px; border-top:1px solid var(--border); }
+  .wealth-layout .ov-kpi-tile-main { margin:0; }
+  .balance-row { min-height:33px; font-size:.825rem; }
+  .wealth-month { margin-top:14px; row-gap:18px; }
+  .wealth-flow { display:grid; grid-template-columns:auto 1fr; align-items:center; }
+  .wealth-flow small { grid-column:1/-1; }
+  .wealth-flow strong { font-size:1.05rem; }
+  .wealth-layout .ov-crypto-hint { font-size:.78rem; }
+  .wealth-layout .ov-hero-hist-btn, .ov-zen-topbar .ed-icon-ghost { min-width:36px; min-height:36px; }
+  .investment-note { font-size:.7rem; }
+}
+@media(prefers-reduced-motion:reduce) {
+  .workspace-view, .story-loading, .ov-crypto-dot { animation:none!important; }
+}
+.chart-wait { min-height: 360px; color: var(--text-muted); font-size:.85rem; }
+@media(max-width:768px) {
+  .mobile-bottom-dock .mobile-dock-inner {
+    grid-template-columns:repeat(5,minmax(0,1fr));
+    width:100%;
+    max-width:390px;
+    background: var(--bg-card);
+  }
+  .mobile-bottom-dock .dock-item { min-width:0; padding-inline:0; min-height:44px; }
+  .mobile-bottom-dock.dock-away:not(:focus-within) { transform:translateY(130%); }
+  .ai-widget-anchor > button.ai-fab { display:none; }
+}
+[data-theme="light"] .wealth-layout .due b, [data-theme="light"] .wealth-layout .due svg { color: #b42332; }
+.wealth-layout .allocation-heading {
+  display:flex;
+  justify-content:space-between;
+  align-items:baseline;
+  color:var(--text-secondary);
+  font-size:.78rem;
+}
+.wealth-layout .allocation-heading small { color:var(--text-muted); font-size:.75rem; }
+.wealth-layout .balance-row.credit b { color:var(--accent-green); }
+
+.wealth-layout .bank-subtotal { border-top:1px dashed var(--border-strong); }
+.wealth-layout .bank-subtotal b { font-weight:650; }
+.ov-canvas-v33 .ov-zen-stage.is-fullscreen-locked { border:0; box-shadow:none; }
+@media(min-width:761px) {
+  .is-fullscreen-locked .wealth-banner { grid-template-columns:1fr; }
+  .is-fullscreen-locked .ov-hero-wealth { align-items:center; }
+}
+@media(max-width:760px) {
+  .wealth-layout .allocation-heading { display:none; }
+}
+@media(max-width:768px) {
+  [data-theme="light"] .mobile-bottom-dock .mobile-dock-inner { background:var(--bg-card); }
+  .wealth-layout .ov-hero-amount { font-size:min(2.65rem, 10.4cqi); }
+}
+@media(max-width:360px) {
+  .mobile-bottom-dock { padding-inline:6px; }
+  .mobile-bottom-dock .dock-item { font-size:.56rem; }
+}

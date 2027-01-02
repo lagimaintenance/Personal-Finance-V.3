@@ -87,7 +87,10 @@ function ActionConfirmationCard({ action, status, categories, transactions = [],
   const [executing, setExecuting] = useState(false);
   const [actionError, setActionError] = useState("");
 
+  const confirming = useRef(false);
   async function handleConfirm() {
+    if (confirming.current) return;
+    confirming.current = true;
     setExecuting(true);
     setActionError("");
     try {
@@ -95,6 +98,7 @@ function ActionConfirmationCard({ action, status, categories, transactions = [],
     } catch (err) {
       setActionError(err?.message || "Gagal menjalankan aksi. Silakan coba lagi.");
     } finally {
+      confirming.current = false;
       setExecuting(false);
     }
   }
@@ -515,6 +519,39 @@ function CouncilBreakdown({ council, ownerVariant = "rifqi" }) {
   );
 }
 
+// Keep each keystroke local to the composer, outside the transcript and settings.
+function AdvisorComposer({ draft, loading, demoMode, sendText }) {
+  const [input, setInput] = useState(draft.current);
+  useEffect(() => { if (loading) setInput(draft.current); }, [loading, draft]);
+  function handleFormSubmit(event) {
+    event.preventDefault();
+    sendText(input, true);
+  }
+  return (
+    <form onSubmit={handleFormSubmit} className="ai-input-bar">
+      <input
+        aria-label="Pesan untuk Advisor"
+        value={input}
+        onChange={e => { draft.current = e.target.value; setInput(e.target.value); }}
+        placeholder={
+          demoMode
+            ? "Mode Demo — AI dimatikan (0 token)"
+            : "Tulis perintah atau pertanyaan..."
+        }
+        disabled={loading || demoMode}
+      />
+      <button
+        type="submit"
+        disabled={loading || demoMode || !input.trim()}
+        className="btn btn-primary btn-sm"
+        aria-label="Kirim"
+      >
+        <Send size={14} />
+      </button>
+    </form>
+  );
+}
+
 export default function AiChatWidget({
   open,
   onSetOpen,
@@ -553,7 +590,8 @@ export default function AiChatWidget({
       setValidFromDraft(accountSettings.analytics_valid_from);
     }
   }, [accountSettings?.analytics_valid_from]);
-  const [input, setInput] = useState("");
+  const draft = useRef("");
+  const request = useRef(0);
   const [loading, setLoading] = useState(false);
 
   // Selected engine: "deepseek" | "nvidia" | "gemini" | "zai" | "council"
@@ -646,13 +684,18 @@ export default function AiChatWidget({
       role: "ai",
       provider: "system",
       engineTag: "AI Wealth Advisor",
-      text: "Terhubung ke data live (akses transaksi 1 bulan penuh + cari riwayat lama). Pilih mesin DeepSeek, NVIDIA, Gemini, Qwen, atau 4 AI Debat.",
+      text: "Tanya soal pengeluaran, arus kas, atau portofolio. Pilih satu model atau bandingkan pendapat panel.",
       action: null,
       actionStatus: null
     }
   ]);
 
   const prevAccountRef = useRef(accountKey);
+  useEffect(() => () => {
+    request.current++;
+    resetSesiAgen();
+  }, [accountKey]);
+
   useEffect(() => {
     if (prevAccountRef.current !== accountKey) {
       prevAccountRef.current = accountKey;
@@ -664,7 +707,7 @@ export default function AiChatWidget({
           role: "ai",
           provider: "system",
           engineTag: "AI Wealth Advisor",
-          text: "Terhubung ke data live (akses transaksi 1 bulan penuh + cari riwayat lama). Pilih mesin DeepSeek, NVIDIA, Gemini, Qwen, atau 4 AI Debat.",
+          text: "Tanya soal pengeluaran, arus kas, atau portofolio. Pilih satu model atau bandingkan pendapat panel.",
           action: null,
           actionStatus: null
         }
@@ -675,7 +718,8 @@ export default function AiChatWidget({
   const endRef = useRef(null);
 
   useEffect(() => {
-    endRef.current?.scrollIntoView({ behavior: "smooth" });
+    const pane = endRef.current?.parentElement;
+    if (pane) pane.scrollTop = pane.scrollHeight;
   }, [messages, open, loading]);
 
   useEffect(() => {
@@ -808,7 +852,7 @@ export default function AiChatWidget({
     }
   }
 
-  async function sendText(promptText) {
+  async function sendText(promptText, fromComposer = false) {
     const trimmed = String(promptText || "").trim();
     if (!trimmed || loading) return;
     if (demoMode) {
@@ -856,7 +900,8 @@ export default function AiChatWidget({
     }
 
     setMessages((prev) => [...prev, { id: `u-${Date.now()}`, role: "user", text: trimmed }]);
-    setInput("");
+    if (fromComposer) draft.current = "";
+    const ticket = ++request.current;
     setLoading(true);
 
     try {
@@ -871,6 +916,7 @@ export default function AiChatWidget({
           demoMode
         }
       );
+      if (ticket !== request.current) return;
       const resolvedProvider =
         usedProvider === "demo"
           ? activeProvider
@@ -898,10 +944,12 @@ export default function AiChatWidget({
         }
       ]);
     } catch (err) {
+      if (ticket !== request.current) return;
       setMessages((prev) => [
         ...prev,
         {
           id: `e-${Date.now()}`,
+          retryText: trimmed,
           role: "ai",
           provider: activeProvider,
           engineTag: `${getProviderLabel(activeProvider)} · Gagal`,
@@ -911,16 +959,13 @@ export default function AiChatWidget({
         }
       ]);
     } finally {
-      setLoading(false);
+      if (ticket === request.current) setLoading(false);
     }
   }
 
-  function handleFormSubmit(e) {
-    e.preventDefault();
-    sendText(input);
-  }
-
   function handleReset() {
+    request.current++;
+    setLoading(false);
     resetSesiAgen();
     setMessages([
       {
@@ -1636,6 +1681,11 @@ export default function AiChatWidget({
                 <div className={`ai-bubble ${m.role}`}>
                   <FormattedMessage text={m.text} />
                 </div>
+                {m.retryText && !loading && m === messages.at(-1) && (
+                  <button className="ai-chip" type="button" onClick={() => sendText(m.retryText)}>
+                    Coba lagi
+                  </button>
+                )}
                 {m.council && <CouncilBreakdown council={m.council} ownerVariant={ownerVar} />}
                 {m.action && (
                   <ActionConfirmationCard
@@ -1691,26 +1741,7 @@ export default function AiChatWidget({
             ))}
           </div>
 
-          <form onSubmit={handleFormSubmit} className="ai-input-bar">
-            <input
-              value={input}
-              onChange={(e) => setInput(e.target.value)}
-              placeholder={
-                demoMode
-                  ? "Mode Demo — AI dimatikan (0 token)"
-                  : "Tulis perintah atau pertanyaan..."
-              }
-              disabled={loading || demoMode}
-            />
-            <button
-              type="submit"
-              disabled={loading || demoMode || !input.trim()}
-              className="btn btn-primary btn-sm"
-              aria-label="Kirim"
-            >
-              <Send size={14} />
-            </button>
-          </form>
+          <AdvisorComposer draft={draft} loading={loading} demoMode={demoMode} sendText={sendText} />
         </div>
       ) : (
         <button
